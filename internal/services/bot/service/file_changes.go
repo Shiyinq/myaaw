@@ -4,7 +4,12 @@ import "myaaw/internal/provider"
 
 // attachFileChangesToFinalAssistant copies the turn's change summary onto the
 // final assistant message so a reopened conversation renders the same card.
-func attachFileChangesToFinalAssistant(transcript []provider.Message, changes []provider.FileChange) {
+// The snapshot trees travel with it so the client can revert the turn.
+func attachFileChangesToFinalAssistant(
+	transcript []provider.Message,
+	changes []provider.FileChange,
+	beforeTree, afterTree string,
+) {
 	if len(changes) == 0 {
 		return
 	}
@@ -13,6 +18,8 @@ func attachFileChangesToFinalAssistant(transcript []provider.Message, changes []
 			continue
 		}
 		transcript[i].FileChanges = append([]provider.FileChange(nil), changes...)
+		transcript[i].FileChangesBeforeTree = beforeTree
+		transcript[i].FileChangesAfterTree = afterTree
 		return
 	}
 }

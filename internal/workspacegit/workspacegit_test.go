@@ -64,7 +64,7 @@ func TestSnapshotAndChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changes := Changes(dir, snapshot)
+	changes, _ := Changes(dir, snapshot)
 	byPath := make(map[string]struct {
 		add, del int
 		kind     string
@@ -114,7 +114,7 @@ func TestSnapshotIgnoresPreExistingChanges(t *testing.T) {
 	// The turn touches only b.txt.
 	writeFile(t, dir, "b.txt", "two\ndos\n")
 
-	changes := Changes(dir, snapshot)
+	changes, _ := Changes(dir, snapshot)
 	if len(changes) != 1 || changes[0].Path != "b.txt" {
 		t.Fatalf("changes = %+v, want only b.txt", changes)
 	}
@@ -130,7 +130,7 @@ func TestSnapshotUnbornRepository(t *testing.T) {
 	}
 	writeFile(t, dir, "app.js", "console.log('hi');\n")
 
-	changes := Changes(dir, snapshot)
+	changes, _ := Changes(dir, snapshot)
 	if len(changes) != 1 || changes[0].Path != "app.js" || changes[0].Kind != "added" {
 		t.Fatalf("changes = %+v, want app.js added", changes)
 	}
@@ -144,7 +144,7 @@ func TestSnapshotHandlesPathsWithSpacesAndUnicode(t *testing.T) {
 	snapshot := Snapshot(dir)
 	writeFile(t, dir, "docs/héllo world.md", "bonjour\n")
 
-	changes := Changes(dir, snapshot)
+	changes, _ := Changes(dir, snapshot)
 	if len(changes) != 1 || changes[0].Path != "docs/héllo world.md" || changes[0].Kind != "added" {
 		t.Fatalf("changes = %+v, want the unicode path added", changes)
 	}
@@ -155,7 +155,7 @@ func TestSnapshotWithoutGit(t *testing.T) {
 	if snapshot := Snapshot(dir); snapshot != "" {
 		t.Fatalf("Snapshot = %q, want empty outside a repository", snapshot)
 	}
-	if changes := Changes(dir, "deadbeef"); changes != nil {
+	if changes, _ := Changes(dir, "deadbeef"); changes != nil {
 		t.Fatalf("Changes = %+v, want nil", changes)
 	}
 }
@@ -169,7 +169,7 @@ func TestChangesWhenAgentCommitsDuringTurn(t *testing.T) {
 	writeFile(t, dir, "a.txt", "one\ntwo\n")
 	commitAll(t, dir, "agent commit")
 
-	changes := Changes(dir, snapshot)
+	changes, _ := Changes(dir, snapshot)
 	if len(changes) != 1 || changes[0].Path != "a.txt" || changes[0].Additions != 1 {
 		t.Fatalf("changes = %+v, want a.txt +1 even after the turn committed", changes)
 	}

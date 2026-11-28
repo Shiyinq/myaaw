@@ -36,6 +36,9 @@ type ChatResponse struct {
 	Usage          *UsageResponse        `json:"usage,omitempty"`
 	Attachments    []AttachmentResponse  `json:"attachments,omitempty"`
 	FileChanges    []provider.FileChange `json:"file_changes,omitempty"`
+	// FileChangesBeforeTree and FileChangesAfterTree let a client revert the turn.
+	FileChangesBeforeTree string `json:"file_changes_before_tree,omitempty"`
+	FileChangesAfterTree  string `json:"file_changes_after_tree,omitempty"`
 }
 
 // AttachmentResponse is one delivered file. The client fetches the bytes from
@@ -178,11 +181,13 @@ func (s *BotHandlerImpl) writeChatResult(c fiber.Ctx, run *apiRun, res apiRunRes
 
 	out := res.out
 	resp := ChatResponse{
-		Text:           out.Text,
-		ConversationID: out.ConversationID,
-		RunID:          out.RunID,
-		Timeline:       run.timeline.Items(),
-		FileChanges:    out.FileChanges,
+		Text:                  out.Text,
+		ConversationID:        out.ConversationID,
+		RunID:                 out.RunID,
+		Timeline:              run.timeline.Items(),
+		FileChanges:           out.FileChanges,
+		FileChangesBeforeTree: out.FileChangesBeforeTree,
+		FileChangesAfterTree:  out.FileChangesAfterTree,
 	}
 	for _, att := range out.Attachments {
 		if att.Path == "" {

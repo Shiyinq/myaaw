@@ -105,6 +105,10 @@ type OutgoingMessage struct {
 	ExtraMessages []provider.ExtraMessage
 	// FileChanges summarises the files this turn created, edited, or removed.
 	FileChanges []provider.FileChange
+	// FileChangesBeforeTree and FileChangesAfterTree are the snapshots the
+	// summary was computed from, so the client can revert the turn.
+	FileChangesBeforeTree string
+	FileChangesAfterTree  string
 	// RunID identifies the recorded trace for this message. It is empty when
 	// observability is disabled.
 	RunID string

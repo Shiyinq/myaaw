@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,8 @@ const (
 	maxChanges = 500
 )
 
+var treeHashRe = regexp.MustCompile(`^[0-9a-fA-F]{40,64}$`)
+
 // Snapshot records the current working tree as a Git tree object and returns
 // its hash. It returns "" when dir is not a Git repository, the tree cannot be
 // read, or Git fails; callers then simply skip the change summary.
@@ -44,18 +47,19 @@ func Snapshot(dir string) string {
 }
 
 // Changes lists the files whose content differs from the snapshot tree, with
-// line counts per file. Paths are repository-relative, matching the Git diff
-// API the dashboard uses to review them.
-func Changes(dir, snapshot string) []provider.FileChange {
+// line counts per file, and returns the tree of the current worktree so a
+// client can revert the turn later. Paths are repository-relative, matching
+// the Git diff API the dashboard uses to review them.
+func Changes(dir, snapshot string) ([]provider.FileChange, string) {
 	dir = strings.TrimSpace(dir)
 	snapshot = strings.TrimSpace(snapshot)
 	if dir == "" || snapshot == "" {
-		return nil
+		return nil, ""
 	}
 
 	current := treeForWorktree(dir)
 	if current == "" {
-		return nil
+		return nil, ""
 	}
 
 	// Diffing two trees (instead of a tree against the worktree) also reports
@@ -65,7 +69,7 @@ func Changes(dir, snapshot string) []provider.FileChange {
 	numstat, err := runGit(dir, nil, commandTimeout,
 		"diff", "--numstat", "--no-renames", "--no-color", "-z", snapshot, current, "--", ".")
 	if err != nil {
-		return nil
+		return nil, ""
 	}
 	// Renames are reported as a delete plus an add, so paths stay unambiguous.
 	statusRaw, err := runGit(dir, nil, commandTimeout,
@@ -106,7 +110,7 @@ func Changes(dir, snapshot string) []provider.FileChange {
 			break
 		}
 	}
-	return changes
+	return changes, current
 }
 
 // treeForWorktree writes the current working tree into a scratch index and

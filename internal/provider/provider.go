@@ -67,6 +67,11 @@ type Message struct {
 	// Like Attachments it is presentation metadata: persisted so a reopened
 	// chat renders the same change card, and never sent to providers.
 	FileChanges []FileChange `json:"file_changes,omitempty" bson:"file_changes,omitempty"`
+	// FileChangesBeforeTree and FileChangesAfterTree are the worktree snapshot
+	// trees the summary was computed from. They let the dashboard revert the
+	// turn's edits without overwriting later changes.
+	FileChangesBeforeTree string `json:"file_changes_before_tree,omitempty" bson:"file_changes_before_tree,omitempty"`
+	FileChangesAfterTree  string `json:"file_changes_after_tree,omitempty" bson:"file_changes_after_tree,omitempty"`
 	// Trace stores all ReAct steps as JSON array for final response
 	Trace []ReactStep `json:"trace,omitempty" bson:"trace,omitempty"`
 	// Token Usage

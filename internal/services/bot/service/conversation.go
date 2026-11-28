@@ -360,9 +360,12 @@ func (r *BotServiceImpl) runConversation(
 
 	// What this turn changed in the project, for the chat answer card.
 	var fileChanges []provider.FileChange
+	var fileChangesAfterTree string
 	if fileSnapshot != "" {
-		fileChanges = workspacegit.Changes(msg.WorkingDir, fileSnapshot)
-		attachFileChangesToFinalAssistant(result.Transcript, fileChanges)
+		fileChanges, fileChangesAfterTree = workspacegit.Changes(msg.WorkingDir, fileSnapshot)
+		if len(fileChanges) > 0 {
+			attachFileChangesToFinalAssistant(result.Transcript, fileChanges, fileSnapshot, fileChangesAfterTree)
+		}
 	}
 
 	// Tool attachments ride an early chunk so a live surface can show them while
@@ -406,16 +409,18 @@ func (r *BotServiceImpl) runConversation(
 	}
 
 	out := &channel.OutgoingMessage{
-		Text:           finalText,
-		Trace:          result.Final.Trace,
-		Usage:          result.Usage,
-		Thought:        result.Final.Thought,
-		ConversationID: msg.ConversationID,
-		RunID:          runID,
-		Attachments:    result.Attachments,
-		ExtraMessages:  result.ExtraMessages,
-		FileChanges:    fileChanges,
-		Stopped:        stopped,
+		Text:                  finalText,
+		Trace:                 result.Final.Trace,
+		Usage:                 result.Usage,
+		Thought:               result.Final.Thought,
+		ConversationID:        msg.ConversationID,
+		RunID:                 runID,
+		Attachments:           result.Attachments,
+		ExtraMessages:         result.ExtraMessages,
+		FileChanges:           fileChanges,
+		FileChangesBeforeTree: fileSnapshot,
+		FileChangesAfterTree:  fileChangesAfterTree,
+		Stopped:               stopped,
 	}
 
 	// Tell streaming consumers which text is the final answer. Intermediate
