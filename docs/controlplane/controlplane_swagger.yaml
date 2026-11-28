@@ -911,6 +911,17 @@ definitions:
       set_upstream:
         type: boolean
     type: object
+  handler.gitRevertTurnRequest:
+    properties:
+      after_tree:
+        type: string
+      before_tree:
+        type: string
+      paths:
+        items:
+          type: string
+        type: array
+    type: object
   handler.gitStashRefRequest:
     properties:
       ref:
@@ -1473,6 +1484,14 @@ definitions:
         items:
           $ref: '#/definitions/provider.FileChange'
         type: array
+      file_changes_after_tree:
+        type: string
+      file_changes_before_tree:
+        description: |-
+          FileChangesBeforeTree and FileChangesAfterTree are the worktree snapshot
+          trees the summary was computed from. They let the dashboard revert the
+          turn's edits without overwriting later changes.
+        type: string
       id:
         description: |-
           ID is the stable transcript-entry id, used to address the files a user
@@ -2696,6 +2715,17 @@ definitions:
       truncated:
         type: boolean
     type: object
+  service.GitRevertTurnResult:
+    properties:
+      reverted:
+        items:
+          type: string
+        type: array
+      skipped:
+        items:
+          type: string
+        type: array
+    type: object
   service.GitStashEntry:
     properties:
       date:
@@ -2918,6 +2948,11 @@ definitions:
         items:
           $ref: '#/definitions/provider.FileChange'
         type: array
+      file_changes_after_tree:
+        type: string
+      file_changes_before_tree:
+        description: Snapshot trees the change summary was computed from, for revert.
+        type: string
       group_id:
         type: string
       id:
@@ -6245,6 +6280,58 @@ paths:
       security:
       - BearerAuth: []
       summary: Git push
+      tags:
+      - Git
+  /agents/{name}/conversations/{id}/git/revert-turn:
+    post:
+      consumes:
+      - application/json
+      description: Restores files to the snapshot taken before the turn identified
+        by the given trees. Paths whose current content no longer matches the after-tree
+        are skipped instead of being overwritten.
+      parameters:
+      - description: Agent name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Conversation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Snapshot trees and optional paths
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.gitRevertTurnRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.GitRevertTurnResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Revert a turn's file changes
       tags:
       - Git
   /agents/{name}/conversations/{id}/git/stage:

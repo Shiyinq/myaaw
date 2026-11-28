@@ -695,6 +695,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/provider.FileChange"
                     }
                 },
+                "file_changes_after_tree": {
+                    "type": "string"
+                },
+                "file_changes_before_tree": {
+                    "description": "FileChangesBeforeTree and FileChangesAfterTree let a client revert the turn.",
+                    "type": "string"
+                },
                 "run_id": {
                     "type": "string"
                 },

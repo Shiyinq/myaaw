@@ -3328,6 +3328,83 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "/agents/{name}/conversations/{id}/git/revert-turn": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Restores files to the snapshot taken before the turn identified by the given trees. Paths whose current content no longer matches the after-tree are skipped instead of being overwritten.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Revert a turn's file changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Snapshot trees and optional paths",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitRevertTurnRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitRevertTurnResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agents/{name}/conversations/{id}/git/stage": {
             "post": {
                 "security": [
@@ -11993,6 +12070,23 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "handler.gitRevertTurnRequest": {
+            "type": "object",
+            "properties": {
+                "after_tree": {
+                    "type": "string"
+                },
+                "before_tree": {
+                    "type": "string"
+                },
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handler.gitStashRefRequest": {
             "type": "object",
             "properties": {
@@ -12761,6 +12855,13 @@ const docTemplatecontrolplane = `{
                     "items": {
                         "$ref": "#/definitions/provider.FileChange"
                     }
+                },
+                "file_changes_after_tree": {
+                    "type": "string"
+                },
+                "file_changes_before_tree": {
+                    "description": "FileChangesBeforeTree and FileChangesAfterTree are the worktree snapshot\ntrees the summary was computed from. They let the dashboard revert the\nturn's edits without overwriting later changes.",
+                    "type": "string"
                 },
                 "id": {
                     "description": "ID is the stable transcript-entry id, used to address the files a user\nuploaded with that message.",
@@ -14573,6 +14674,23 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "service.GitRevertTurnResult": {
+            "type": "object",
+            "properties": {
+                "reverted": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "service.GitStashEntry": {
             "type": "object",
             "properties": {
@@ -14906,6 +15024,13 @@ const docTemplatecontrolplane = `{
                     "items": {
                         "$ref": "#/definitions/provider.FileChange"
                     }
+                },
+                "file_changes_after_tree": {
+                    "type": "string"
+                },
+                "file_changes_before_tree": {
+                    "description": "Snapshot trees the change summary was computed from, for revert.",
+                    "type": "string"
                 },
                 "group_id": {
                     "type": "string"
