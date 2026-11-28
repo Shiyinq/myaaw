@@ -95,6 +95,15 @@ type UsageDetail struct {
 	TokenCount int    `json:"token_count,omitempty" bson:"token_count,omitempty"`
 }
 
+// ModelUsage associates one external protocol usage report with the model
+// that served it. An empty Model means the report cannot be attributed.
+type ModelUsage struct {
+	Model string
+	Usage Usage
+	// AmbiguousTokens means the runtime did not specify how its counts overlap.
+	AmbiguousTokens bool
+}
+
 type Usage struct {
 	PromptTokens     int `json:"prompt_tokens,omitempty" bson:"prompt_tokens,omitempty"`
 	CompletionTokens int `json:"completion_tokens,omitempty" bson:"completion_tokens,omitempty"`

@@ -188,6 +188,7 @@ func (r *claudeRuntime) RunEvents(
 		return acc.Finish(provider.StopError, fmt.Errorf("write claude prompt: %w", err))
 	}
 
+	model := strings.TrimSpace(r.cfg.Model)
 	var (
 		sawDelta       bool
 		activeToolID   string
@@ -213,11 +214,17 @@ func (r *claudeRuntime) RunEvents(
 		switch msgType {
 		case "system":
 			var sys struct {
+				Model     string `json:"model"`
 				Subtype   string `json:"subtype"`
 				SessionID string `json:"session_id"`
 			}
-			if json.Unmarshal([]byte(line), &sys) == nil && sys.SessionID != "" && cfg.OnExternalSession != nil {
-				cfg.OnExternalSession(r.DisplayProvider(), sys.SessionID)
+			if json.Unmarshal([]byte(line), &sys) == nil {
+				if sys.Subtype == "init" && sys.Model != "" {
+					model = sys.Model
+				}
+				if sys.SessionID != "" && cfg.OnExternalSession != nil {
+					cfg.OnExternalSession(r.DisplayProvider(), sys.SessionID)
+				}
 			}
 
 		case "stream_event":
@@ -372,10 +379,11 @@ func (r *claudeRuntime) RunEvents(
 
 		case "result":
 			var res struct {
-				SessionID string `json:"session_id"`
-				IsError   bool   `json:"is_error"`
-				Result    string `json:"result"`
-				Usage     *struct {
+				SessionID  string                      `json:"session_id"`
+				IsError    bool                        `json:"is_error"`
+				Result     string                      `json:"result"`
+				ModelUsage map[string]claudeModelUsage `json:"modelUsage"`
+				Usage      *struct {
 					InputTokens              int `json:"input_tokens"`
 					OutputTokens             int `json:"output_tokens"`
 					CacheReadInputTokens     int `json:"cache_read_input_tokens"`
@@ -387,11 +395,12 @@ func (r *claudeRuntime) RunEvents(
 					cfg.OnExternalSession(r.DisplayProvider(), res.SessionID)
 				}
 				if res.Usage != nil {
-					acc.AddUsage(provider.Usage{
+					total := provider.Usage{
 						PromptTokens:      res.Usage.InputTokens + res.Usage.CacheCreationInputTokens + res.Usage.CacheReadInputTokens,
 						CompletionTokens:  res.Usage.OutputTokens,
 						CachedInputTokens: res.Usage.CacheReadInputTokens,
-					})
+					}
+					acc.addUsageReports(total, claudeUsageReports(model, total, res.ModelUsage))
 				}
 				if res.IsError {
 					msg := strings.TrimSpace(res.Result)
@@ -441,4 +450,33 @@ func extractClaudeToolContent(v any) string {
 		}
 	}
 	return marshalArgsJSON(v)
+}
+
+type claudeModelUsage struct {
+	Input  int `json:"inputTokens"`
+	Output int `json:"outputTokens"`
+	Read   int `json:"cacheReadInputTokens"`
+	Write  int `json:"cacheCreationInputTokens"`
+}
+
+func claudeUsageReports(model string, total provider.Usage, breakdown map[string]claudeModelUsage) []provider.ModelUsage {
+	if len(breakdown) == 0 {
+		return []provider.ModelUsage{{Model: model, Usage: total}}
+	}
+	var input, output, cached int
+	var reports []provider.ModelUsage
+	for id, u := range breakdown {
+		prompt := u.Input + u.Read + u.Write
+		reports = append(reports, provider.ModelUsage{Model: id, Usage: provider.Usage{
+			PromptTokens: prompt, CompletionTokens: u.Output, CachedInputTokens: u.Read,
+		}})
+		input += prompt
+		output += u.Output
+		cached += u.Read
+	}
+	// Only attribute the per-model counts if they cover this turn exactly.
+	if input != total.PromptTokens || output != total.CompletionTokens || cached != total.CachedInputTokens {
+		return []provider.ModelUsage{{Usage: total}}
+	}
+	return reports
 }

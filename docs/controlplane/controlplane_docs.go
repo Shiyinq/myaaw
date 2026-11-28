@@ -12103,6 +12103,10 @@ const docTemplatecontrolplane = `{
                 "calls": {
                     "type": "integer"
                 },
+                "calls_incomplete": {
+                    "description": "CallsIncomplete means some usage was reported without a request count.",
+                    "type": "boolean"
+                },
                 "cost_usd": {
                     "type": "number"
                 },
@@ -12119,7 +12123,13 @@ const docTemplatecontrolplane = `{
                     "description": "Priced is false when at least one call spent tokens without recording a\ncost — usually a missing price entry, sometimes a call recorded before the\nentry existed.",
                     "type": "boolean"
                 },
+                "runtime_reports": {
+                    "type": "integer"
+                },
                 "unpriced_calls": {
+                    "type": "integer"
+                },
+                "unpriced_reports": {
                     "type": "integer"
                 }
             }
@@ -12138,6 +12148,9 @@ const docTemplatecontrolplane = `{
                 },
                 "conversation_id": {
                     "type": "string"
+                },
+                "cost_incomplete": {
+                    "type": "boolean"
                 },
                 "ended_at": {
                     "type": "integer"
@@ -16169,6 +16182,9 @@ const docTemplatecontrolplane = `{
                 },
                 "conversation_id": {
                     "type": "string"
+                },
+                "cost_incomplete": {
+                    "type": "boolean"
                 },
                 "ended_at": {
                     "type": "integer"

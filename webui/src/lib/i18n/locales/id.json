@@ -1444,6 +1444,7 @@
 			"step": "Langkah",
 			"count": "Jumlah",
 			"calls": "Panggilan",
+			"calls_not_reported": "Tidak dilaporkan",
 			"avg": "Rata-rata",
 			"input": "Input",
 			"output": "Output",

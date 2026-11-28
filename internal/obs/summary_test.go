@@ -3,6 +3,7 @@ package obs
 import (
 	"math"
 	"myaaw/internal/capabilities"
+	"myaaw/internal/provider"
 	"testing"
 )
 
@@ -129,6 +130,67 @@ func TestSummaryAggregatesRuns(t *testing.T) {
 	if summary.SlowestRunID != runB.ID {
 		t.Fatalf("slowest = %q", summary.SlowestRunID)
 	}
+}
+
+func TestModelCallCountsFromRuntimeReports(t *testing.T) {
+	const at = int64(1000)
+	const model = "deepseek/deepseek-flash"
+	usage := runtimeCost{ModelUsage: provider.ModelUsage{Model: model, Usage: provider.Usage{PromptTokens: 20}}}
+	for _, tc := range []struct {
+		runtime    string
+		calls      int
+		incomplete bool
+	}{
+		{"pi", 2, false},
+		{"omp", 2, false},
+		{"codex", 2, false},
+		{"pi:custom", 2, false},
+		{"acp:opencode", 0, true},
+		{"claude_code", 0, true},
+	} {
+		t.Run(tc.runtime, func(t *testing.T) {
+			store := newTestStore(t, Options{})
+			run := sampleRun("runtime", at)
+			run.Provider = tc.runtime
+			if err := store.writeRuntimeRun(run, []runtimeCost{usage, usage}); err != nil {
+				t.Fatal(err)
+			}
+			summary, err := store.Summary(at, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(summary.ByModel) != 1 {
+				t.Fatalf("unexpected models: %+v", summary.ByModel)
+			}
+			stat := summary.ByModel[0]
+			if stat.Calls != tc.calls || stat.CallsIncomplete != tc.incomplete || stat.RuntimeReports != 2 || stat.InputTokens != 40 || stat.UnpricedCalls != tc.calls {
+				t.Fatalf("unexpected counts: %+v", stat)
+			}
+		})
+	}
+	t.Run("mixed", func(t *testing.T) {
+		store := newTestStore(t, Options{})
+		aggregate := sampleRun("aggregate", at)
+		aggregate.Provider = "acp:opencode"
+		if err := store.writeRuntimeRun(aggregate, []runtimeCost{usage, usage}); err != nil {
+			t.Fatal(err)
+		}
+		native := sampleRun("native", at)
+		if err := store.UpsertRun(native); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.UpsertSpans([]Span{{ID: "native-request", RunID: native.ID, Kind: KindLLM, Name: model, InputTokens: 10}}); err != nil {
+			t.Fatal(err)
+		}
+		summary, err := store.Summary(at, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stat := summary.ByModel[0]
+		if stat.Calls != 1 || !stat.CallsIncomplete || stat.RuntimeReports != 2 || stat.InputTokens != 50 {
+			t.Fatalf("mixed request and aggregate coverage: %+v", stat)
+		}
+	})
 }
 
 func TestSummaryOnEmptyWindow(t *testing.T) {

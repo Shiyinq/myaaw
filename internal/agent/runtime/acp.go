@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,6 +46,7 @@ type acpProcess struct {
 	pending   map[int64]chan jsonRPCMessage
 
 	turnMu         sync.RWMutex
+	model          string
 	onNotification func(method string, params json.RawMessage)
 	onRequest      func(id json.RawMessage, method string, params json.RawMessage)
 }
@@ -190,10 +192,18 @@ func (r *acpRuntime) RunEvents(
 		blocks = append(blocks, map[string]any{"type": "text", "text": ""})
 	}
 
+	var modelChanged atomic.Bool
 	proc.setHandlers(
 		func(method string, params json.RawMessage) {
 			if method == "session/update" {
-				handleACPUpdate(params, acc)
+				if selected := handleACPUpdate(params, acc); selected != "" {
+					proc.turnMu.Lock()
+					if proc.model != "" && proc.model != selected {
+						modelChanged.Store(true)
+					}
+					proc.model = selected
+					proc.turnMu.Unlock()
+				}
 			}
 		},
 		func(id json.RawMessage, method string, params json.RawMessage) {
@@ -250,38 +260,58 @@ func (r *acpRuntime) RunEvents(
 
 	// Parse optional usage / stopReason from session/prompt result.
 	var resultMeta struct {
-		StopReason string `json:"stopReason"`
-		Usage      *struct {
-			InputTokens      int `json:"inputTokens"`
-			OutputTokens     int `json:"outputTokens"`
-			TotalTokens      int `json:"totalTokens"`
-			CachedReadTokens int `json:"cachedReadTokens"`
-			ThoughtTokens    int `json:"thoughtTokens"`
-			PromptTokens     int `json:"prompt_tokens"`
-			CompletionTokens int `json:"completion_tokens"`
-		} `json:"usage"`
+		StopReason string    `json:"stopReason"`
+		Usage      *acpUsage `json:"usage"`
 	}
 	if len(promptRes) > 0 && json.Unmarshal(promptRes, &resultMeta) == nil && resultMeta.Usage != nil {
-		u := resultMeta.Usage
-		promptTok := u.InputTokens
-		if promptTok == 0 {
-			promptTok = u.PromptTokens
+		proc.turnMu.RLock()
+		model := proc.model
+		proc.turnMu.RUnlock()
+		if modelChanged.Load() {
+			model = "" // ACP does not split the turn total across model switches.
 		}
-		compTok := u.OutputTokens
-		if compTok == 0 {
-			compTok = u.CompletionTokens
-		}
-		acc.AddUsage(provider.Usage{
-			PromptTokens:      promptTok,
-			CompletionTokens:  compTok,
-			TotalTokens:       u.TotalTokens,
-			CachedInputTokens: u.CachedReadTokens,
-			ThoughtsTokens:    u.ThoughtTokens,
-		})
+		report := resultMeta.Usage.modelUsage(model)
+		acc.addUsageReports(report.Usage, []provider.ModelUsage{report})
 	}
 
 	proc.lastUsed = time.Now()
 	return acc.Finish(provider.StopNormal, nil)
+}
+
+type acpUsage struct {
+	InputTokens       int `json:"inputTokens"`
+	OutputTokens      int `json:"outputTokens"`
+	TotalTokens       int `json:"totalTokens"`
+	CachedReadTokens  int `json:"cachedReadTokens"`
+	CachedWriteTokens int `json:"cachedWriteTokens"`
+	ThoughtTokens     int `json:"thoughtTokens"`
+	PromptTokens      int `json:"prompt_tokens"`
+	CompletionTokens  int `json:"completion_tokens"`
+}
+
+func (u acpUsage) modelUsage(model string) provider.ModelUsage {
+	input, output := cmp.Or(u.InputTokens, u.PromptTokens), cmp.Or(u.OutputTokens, u.CompletionTokens)
+	// Some ACP agents report cache and thinking as separate buckets. Fold
+	// those buckets into input/output when their sum explains the wire total.
+	cache := u.CachedReadTokens + u.CachedWriteTokens
+	// Without a wire total these counts could be either subsets or additions.
+	ambiguous := u.TotalTokens == 0 && ((cache > 0 && cache <= input && u.PromptTokens == 0) || u.ThoughtTokens > 0)
+	extra := u.TotalTokens - input - output
+	switch {
+	case extra > 0 && extra == cache+u.ThoughtTokens:
+		input += cache
+		output += u.ThoughtTokens
+	case extra > 0 && extra == cache && (extra != u.ThoughtTokens || cache > input):
+		input += cache
+	case extra > 0 && extra == u.ThoughtTokens && extra != cache:
+		output += u.ThoughtTokens
+	case u.TotalTokens == 0 && cache > input:
+		input += cache
+	}
+	return provider.ModelUsage{Model: model, AmbiguousTokens: ambiguous, Usage: provider.Usage{
+		PromptTokens: input, CompletionTokens: output, TotalTokens: u.TotalTokens,
+		CachedInputTokens: u.CachedReadTokens, ThoughtsTokens: u.ThoughtTokens,
+	}}
 }
 
 func (r *acpRuntime) acquireSession(ctx context.Context, convKey string, cfg agent.RunConfig, wantResume bool) (*acpProcess, bool, error) {
@@ -392,6 +422,7 @@ func (r *acpRuntime) acquireSession(ctx context.Context, convKey string, cfg age
 }
 
 func (r *acpRuntime) applyACPSessionOptions(ctx context.Context, proc *acpProcess, meta acpSessionMeta) {
+	proc.model = meta.selectedModel()
 	modelConfigID := "model"
 	thinkingConfigID := "thought_level"
 	modeConfigID := "mode"
@@ -408,34 +439,34 @@ func (r *acpRuntime) applyACPSessionOptions(ctx context.Context, proc *acpProces
 		}
 	}
 
+	// Any option change can return a new set of selections, including the model.
+	setConfig := func(id, value, fallbackModel string) error {
+		raw, err := proc.call(ctx, "session/set_config_option", map[string]any{
+			"sessionId": proc.sessionID, "configId": id, "value": value,
+		})
+		if err == nil {
+			var confirmed acpSessionMeta
+			_ = json.Unmarshal(raw, &confirmed)
+			proc.model = cmp.Or(confirmed.selectedModel(), fallbackModel)
+		}
+		return err
+	}
 	if model := strings.TrimSpace(r.cfg.Model); model != "" {
-		if _, err := proc.call(ctx, "session/set_config_option", map[string]any{
-			"sessionId": proc.sessionID,
-			"configId":  modelConfigID,
-			"value":     model,
-		}); err != nil {
-			_, _ = proc.call(ctx, "session/set_model", map[string]any{
-				"sessionId": proc.sessionID,
-				"modelId":   model,
-			})
+		if err := setConfig(modelConfigID, model, model); err != nil {
+			if _, err := proc.call(ctx, "session/set_model", map[string]any{
+				"sessionId": proc.sessionID, "modelId": model,
+			}); err == nil {
+				proc.model = model
+			}
 		}
 	}
 	if level := strings.TrimSpace(r.cfg.ThinkingLevel); level != "" {
-		_, _ = proc.call(ctx, "session/set_config_option", map[string]any{
-			"sessionId": proc.sessionID,
-			"configId":  thinkingConfigID,
-			"value":     level,
-		})
+		_ = setConfig(thinkingConfigID, level, proc.model)
 	}
 	if mode := strings.TrimSpace(r.cfg.SessionMode); mode != "" {
-		if _, err := proc.call(ctx, "session/set_config_option", map[string]any{
-			"sessionId": proc.sessionID,
-			"configId":  modeConfigID,
-			"value":     mode,
-		}); err != nil {
+		if err := setConfig(modeConfigID, mode, proc.model); err != nil {
 			_, _ = proc.call(ctx, "session/set_mode", map[string]any{
-				"sessionId": proc.sessionID,
-				"modeId":    mode,
+				"sessionId": proc.sessionID, "modeId": mode,
 			})
 		}
 	}
@@ -665,9 +696,10 @@ func (p *acpProcess) kill() {
 	terminateProcessGroup(p.cmd)
 }
 
-func handleACPUpdate(raw json.RawMessage, acc *turnAccumulator) {
+func handleACPUpdate(raw json.RawMessage, acc *turnAccumulator) string {
 	var envelope struct {
 		Update struct {
+			acpSessionMeta
 			SessionUpdate string          `json:"sessionUpdate"`
 			Content       json.RawMessage `json:"content"`
 			ToolCallID    string          `json:"toolCallId"`
@@ -679,10 +711,12 @@ func handleACPUpdate(raw json.RawMessage, acc *turnAccumulator) {
 		} `json:"update"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return
+		return ""
 	}
 	u := envelope.Update
 	switch u.SessionUpdate {
+	case "config_option_update":
+		return u.selectedModel()
 	case "agent_message_chunk":
 		if text := extractACPContentText(u.Content); text != "" {
 			acc.AddTextDelta(text)
@@ -725,6 +759,7 @@ func handleACPUpdate(raw json.RawMessage, acc *turnAccumulator) {
 			}
 		}
 	}
+	return ""
 }
 
 func extractACPContentText(raw json.RawMessage) string {

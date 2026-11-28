@@ -142,10 +142,11 @@ func obsPrices(prices map[string]config.ModelPriceConfig) map[string]obs.Price {
 
 func obsPrice(price config.ModelPriceConfig) obs.Price {
 	result := obs.Price{
-		Input:       price.Input,
-		CacheHit:    price.CacheHit,
-		Output:      price.Output,
-		PeakWindows: price.PeakWindows,
+		Input:           price.Input,
+		CacheHit:        price.CacheHitRate(),
+		CacheHitMissing: price.CacheHit == nil,
+		Output:          price.Output,
+		PeakWindows:     price.PeakWindows,
 	}
 	if price.OffPeak != nil {
 		offPeak := obsPrice(*price.OffPeak)

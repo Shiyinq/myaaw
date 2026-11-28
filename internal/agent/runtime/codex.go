@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -145,6 +146,7 @@ func (r *codexRuntime) RunEvents(
 	var activeTurnID string
 	var turnIDMu sync.Mutex
 	turnState := newCodexTurnState(acc)
+	turnState.model = cmp.Or(strings.TrimSpace(r.cfg.Model), proc.model)
 
 	proc.setHandlers(
 		func(method string, params json.RawMessage) {
@@ -393,9 +395,14 @@ func (r *codexRuntime) acquireThread(ctx context.Context, convKey string, cfg ag
 
 	resumed := false
 	if wantResume && cfg.ExternalSessionID != "" {
-		if _, err := proc.call(ctx, "thread/resume", map[string]any{
+		if raw, err := proc.call(ctx, "thread/resume", map[string]any{
 			"threadId": cfg.ExternalSessionID,
 		}); err == nil {
+			var info struct {
+				Model string `json:"model"`
+			}
+			_ = json.Unmarshal(raw, &info)
+			proc.model = info.Model
 			proc.sessionID = cfg.ExternalSessionID
 			resumed = true
 		} else {
@@ -431,6 +438,7 @@ func (r *codexRuntime) acquireThread(ctx context.Context, convKey string, cfg ag
 			return nil, false, fmt.Errorf("codex thread/start: %w", err)
 		}
 		var resp struct {
+			Model  string `json:"model"`
 			Thread struct {
 				ID string `json:"id"`
 			} `json:"thread"`
@@ -448,6 +456,7 @@ func (r *codexRuntime) acquireThread(ctx context.Context, convKey string, cfg ag
 			proc.kill()
 			return nil, false, errors.New("codex thread/start returned empty thread id")
 		}
+		proc.model = resp.Model
 		proc.sessionID = tid
 	}
 
@@ -482,6 +491,8 @@ func codexReasoningParams(thinkingLevel string) (effort string, summary string) 
 }
 
 type codexTurnState struct {
+	model              string
+	lastThreadTotal    int
 	acc                *turnAccumulator
 	activeAgentMsgID   string
 	activeReasoningID  string
@@ -711,9 +722,20 @@ func (s *codexTurnState) handleNotification(method string, params json.RawMessag
 			}
 		}
 
+	case "model/rerouted":
+		var reroute struct {
+			ToModel string `json:"toModel"`
+		}
+		if json.Unmarshal(params, &reroute) == nil && reroute.ToModel != "" {
+			s.model = reroute.ToModel
+		}
+
 	case "thread/tokenUsage/updated":
 		var ev struct {
 			TokenUsage struct {
+				Total struct {
+					TotalTokens int `json:"totalTokens"`
+				} `json:"total"`
 				Last struct {
 					InputTokens           int `json:"inputTokens"`
 					OutputTokens          int `json:"outputTokens"`
@@ -724,8 +746,14 @@ func (s *codexTurnState) handleNotification(method string, params json.RawMessag
 			} `json:"tokenUsage"`
 		}
 		if json.Unmarshal(params, &ev) == nil {
+			// The server can repeat its latest snapshot within a turn.
+			total := ev.TokenUsage.Total.TotalTokens
+			if total > 0 && total == s.lastThreadTotal {
+				return
+			}
+			s.lastThreadTotal = total
 			u := ev.TokenUsage.Last
-			s.acc.AddUsage(provider.Usage{
+			s.acc.AddUsage(s.model, provider.Usage{
 				PromptTokens:      u.InputTokens,
 				CompletionTokens:  u.OutputTokens,
 				CachedInputTokens: u.CachedInputTokens,

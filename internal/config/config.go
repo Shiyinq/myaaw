@@ -339,10 +339,19 @@ type ToolPriceConfig struct {
 type ModelPriceConfig struct {
 	Provider    string            `json:"provider,omitempty"`
 	Input       float64           `json:"input"`
-	CacheHit    float64           `json:"cache_hit,omitempty"`
+	CacheHit    *float64          `json:"cache_hit,omitempty"`
 	Output      float64           `json:"output"`
 	OffPeak     *ModelPriceConfig `json:"off_peak,omitempty"`
 	PeakWindows []string          `json:"peak_windows,omitempty"`
+}
+
+// CacheHitRate preserves the native pricer's zero default. External usage
+// can also inspect CacheHit to tell an unpublished rate from an explicit zero.
+func (p ModelPriceConfig) CacheHitRate() float64 {
+	if p.CacheHit == nil {
+		return 0
+	}
+	return *p.CacheHit
 }
 
 // DefaultObservability returns the shipped defaults, independent of this

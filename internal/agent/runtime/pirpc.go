@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -191,10 +192,13 @@ func (r *piRPCRuntime) RunEvents(
 				Delta string `json:"delta"`
 			} `json:"assistantMessageEvent"`
 			Message *struct {
-				Usage *struct {
+				Model    string `json:"model"`
+				Provider string `json:"provider"`
+				Usage    *struct {
 					Input       int `json:"input"`
 					Output      int `json:"output"`
 					CacheRead   int `json:"cacheRead"`
+					CacheWrite  int `json:"cacheWrite"`
 					TotalTokens int `json:"totalTokens"`
 				} `json:"usage"`
 			} `json:"message"`
@@ -232,8 +236,12 @@ func (r *piRPCRuntime) RunEvents(
 		case "message_end":
 			if ev.Message != nil && ev.Message.Usage != nil {
 				u := ev.Message.Usage
-				acc.AddUsage(provider.Usage{
-					PromptTokens:      u.Input,
+				model := ev.Message.Model
+				if model != "" && ev.Message.Provider != "" && !strings.Contains(model, "/") {
+					model = ev.Message.Provider + "/" + model
+				}
+				acc.AddUsage(cmp.Or(model, r.cfg.Model), provider.Usage{
+					PromptTokens:      u.Input + u.CacheRead + u.CacheWrite,
 					CompletionTokens:  u.Output,
 					CachedInputTokens: u.CacheRead,
 					TotalTokens:       u.TotalTokens,

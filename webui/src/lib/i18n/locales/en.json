@@ -1505,6 +1505,7 @@
 			"step": "Step",
 			"count": "Count",
 			"calls": "Calls",
+			"calls_not_reported": "Not reported",
 			"avg": "Avg",
 			"input": "Input",
 			"output": "Output",

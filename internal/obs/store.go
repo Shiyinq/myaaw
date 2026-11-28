@@ -11,7 +11,19 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const schemaVersion = 7
+const schemaVersion = 8
+
+const runtimeUsageTable = `CREATE TABLE IF NOT EXISTS runtime_usage (
+    run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    report_index INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cache_hit_tokens INTEGER NOT NULL,
+    cost_usd REAL,
+    unpriced_cache_tokens INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (run_id, report_index)
+)`
 
 // schemaMigrations upgrades an existing database one version at a time. Version
 // 1 is the initial schema, so its statements live in schemaStatements only.
@@ -47,6 +59,7 @@ var schemaMigrations = map[int][]string{
 		`ALTER TABLE spans ADD COLUMN tool_tokens INTEGER DEFAULT 0`,
 		`ALTER TABLE spans ADD COLUMN message_tokens INTEGER DEFAULT 0`,
 	},
+	8: {runtimeUsageTable},
 }
 
 var schemaStatements = []string{
@@ -101,6 +114,7 @@ var schemaStatements = []string{
 		input_json       TEXT,
 		output_json      TEXT
 	)`,
+	runtimeUsageTable,
 	`CREATE TABLE IF NOT EXISTS checks (
 		run_id     TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
 		name       TEXT NOT NULL,
@@ -282,6 +296,9 @@ func (s *Store) alignSchema() error {
 			return fmt.Errorf("add runs.tool_cost_usd: %w", err)
 		}
 	}
+	if _, err := s.db.Exec(runtimeUsageTable); err != nil {
+		return fmt.Errorf("align runtime usage: %w", err)
+	}
 	return nil
 }
 
@@ -339,7 +356,15 @@ const upsertRunSQL = `INSERT INTO runs (
 
 // UpsertRun inserts or updates one run row.
 func (s *Store) UpsertRun(run Run) error {
-	_, err := s.db.Exec(upsertRunSQL,
+	return writeRun(s.db, run)
+}
+
+type sqlExecutor interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func writeRun(db sqlExecutor, run Run) error {
+	_, err := db.Exec(upsertRunSQL,
 		run.ID, run.StartedAt, run.EndedAt, run.Channel, run.UserID,
 		run.ConversationID, run.Provider, run.Model, run.Agent, run.Trigger,
 		run.ParentRunID, run.ParentSpanID, string(run.Status),
@@ -350,6 +375,31 @@ func (s *Store) UpsertRun(run Run) error {
 		return fmt.Errorf("upsert observability run: %w", err)
 	}
 	return nil
+}
+
+// Commit the run total and its underlying reports together. Replacing the
+// reports keeps a repeated write of the same run idempotent.
+func (s *Store) writeRuntimeRun(run Run, reports []runtimeCost) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := writeRun(tx, run); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM runtime_usage WHERE run_id = ?`, run.ID); err != nil {
+		return err
+	}
+	for i, report := range reports {
+		if _, err := tx.Exec(`INSERT INTO runtime_usage (run_id, report_index, model, input_tokens,
+            output_tokens, cache_hit_tokens, cost_usd, unpriced_cache_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			run.ID, i, report.Model, report.Usage.PromptTokens, report.Usage.CompletionTokens,
+			report.Usage.CachedInputTokens, report.cost, report.unpricedCache); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 const upsertSpanSQL = `INSERT INTO spans (
@@ -423,7 +473,7 @@ const runColumns = `id, started_at, COALESCE(ended_at, 0), COALESCE(channel, '')
 	COALESCE(input_tokens, 0), COALESCE(output_tokens, 0),
 	COALESCE(cache_hit_tokens, 0), COALESCE(model_cost_usd, 0),
 	COALESCE(tool_cost_usd, 0),
-	COALESCE(total_ms, 0), COALESCE(first_token_ms, 0)`
+	COALESCE(total_ms, 0), COALESCE(first_token_ms, 0), ` + unpricedFilter
 
 const spanColumns = `id, COALESCE(run_id, ''), COALESCE(parent_id, ''), COALESCE(kind, ''),
 	COALESCE(name, ''), COALESCE(step_index, 0), COALESCE(request_index, 0),
@@ -447,7 +497,7 @@ func scanRun(row scanner) (Run, error) {
 		&run.ConversationID, &run.Provider, &run.Model, &run.Agent, &run.Trigger,
 		&run.ParentRunID, &run.ParentSpanID, &status,
 		&run.Error, &run.InputTokens, &run.OutputTokens, &run.CacheHitTokens,
-		&run.ModelCostUSD, &run.ToolCostUSD, &run.TotalMs, &run.FirstTokenMs,
+		&run.ModelCostUSD, &run.ToolCostUSD, &run.TotalMs, &run.FirstTokenMs, &run.CostIncomplete,
 	)
 	run.Status = Status(status)
 	return run, err

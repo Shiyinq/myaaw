@@ -104,6 +104,8 @@ type RunResult struct {
 	Final provider.Message
 	// Usage is aggregated across every provider request in the run.
 	Usage provider.Usage
+	// RuntimeUsage contains the reports underlying an external runtime's total.
+	RuntimeUsage []provider.ModelUsage
 	// StopReason explains why the run ended.
 	StopReason provider.StopReason
 	// Err is set for provider errors and cancellations.

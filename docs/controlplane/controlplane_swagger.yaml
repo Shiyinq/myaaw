@@ -983,6 +983,10 @@ definitions:
         type: integer
       calls:
         type: integer
+      calls_incomplete:
+        description: CallsIncomplete means some usage was reported without a request
+          count.
+        type: boolean
       cost_usd:
         type: number
       input_tokens:
@@ -997,7 +1001,11 @@ definitions:
           cost — usually a missing price entry, sometimes a call recorded before the
           entry existed.
         type: boolean
+      runtime_reports:
+        type: integer
       unpriced_calls:
+        type: integer
+      unpriced_reports:
         type: integer
     type: object
   obs.Run:
@@ -1010,6 +1018,8 @@ definitions:
         type: string
       conversation_id:
         type: string
+      cost_incomplete:
+        type: boolean
       ended_at:
         type: integer
       error:
@@ -3750,6 +3760,8 @@ definitions:
         type: string
       conversation_id:
         type: string
+      cost_incomplete:
+        type: boolean
       ended_at:
         type: integer
       error:

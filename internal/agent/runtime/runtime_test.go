@@ -5,14 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"myaaw/internal/agent"
 	"myaaw/internal/agent/approvals"
 	"myaaw/internal/config"
+	"myaaw/internal/obs"
+	"myaaw/internal/obs/agenttrace"
 	"myaaw/internal/provider"
 )
 
@@ -50,9 +54,11 @@ func runMockACP() {
 		case "initialize":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"protocolVersion": 1}})
 		case "session/new":
-			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"sessionId": sessionID}})
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"sessionId": sessionID, "models": map[string]any{"currentModelId": "acp-test-model"}}})
 		case "session/load":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{}})
+		case "session/set_config_option", "session/set_model":
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32602, "message": "unsupported selection"}})
 		case "session/prompt":
 			// Emit thought, pre-tool text, permission request, tool call, tool result, then final text.
 			_ = enc.Encode(map[string]any{
@@ -136,7 +142,7 @@ func runMockACP() {
 				"id":      req.ID,
 				"result": map[string]any{
 					"stopReason": "end_turn",
-					"usage":      map[string]any{"inputTokens": 120, "outputTokens": 30},
+					"usage":      map[string]any{"inputTokens": 20, "cachedReadTokens": 100, "outputTokens": 30, "totalTokens": 150},
 				},
 			})
 		}
@@ -173,6 +179,7 @@ func runMockClaude() {
 		"type":       "result",
 		"session_id": "claude-sess-9",
 		"usage":      map[string]any{"input_tokens": 50, "output_tokens": 10},
+		"modelUsage": map[string]any{"claude-main": map[string]int{"inputTokens": 40, "outputTokens": 8}, "claude-small": map[string]int{"inputTokens": 10, "outputTokens": 2}},
 	})
 }
 
@@ -192,6 +199,9 @@ func runMockPiRPC() {
 				"type":                  "message_update",
 				"assistantMessageEvent": map[string]any{"type": "text_delta", "delta": "Pi reply: " + cmd.Message},
 			})
+			_ = enc.Encode(map[string]any{"type": "message_end", "message": map[string]any{
+				"model": "pi-test-model", "provider": "test", "usage": map[string]int{"input": 20, "cacheRead": 60, "cacheWrite": 10, "output": 10, "totalTokens": 100},
+			}})
 			_ = enc.Encode(map[string]any{"type": "agent_end"})
 		}
 	}
@@ -209,7 +219,7 @@ func runMockCodex() {
 		case "initialize":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{}})
 		case "thread/start":
-			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"thread": map[string]any{"id": "codex-thr-1"}}})
+			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"thread": map[string]any{"id": "codex-thr-1"}, "model": "codex-test-model"}})
 		case "turn/start":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"turn": map[string]any{"id": "turn-1"}}})
 			// Trigger MCP tool approval via mcpServer/elicitation/request and wait for response.
@@ -238,6 +248,11 @@ func runMockCodex() {
 				}
 			}
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "item/agentMessage/delta", "params": map[string]any{"delta": "Codex OK (" + action + ")"}})
+			for range 2 {
+				_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "thread/tokenUsage/updated", "params": map[string]any{"tokenUsage": map[string]any{
+					"total": map[string]int{"totalTokens": 4000}, "last": map[string]int{"inputTokens": 100, "cachedInputTokens": 50, "outputTokens": 10, "totalTokens": 110},
+				}}})
+			}
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "turn/completed", "params": map[string]any{"turn": map[string]any{"status": "completed"}}})
 		}
 	}
@@ -308,6 +323,9 @@ func TestACPRuntimeStreamingApprovalsAndSessionID(t *testing.T) {
 	if !sawToolEnd || len(res.Final.Trace) != 1 || res.Final.Usage.TotalTokens != 150 {
 		t.Fatalf("expected tool trace + usage 150, got trace=%d usage=%+v", len(res.Final.Trace), res.Final.Usage)
 	}
+	if len(res.RuntimeUsage) != 1 || res.RuntimeUsage[0].Model != "acp-test-model" || res.Usage.PromptTokens != 120 {
+		t.Fatalf("unexpected ACP reports: %+v", res.RuntimeUsage)
+	}
 	if savedRuntime != "acp:antigravity" || savedSession != "acp-sess-1" {
 		t.Fatalf("unexpected saved session: %q / %q", savedRuntime, savedSession)
 	}
@@ -349,6 +367,9 @@ func TestClaudeCodeRuntimePermissionBridge(t *testing.T) {
 	if got := provider.MessageText(res.Final); got != "Claude answer: deny" {
 		t.Fatalf("expected bridged deny response, got %q", got)
 	}
+	if len(res.RuntimeUsage) != 2 {
+		t.Fatalf("expected per-model Claude usage: %+v", res.RuntimeUsage)
+	}
 	if savedSession != "claude-sess-9" || res.Final.Usage.TotalTokens != 60 {
 		t.Fatalf("unexpected session/usage: %q / %+v", savedSession, res.Final.Usage)
 	}
@@ -375,6 +396,9 @@ func TestPiRPCRuntimeAndCodexRuntime(t *testing.T) {
 		}, []provider.Message{{Role: "user", Content: "ping"}}, nil)
 		if err != nil {
 			t.Fatalf("OMP RunEvents failed: %v", err)
+		}
+		if len(res.RuntimeUsage) != 1 || res.RuntimeUsage[0].Model != "test/pi-test-model" || res.Usage.PromptTokens != 90 || res.Usage.CachedInputTokens != 60 {
+			t.Fatalf("unexpected Pi usage: %+v", res.RuntimeUsage)
 		}
 		if got := provider.MessageText(res.Final); !strings.Contains(got, "Pi reply: ping") {
 			t.Fatalf("unexpected OMP reply: %q", got)
@@ -410,6 +434,9 @@ func TestPiRPCRuntimeAndCodexRuntime(t *testing.T) {
 		}, []provider.Message{{Role: "user", Content: "status"}}, nil)
 		if err != nil {
 			t.Fatalf("Codex RunEvents failed: %v", err)
+		}
+		if len(res.RuntimeUsage) != 1 || res.RuntimeUsage[0].Model != "codex-test-model" || res.Usage.TotalTokens != 110 {
+			t.Fatalf("unexpected Codex usage: %+v", res.RuntimeUsage)
 		}
 		if got := provider.MessageText(res.Final); got != "Codex OK (accept)" || savedThread != "codex-thr-1" {
 			t.Fatalf("unexpected Codex result: text=%q thread=%q", got, savedThread)
@@ -824,6 +851,83 @@ func TestTelemetryOptOutArgsAndEnv(t *testing.T) {
 				if got[k] != wantVal {
 					t.Fatalf("%s: env[%q] = %q, want %q", tc.name, k, got[k], wantVal)
 				}
+			}
+		})
+	}
+}
+
+func TestACPResumedTurnsRecordSeparateCosts(t *testing.T) {
+	exe, args := mockBinaryArgs(t, "acp")
+	mcp := false
+	rt, err := Create(config.RuntimeConfig{Preset: "opencode", Command: exe, Args: args, Model: "unsupported-selection",
+		WorkingDir: t.TempDir(), MCPBridge: &mcp, PermissionMode: config.PermissionModeAuto}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	path := filepath.Join(t.TempDir(), "obs.db")
+	store, err := obs.Open(path, obs.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	pricer := obs.NewPricer(map[string]obs.Price{"acp-test-model": {Input: 2, CacheHit: 0.5, Output: 8}})
+	cfg := agent.RunConfig{ConversationID: "conv-1"}
+	cfg.OnExternalSession = func(name, id string) { cfg.ExternalRuntime, cfg.ExternalSessionID = name, id }
+	const perTurn = (20*2 + 100*0.5 + 30*8) / 1e6
+	for range 2 {
+		trace := agenttrace.Start(store, pricer, obs.Config{}, obs.RunStart{Model: "default", ConversationID: cfg.ConversationID})
+		result, err := rt.RunEvents(context.Background(), cfg, []provider.Message{{Role: "user", Content: "ping"}}, func(event agent.AgentEvent) error {
+			trace.Event(event)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		trace.End(result)
+		trace.End(result)
+		if err := trace.Close(); err != nil {
+			t.Fatal(err)
+		}
+		run, spans, err := store.GetRun(trace.RunID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.Model != "acp-test-model" || math.Abs(run.ModelCostUSD-perTurn) > 1e-12 || run.CostIncomplete {
+			t.Fatalf("stored run = %+v", run)
+		}
+		for _, span := range spans {
+			if span.Kind == obs.KindLLM {
+				t.Fatalf("fabricated request: %+v", span)
+			}
+		}
+	}
+	summary, err := store.Summary(0, time.Now().UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !summary.CostComplete || math.Abs(summary.CostUSD-2*perTurn) > 1e-12 || len(summary.ByModel) != 1 ||
+		summary.ByModel[0].RuntimeReports != 2 || summary.ByModel[0].Calls != 0 || summary.InputTokens != 240 {
+		t.Fatalf("summary = %+v", summary)
+	}
+}
+
+func TestACPUsageTokenBuckets(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		raw           acpUsage
+		input, output int
+	}{
+		{"inclusive", acpUsage{InputTokens: 1000, CachedReadTokens: 600, OutputTokens: 200, ThoughtTokens: 30, TotalTokens: 1200}, 1000, 200},
+		{"separate", acpUsage{InputTokens: 380, CachedReadTokens: 600, CachedWriteTokens: 20, OutputTokens: 170, ThoughtTokens: 30, TotalTokens: 1200}, 1000, 200},
+		{"separate cache", acpUsage{InputTokens: 400, CachedReadTokens: 600, OutputTokens: 200, ThoughtTokens: 30, TotalTokens: 1200}, 1000, 200},
+		{"separate thinking", acpUsage{InputTokens: 1000, CachedReadTokens: 600, OutputTokens: 170, ThoughtTokens: 30, TotalTokens: 1200}, 1000, 200},
+		{"legacy", acpUsage{PromptTokens: 1000, CompletionTokens: 200}, 1000, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := tc.raw.modelUsage("test").Usage
+			if u.PromptTokens != tc.input || u.CompletionTokens != tc.output {
+				t.Fatalf("usage = %+v", u)
 			}
 		})
 	}

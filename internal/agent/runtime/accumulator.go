@@ -41,6 +41,7 @@ type turnAccumulator struct {
 	newMessages   []provider.Message
 	trace         []provider.ReactStep
 	usage         provider.Usage
+	runtimeUsage  []provider.ModelUsage
 	attachments   []channel.Attachment
 	extraMessages []provider.ExtraMessage
 
@@ -448,7 +449,11 @@ func (a *turnAccumulator) flushAssistantTurnLocked(stopReason provider.StopReaso
 	a.messageStarted = false
 }
 
-func (a *turnAccumulator) AddUsage(usage provider.Usage) {
+func (a *turnAccumulator) AddUsage(model string, usage provider.Usage) {
+	a.addUsageReports(usage, []provider.ModelUsage{{Model: model, Usage: usage}})
+}
+
+func (a *turnAccumulator) addUsageReports(usage provider.Usage, reports []provider.ModelUsage) {
 	if usage.TotalTokens == 0 && usage.PromptTokens == 0 && usage.CompletionTokens == 0 {
 		return
 	}
@@ -462,6 +467,15 @@ func (a *turnAccumulator) AddUsage(usage provider.Usage) {
 	a.usage.TotalTokens += usage.TotalTokens
 	a.usage.ThoughtsTokens += usage.ThoughtsTokens
 	a.usage.CachedInputTokens += usage.CachedInputTokens
+	for _, report := range reports {
+		report.Model = strings.TrimSpace(report.Model)
+		if report.Usage.TotalTokens == 0 {
+			report.Usage.TotalTokens = report.Usage.PromptTokens + report.Usage.CompletionTokens
+		}
+		if report.Usage.TotalTokens > 0 {
+			a.runtimeUsage = append(a.runtimeUsage, report)
+		}
+	}
 	a.emitLocked(agent.AgentEvent{Type: agent.EventUsage, Usage: usage})
 }
 
@@ -572,6 +586,7 @@ func (a *turnAccumulator) Finish(stopReason provider.StopReason, runErr error) (
 		NewMessages:   a.newMessages,
 		Final:         final,
 		Usage:         a.usage,
+		RuntimeUsage:  a.runtimeUsage,
 		StopReason:    stopReason,
 		Err:           runErr,
 		Attachments:   a.attachments,

@@ -195,11 +195,18 @@ func runObservabilitySummary(cmd *cobra.Command, args []string) error {
 		fmt.Printf("  %-28s %7s %9s %9s %11s\n", "MODEL", "CALLS", "INPUT", "OUTPUT", "COST")
 		for _, model := range summary.ByModel {
 			name := truncateValue(model.Model, 28)
-			if model.UnpricedCalls > 0 {
+			if !model.Priced {
 				name += "*"
 			}
-			fmt.Printf("  %-28s %7d %9s %9s %11s\n",
-				name, model.Calls,
+			calls := strconv.Itoa(model.Calls)
+			if model.CallsIncomplete {
+				calls = "—"
+				if model.Calls > 0 {
+					calls = fmt.Sprintf("≥%d", model.Calls)
+				}
+			}
+			fmt.Printf("  %-28s %7s %9s %9s %11s\n",
+				name, calls,
 				formatTokens(model.InputTokens), formatTokens(model.OutputTokens), formatUSD(model.CostUSD))
 		}
 		if !summary.CostComplete {
@@ -363,8 +370,8 @@ func runObservabilityRun(cmd *cobra.Command, args []string) error {
 		fmt.Printf(" · %s tools", formatUSD(run.ToolCostUSD))
 	}
 	fmt.Printf("\n")
-	if run.ModelCostUSD == 0 && (run.InputTokens > 0 || run.OutputTokens > 0) {
-		fmt.Printf("  cost missing: %q had no price when this run was recorded\n", run.Model)
+	if run.CostIncomplete {
+		fmt.Println("  Some reported usage could not be priced.")
 	}
 	if run.Error != "" {
 		fmt.Printf("  error: %s\n", run.Error)
@@ -499,7 +506,7 @@ func runObservabilitySession(cmd *cobra.Command, args []string) error {
 	for i, run := range runs {
 		totalCost += run.ModelCostUSD
 		totalToolCost += run.ToolCostUSD
-		if run.ModelCostUSD == 0 && (run.InputTokens > 0 || run.OutputTokens > 0) {
+		if run.CostIncomplete {
 			unpriced++
 		}
 		fmt.Printf("  %-4d %-8s %-10s %-10s %-22s %-22s %-5d %-8s %-8s %-13s %-10s %s\n",
@@ -526,7 +533,7 @@ func runObservabilitySession(cmd *cobra.Command, args []string) error {
 	fmt.Printf("\n")
 	if unpriced > 0 {
 		fmt.Printf("%s\n", theme.RenderMuted(fmt.Sprintf(
-			"Warning: %d of %d turn(s) have no recorded cost — the total is not the full spend", unpriced, len(runs))))
+			"Warning: %d of %d turn(s) have usage without a cost estimate", unpriced, len(runs))))
 	}
 	example := formatTurnRef(conversationID, runs[0].Channel, 1)
 	fmt.Printf("Open a turn:  %s  or  %s\n",
@@ -966,7 +973,10 @@ func formatUSD(value float64) string {
 
 // costLabel marks an unpriced model instead of showing a misleading zero.
 func costLabel(run obs.Run) string {
-	if run.ModelCostUSD == 0 && (run.InputTokens > 0 || run.OutputTokens > 0) {
+	if run.CostIncomplete {
+		if run.ModelCostUSD > 0 {
+			return formatUSD(run.ModelCostUSD) + " (partial)"
+		}
 		return "unpriced"
 	}
 	return formatUSD(run.ModelCostUSD)

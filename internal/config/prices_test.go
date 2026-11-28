@@ -148,7 +148,8 @@ func TestApplyPriceFilesInvalidJSONWarns(t *testing.T) {
 
 func TestWriteModelPricesFileRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	want := map[string]ModelPriceConfig{"m": {Provider: "anthropic", Input: 1, Output: 2}}
+	zero := 0.0
+	want := map[string]ModelPriceConfig{"m": {Provider: "anthropic", Input: 1, Output: 2}, "free": {CacheHit: &zero}}
 	if err := WriteModelPricesFile(dir, want); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +157,7 @@ func TestWriteModelPricesFileRoundTrip(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Fatalf("warnings = %v", warnings)
 	}
-	if got["m"].Output != 2 || got["m"].Provider != "anthropic" {
+	if got["m"].Output != 2 || got["m"].Provider != "anthropic" || got["m"].CacheHit != nil || got["free"].CacheHit == nil || *got["free"].CacheHit != 0 {
 		t.Fatalf("round trip = %+v", got)
 	}
 }

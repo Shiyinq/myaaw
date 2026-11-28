@@ -89,6 +89,10 @@ func (p *Pricer) Cost(model string, usage provider.Usage, at time.Time) float64 
 		return 0
 	}
 
+	return price.cost(usage)
+}
+
+func (price Price) cost(usage provider.Usage) float64 {
 	prompt := usage.PromptTokens
 	completion := usage.CompletionTokens
 	if prompt == 0 && usage.TotalTokens > 0 {

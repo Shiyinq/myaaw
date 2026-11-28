@@ -1204,7 +1204,7 @@ func applyObservabilityPatch(obs **config.ObservabilityConfig, patch Observabili
 	}
 	if patch.ModelPrices != nil {
 		for model, price := range patch.ModelPrices {
-			if strings.TrimSpace(model) == "" || price.Input < 0 || price.CacheHit < 0 || price.Output < 0 {
+			if strings.TrimSpace(model) == "" || price.Input < 0 || price.CacheHitRate() < 0 || price.Output < 0 {
 				return ErrInvalidConfig
 			}
 		}

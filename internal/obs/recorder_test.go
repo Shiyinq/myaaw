@@ -90,7 +90,9 @@ func TestRecorderBuildsTraceTree(t *testing.T) {
 	fixture.rec.OnEvent(Event{Type: EventStepEnd, Time: base.Add(700 * time.Millisecond)})
 	fixture.rec.OnEvent(Event{
 		Type: EventRunEnd, Time: base.Add(800 * time.Millisecond),
-		Usage: usage, StopReason: provider.StopNormal,
+		// A runtime aggregate must not duplicate already priced requests.
+		RuntimeUsage: []provider.ModelUsage{{Model: "deepseek-flash", Usage: usage}},
+		Usage:        usage, StopReason: provider.StopNormal,
 	})
 
 	if err := fixture.rec.Flush(context.Background()); err != nil {
@@ -889,5 +891,63 @@ func TestEncodeMessagesRespectsStoreContent(t *testing.T) {
 	messages := []provider.Message{{Role: "system", Content: "prompt"}}
 	if got := encodeMessages(messages, 512, false, nil); got != "" {
 		t.Fatalf("store_content=false returned %q", got)
+	}
+}
+
+func TestExternalReportPricingCoverage(t *testing.T) {
+	perReport := provider.Usage{PromptTokens: 1000, CachedInputTokens: 600, CompletionTokens: 200, TotalTokens: 1200}
+	prices := NewPricer(map[string]Price{"paid": {Input: 2, CacheHit: .5, Output: 8}, "free": {}, "cache-rate-unknown": {Input: 2, Output: 8, CacheHitMissing: true}})
+	for _, tc := range []struct {
+		name     string
+		models   []string
+		wantUSD  float64
+		unpriced int
+	}{
+		{"free", []string{"free"}, 0, 0},
+		{"unpriced", []string{"no-rate"}, 0, 1},
+		{"unattributed", []string{""}, 0, 1},
+		{"missing cache rate", []string{"cache-rate-unknown"}, .0024, 1},
+		{"partial", []string{"paid", "free", "no-rate", "no-rate"}, .0027, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRecorderFixture(t, Config{})
+			f.rec.pricer = prices
+			id := startRun(t, f)
+			var reports []provider.ModelUsage
+			for _, model := range tc.models {
+				reports = append(reports, provider.ModelUsage{Model: model, Usage: perReport})
+			}
+			n := len(reports)
+			f.rec.OnEvent(Event{Type: EventRunEnd, RuntimeUsage: reports, Usage: provider.Usage{
+				PromptTokens: n * 1000, CachedInputTokens: n * 600, CompletionTokens: n * 200, TotalTokens: n * 1200,
+			}})
+			if err := f.rec.Flush(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			run, _, err := f.store.GetRun(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			incomplete := tc.unpriced > 0
+			if run.ModelCostUSD != tc.wantUSD || run.CostIncomplete != incomplete {
+				t.Fatalf("run = %+v", run)
+			}
+			summary, err := f.store.Summary(0, f.base.UnixMilli())
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantInput, wantOutput := tc.unpriced*1000, tc.unpriced*200
+			if tc.name == "missing cache rate" {
+				wantInput, wantOutput = 600, 0
+			}
+			if summary.CostUSD != tc.wantUSD || summary.CostComplete == incomplete || (summary.UnpricedRuns == 1) != incomplete ||
+				summary.UnpricedInputTokens != wantInput || summary.UnpricedOutputTokens != wantOutput {
+				t.Fatalf("summary = %+v", summary)
+			}
+			sessions, err := f.store.ListSessions(1)
+			if err != nil || len(sessions) != 1 || sessions[0].CostComplete == incomplete || sessions[0].CostUSD != tc.wantUSD {
+				t.Fatalf("sessions = %+v, error = %v", sessions, err)
+			}
+		})
 	}
 }

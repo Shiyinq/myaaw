@@ -353,6 +353,18 @@ type acpSessionMeta struct {
 	} `json:"modes"`
 }
 
+func (meta acpSessionMeta) selectedModel() string {
+	for _, opt := range meta.ConfigOptions {
+		if (strings.EqualFold(opt.Category, "model") || strings.EqualFold(opt.ID, "model")) && opt.CurrentValue != "" {
+			return opt.CurrentValue
+		}
+	}
+	if meta.Models != nil {
+		return meta.Models.CurrentModelID
+	}
+	return ""
+}
+
 func probeACPOptions(parent context.Context, cfg config.RuntimeConfig, workingDir string, opts *RuntimeOptions) {
 	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 	defer cancel()

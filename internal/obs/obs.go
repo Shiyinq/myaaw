@@ -101,6 +101,7 @@ type Run struct {
 	OutputTokens   int     `json:"output_tokens,omitempty"`
 	CacheHitTokens int     `json:"cache_hit_tokens,omitempty"`
 	ModelCostUSD   float64 `json:"model_cost_usd,omitempty"`
+	CostIncomplete bool    `json:"cost_incomplete,omitempty"`
 	TotalMs        int64   `json:"total_ms,omitempty"`
 	FirstTokenMs   int64   `json:"first_token_ms,omitempty"`
 }

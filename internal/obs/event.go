@@ -49,10 +49,11 @@ type Event struct {
 	ToolTokens    int
 	MessageTokens int
 
-	Usage      provider.Usage
-	StopReason provider.StopReason
-	IsError    bool
-	ErrorText  string
+	Usage        provider.Usage
+	RuntimeUsage []provider.ModelUsage
+	StopReason   provider.StopReason
+	IsError      bool
+	ErrorText    string
 
 	// Output and Thought are the assistant text and reasoning of a finished
 	// model request (EventLLMEnd).
