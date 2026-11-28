@@ -167,6 +167,29 @@ func TestCostResolvesVersionedDeepSeekFlash(t *testing.T) {
 	assertCost(t, "deepseek-v4-flash", got, 0.30)
 }
 
+func TestPriceAtDeepSeekACPModelSelector(t *testing.T) {
+	const account = `["deepseek-account","deepseek-v4-pro"]`
+	p := NewPricer(map[string]Price{
+		"deepseek-v4-pro": {Input: 1.32},
+		account:           {Input: 2},
+	})
+	for _, tc := range []struct {
+		id    string
+		want  float64
+		found bool
+	}{
+		{`["deepseek-official","deepseek-v4-pro"]`, 1.32, true},
+		{account, 2, true},
+		{`["other-route","deepseek-v4-pro"]`, 0, false},
+		{`["deepseek-official"]`, 0, false},
+	} {
+		got, found := p.PriceAt(tc.id, time.Time{})
+		if found != tc.found || got.Input != tc.want {
+			t.Errorf("PriceAt(%s) = %g, %t; want %g, %t", tc.id, got.Input, found, tc.want, tc.found)
+		}
+	}
+}
+
 func TestNewPricerHasNoBuiltInFallback(t *testing.T) {
 	pricer := NewPricer(nil)
 	if _, ok := pricer.PriceAt("deepseek-flash", time.Now()); ok {
