@@ -7,6 +7,7 @@ import type {
 	GitDiffResponse,
 	GitLogPageResponse,
 	GitMultiDiffResponse,
+	GitRevertTurnResponse,
 	GitStashEntry,
 	GitStatusResponse,
 	WorkspaceBrowseResponse,
@@ -81,6 +82,13 @@ export const workspaceStore = {
 		payload: { paths?: string[]; all?: boolean; include_untracked?: boolean }
 	): Promise<{ ok: boolean }> {
 		return workspaceApi.gitDiscard(agent, conversationId, payload);
+	},
+	gitRevertTurn(
+		agent: string,
+		conversationId: string,
+		payload: { before_tree: string; after_tree: string; paths?: string[] }
+	): Promise<GitRevertTurnResponse> {
+		return workspaceApi.gitRevertTurn(agent, conversationId, payload);
 	},
 	gitCommit(
 		agent: string,

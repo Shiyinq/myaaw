@@ -112,6 +112,12 @@ export interface GitActionResult {
 	output?: string;
 }
 
+/** One turn revert: files restored and files left alone because they changed. */
+export interface GitRevertTurnResponse {
+	reverted: string[];
+	skipped: string[];
+}
+
 export interface GitMultiDiffResponse {
 	scope: 'changes' | 'staged' | 'all' | 'commit' | string;
 	commit?: string;

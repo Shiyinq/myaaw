@@ -7,6 +7,7 @@ import type {
 	GitDiffResponse,
 	GitLogPageResponse,
 	GitMultiDiffResponse,
+	GitRevertTurnResponse,
 	GitStashEntry,
 	GitStatusResponse,
 	WorkspaceBrowseResponse,
@@ -88,6 +89,15 @@ export const workspace = {
 		payload: { paths?: string[]; all?: boolean; include_untracked?: boolean }
 	) =>
 		client<{ ok: boolean }>(gitBase(agent, conversationId, '/discard'), {
+			method: 'POST',
+			body: payload
+		}),
+	gitRevertTurn: (
+		agent: string,
+		conversationId: string,
+		payload: { before_tree: string; after_tree: string; paths?: string[] }
+	) =>
+		client<GitRevertTurnResponse>(gitBase(agent, conversationId, '/revert-turn'), {
 			method: 'POST',
 			body: payload
 		}),

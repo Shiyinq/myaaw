@@ -8,6 +8,7 @@
 	import { configStore } from '$lib/stores/config.svelte';
 	import { conversationsStore } from '$lib/stores/conversations.svelte';
 	import { filesStore } from '$lib/stores/files.svelte';
+	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { ensureSigned } from '$lib/stores/mediaSign.svelte';
 	import { providersStore } from '$lib/stores/providers.svelte';
 	import { observabilityStore } from '$lib/stores/observability.svelte';
@@ -30,6 +31,7 @@
 	import { cn } from '$lib/utils';
 	import { isOverlayOpen, isTypingTarget, matchesShortcut, formatShortcut } from '$lib/utils/keys';
 	import { getErrorMessage } from '$lib/utils/api';
+	import { notifyRevertResult } from '$lib/utils/fileChanges';
 	import { formatRuntimeModelLabel, formatRuntimeModelValue } from '$lib/utils/runtimeTools';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS, parseAskPrompt } from '$lib/utils/ask';
 	import { stripAttachDirectives } from '$lib/utils/attachments';
@@ -342,6 +344,21 @@
 	// reading position and must not follow the new rows to the bottom.
 	let prepending = false;
 	let items = $derived<Item[]>(activeRun ? activeRun.items : historyItems);
+	// Only the newest answer can be kept or reverted: older turns may already have
+	// been edited again, and their cards stay read-only history.
+	let actionableChangesId = $derived.by(() => {
+		let lastUser = -1;
+		for (let i = items.length - 1; i >= 0; i -= 1) {
+			if (items[i].kind === 'user') {
+				lastUser = i;
+				break;
+			}
+		}
+		for (let i = items.length - 1; i > lastUser; i -= 1) {
+			if ((items[i].fileChanges?.length ?? 0) > 0) return items[i].localId ?? '';
+		}
+		return '';
+	});
 	let input = $state('');
 	// Inline edit of one user message, addressed by its row id.
 	let editingMessageId = $state('');
@@ -3705,6 +3722,29 @@
 		if (!browser || window.innerWidth >= 1024) showProjectSidebar();
 	}
 
+	/** Restores files changed by a turn to their pre-turn content. */
+	async function rejectTurnFileChanges(item: Item, paths: string[]) {
+		const beforeTree = item.fileChangesBeforeTree ?? '';
+		const afterTree = item.fileChangesAfterTree ?? '';
+		if (!conversationId || !beforeTree || !afterTree) {
+			toastStore.error(t('myaaw.chat.files_revert_unavailable'));
+			return null;
+		}
+		try {
+			const result = await workspaceStore.gitRevertTurn(agent, conversationId, {
+				before_tree: beforeTree,
+				after_tree: afterTree,
+				paths
+			});
+			notifyRevertResult(result, t);
+			project.bumpRefresh();
+			return result;
+		} catch (err) {
+			toastStore.error(getErrorMessage(err));
+			return null;
+		}
+	}
+
 	function toggleProjectTerminal() {
 		previewAttachment = null;
 		focusContextPath = '';
@@ -4207,6 +4247,12 @@
 						attachments,
 						...(extraMessages.length > 0 ? { extraMessages } : {}),
 						...(fileChanges.length > 0 ? { fileChanges } : {}),
+						...(message.file_changes_before_tree
+							? { fileChangesBeforeTree: message.file_changes_before_tree }
+							: {}),
+						...(message.file_changes_after_tree
+							? { fileChangesAfterTree: message.file_changes_after_tree }
+							: {}),
 						localId: nextId(),
 						messageId: message.id,
 						messageIndex,
@@ -5478,8 +5524,16 @@
 													<FileChangesCard
 														changes={item.fileChanges ?? []}
 														baseDir={project.workingDir}
+														persistKey={`${conversationId}:${item.messageId ?? item.localId ?? ''}`}
+														actionsEnabled={project.hasGit &&
+															Boolean(item.fileChangesBeforeTree) &&
+															Boolean(item.fileChangesAfterTree) &&
+															item.localId === actionableChangesId}
 														onReview={project.hasGit ? reviewTurnFileChanges : undefined}
 														onOpenChange={project.hasGit ? openTurnFileChange : undefined}
+														onReject={project.hasGit
+															? (paths) => rejectTurnFileChanges(item, paths)
+															: undefined}
 													/>
 												{/if}
 												<div

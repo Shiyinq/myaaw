@@ -60,6 +60,9 @@ export interface GroupMessage {
 	extra_messages?: ExtraMessage[];
 	/** Project files this turn created, edited, or removed. */
 	file_changes?: FileChange[];
+	/** Snapshot trees the change summary was computed from, for revert. */
+	file_changes_before_tree?: string;
+	file_changes_after_tree?: string;
 	created_at: string;
 }
 

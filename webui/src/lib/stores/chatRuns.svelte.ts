@@ -64,6 +64,9 @@ export interface ChatItem extends TimelineItem {
 	extraMessages?: ExtraMessage[];
 	/** Project files this turn created, edited, or removed. */
 	fileChanges?: FileChange[];
+	/** Snapshot trees the summary was computed from, for revert. */
+	fileChangesBeforeTree?: string;
+	fileChangesAfterTree?: string;
 	running?: boolean;
 	expanded?: boolean;
 	group_duration_ms?: number;
@@ -483,6 +486,8 @@ export class ChatRun {
 				const doneAttachments = data?.attachments ?? [];
 				const doneExtraMessages = (data?.extra_messages ?? []) as ExtraMessage[];
 				const doneFileChanges = (data?.file_changes ?? []) as FileChange[];
+				const doneBeforeTree = (data?.file_changes_before_tree ?? '') as string;
+				const doneAfterTree = (data?.file_changes_after_tree ?? '') as string;
 				if (
 					data?.text ||
 					doneAttachments.length > 0 ||
@@ -510,7 +515,9 @@ export class ChatRun {
 							...(data?.text ? { text: data.text } : {}),
 							attachments: doneAttachments,
 							...(mergedExtra && mergedExtra.length > 0 ? { extraMessages: mergedExtra } : {}),
-							...(doneFileChanges.length > 0 ? { fileChanges: doneFileChanges } : {})
+							...(doneFileChanges.length > 0 ? { fileChanges: doneFileChanges } : {}),
+							...(doneBeforeTree ? { fileChangesBeforeTree: doneBeforeTree } : {}),
+							...(doneAfterTree ? { fileChangesAfterTree: doneAfterTree } : {})
 						};
 						// Clean up any empty live stub earlier in the same turn that was only
 						// holding streamed extra_messages before another tool call ran.
@@ -528,7 +535,9 @@ export class ChatRun {
 							text: data?.text ?? '',
 							attachments: doneAttachments,
 							...(doneExtraMessages.length > 0 ? { extraMessages: doneExtraMessages } : {}),
-							...(doneFileChanges.length > 0 ? { fileChanges: doneFileChanges } : {})
+							...(doneFileChanges.length > 0 ? { fileChanges: doneFileChanges } : {}),
+							...(doneBeforeTree ? { fileChangesBeforeTree: doneBeforeTree } : {}),
+							...(doneAfterTree ? { fileChangesAfterTree: doneAfterTree } : {})
 						});
 					}
 				}

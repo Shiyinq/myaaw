@@ -78,6 +78,8 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { cn } from '$lib/utils';
 	import { getErrorMessage } from '$lib/utils/api';
+	import { notifyRevertResult } from '$lib/utils/fileChanges';
+	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS } from '$lib/utils/ask';
 	import {
@@ -251,6 +253,14 @@
 	let groupId = $derived(page.params.id ?? '');
 	let group = $state<Group | null>(initialGroup);
 	let messages = $state<GroupMessage[]>(initialCached?.messages ?? []);
+	// Only the newest message that changed files can be kept or reverted; older
+	// cards stay read-only history once another turn runs.
+	const actionableChangesMessageId = $derived.by(() => {
+		for (let i = messages.length - 1; i >= 0; i -= 1) {
+			if ((messages[i].file_changes?.length ?? 0) > 0) return messages[i].id;
+		}
+		return '';
+	});
 	let hasMore = $state(Boolean(initialCached?.has_more));
 	let totalMessages = $state(
 		Math.max(
@@ -500,6 +510,30 @@
 	function openFileChange(change: FileChange) {
 		openProjectDiff({ path: change.path, untracked: change.kind === 'added' });
 		if (!browser || window.innerWidth >= 1024) openProjectPanel();
+	}
+
+	/** Restores files a group turn changed to their pre-turn content. */
+	async function rejectGroupFileChanges(msg: GroupMessage, paths: string[]) {
+		const beforeTree = msg.file_changes_before_tree ?? '';
+		const afterTree = msg.file_changes_after_tree ?? '';
+		const conversation = project.contextConversationId;
+		if (!workspaceAgent || !conversation || !beforeTree || !afterTree) {
+			toastStore.error(t('myaaw.chat.files_revert_unavailable'));
+			return null;
+		}
+		try {
+			const result = await workspaceStore.gitRevertTurn(workspaceAgent, conversation, {
+				before_tree: beforeTree,
+				after_tree: afterTree,
+				paths
+			});
+			notifyRevertResult(result, t);
+			project.bumpRefresh();
+			return result;
+		} catch (err) {
+			toastStore.error(getErrorMessage(err));
+			return null;
+		}
 	}
 
 	function toggleProjectTerminal() {
@@ -2682,8 +2716,19 @@
 												<FileChangesCard
 													changes={msg.file_changes ?? []}
 													baseDir={group?.working_dir ?? ''}
+													persistKey={`${group?.id ?? ''}:${msg.id}`}
+													actionsEnabled={Boolean(
+														group?.has_git &&
+														workspaceAgent &&
+														msg.file_changes_before_tree &&
+														msg.file_changes_after_tree &&
+														msg.id === actionableChangesMessageId
+													)}
 													onReview={project.hasGit ? reviewFileChanges : undefined}
 													onOpenChange={project.hasGit ? openFileChange : undefined}
+													onReject={project.hasGit
+														? (paths) => rejectGroupFileChanges(msg, paths)
+														: undefined}
 													compact
 												/>
 											{/if}
