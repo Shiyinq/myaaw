@@ -235,6 +235,48 @@ type gitCommitRequest struct {
 	Amend   bool   `json:"amend"`
 }
 
+type gitRevertTurnRequest struct {
+	BeforeTree string   `json:"before_tree"`
+	AfterTree  string   `json:"after_tree"`
+	Paths      []string `json:"paths"`
+}
+
+// RevertConversationGitTurn restores the files one agent turn changed to their
+// pre-turn content. Paths that were edited again after the turn are skipped.
+// @Summary      Revert a turn's file changes
+// @Description  Restores files to the snapshot taken before the turn identified by the given trees. Paths whose current content no longer matches the after-tree are skipped instead of being overwritten.
+// @Tags         Git
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        name path string true "Agent name"
+// @Param        id path string true "Conversation ID"
+// @Param        request body gitRevertTurnRequest true "Snapshot trees and optional paths"
+// @Success      200 {object} service.GitRevertTurnResult
+// @Failure      400 {object} common.ErrorResponse
+// @Failure      401 {object} common.ErrorResponse
+// @Failure      403 {object} common.ErrorResponse
+// @Failure      404 {object} common.ErrorResponse
+// @Router       /agents/{name}/conversations/{id}/git/revert-turn [post]
+func (h *Handler) RevertConversationGitTurn(c fiber.Ctx) error {
+	var req gitRevertTurnRequest
+	if err := c.Bind().Body(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	result, err := h.git.RevertTurn(
+		c.Params("name"),
+		c.Params("id"),
+		h.requestUserID(c),
+		req.BeforeTree,
+		req.AfterTree,
+		req.Paths,
+	)
+	if err != nil {
+		return gitError(c, err)
+	}
+	return c.JSON(result)
+}
+
 // CommitConversationGit creates or amends a commit.
 // @Summary      Commit staged Git changes
 // @Tags         Git

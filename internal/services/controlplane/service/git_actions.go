@@ -5,6 +5,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"myaaw/internal/workspacegit"
 )
 
 // GitActionResult returns human-readable CLI output from a Git action.
@@ -123,6 +125,42 @@ func (s *GitService) Unstage(agentName, convID string, userID int, paths []strin
 
 // Discard reverts unstaged working-tree edits or removes explicitly specified
 // untracked files. It never touches .gitignore'd files (such as .env).
+// GitRevertTurnResult reports which files a turn revert restored and which
+// were left alone because they changed after the turn.
+type GitRevertTurnResult struct {
+	Reverted []string `json:"reverted"`
+	Skipped  []string `json:"skipped"`
+}
+
+// RevertTurn restores files a turn changed to their pre-turn content. The
+// after-tree guards against overwriting edits made since the turn: a path
+// whose current content differs is skipped and reported back.
+func (s *GitService) RevertTurn(agentName, convID string, userID int, beforeTree, afterTree string, paths []string) (GitRevertTurnResult, error) {
+	dir, err := s.resolveGitDir(agentName, convID, userID)
+	if err != nil {
+		return GitRevertTurnResult{}, err
+	}
+	unlock := s.lockRepo(dir)
+	defer unlock()
+
+	if len(paths) > maxGitBatchPaths {
+		return GitRevertTurnResult{}, fmt.Errorf("%w: too many paths", ErrInvalidGitArg)
+	}
+	clean := make([]string, 0, len(paths))
+	for _, raw := range paths {
+		rel, _, pathErr := validateGitRelPath(dir, raw)
+		if pathErr != nil {
+			return GitRevertTurnResult{}, pathErr
+		}
+		clean = append(clean, rel)
+	}
+	result, err := workspacegit.Revert(dir, beforeTree, afterTree, clean)
+	if err != nil {
+		return GitRevertTurnResult{}, err
+	}
+	return GitRevertTurnResult{Reverted: result.Reverted, Skipped: result.Skipped}, nil
+}
+
 func (s *GitService) Discard(agentName, convID string, userID int, paths []string, all, includeUntracked bool) error {
 	dir, err := s.resolveGitDir(agentName, convID, userID)
 	if err != nil {

@@ -218,6 +218,7 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 	app.Post("/agents/:name/conversations/:id/git/stage", h.StageConversationGit)
 	app.Post("/agents/:name/conversations/:id/git/unstage", h.UnstageConversationGit)
 	app.Post("/agents/:name/conversations/:id/git/discard", h.DiscardConversationGit)
+	app.Post("/agents/:name/conversations/:id/git/revert-turn", h.RevertConversationGitTurn)
 	app.Post("/agents/:name/conversations/:id/git/commit", h.CommitConversationGit)
 	app.Get("/agents/:name/conversations/:id/git/branches", h.GetConversationGitBranches)
 	app.Post("/agents/:name/conversations/:id/git/checkout", h.CheckoutConversationGit)
