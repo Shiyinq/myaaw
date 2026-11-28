@@ -177,9 +177,7 @@
 </script>
 
 {#snippet rowActions(change: FileChange)}
-	<div
-		class="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover/row:opacity-100 sm:group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100"
-	>
+	<div class="flex shrink-0 items-center gap-0.5">
 		{#if onOpenChange}
 			<button
 				type="button"
