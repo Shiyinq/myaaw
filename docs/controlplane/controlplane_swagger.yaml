@@ -1395,6 +1395,20 @@ definitions:
       id:
         type: string
     type: object
+  provider.FileChange:
+    properties:
+      additions:
+        type: integer
+      deletions:
+        type: integer
+      kind:
+        description: Kind is added, modified, deleted, or renamed.
+        type: string
+      path:
+        description: Path is repository-relative, matching the Git diff API used to
+          review it.
+        type: string
+    type: object
   provider.FunctionCall:
     properties:
       arguments: {}
@@ -1450,6 +1464,14 @@ definitions:
           persisted with the transcript and never sent raw to LLM providers.
         items:
           $ref: '#/definitions/provider.ExtraMessage'
+        type: array
+      file_changes:
+        description: |-
+          FileChanges summarises the files the turn created, edited, or removed.
+          Like Attachments it is presentation metadata: persisted so a reopened
+          chat renders the same change card, and never sent to providers.
+        items:
+          $ref: '#/definitions/provider.FileChange'
         type: array
       id:
         description: |-
@@ -2888,6 +2910,13 @@ definitions:
       extra_messages:
         items:
           $ref: '#/definitions/provider.ExtraMessage'
+        type: array
+      file_changes:
+        description: |-
+          FileChanges summarises the project files this turn changed, so the group
+          transcript renders the same change card as a direct chat.
+        items:
+          $ref: '#/definitions/provider.FileChange'
         type: array
       group_id:
         type: string

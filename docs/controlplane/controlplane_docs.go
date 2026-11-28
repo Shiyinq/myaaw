@@ -12668,6 +12668,25 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "provider.FileChange": {
+            "type": "object",
+            "properties": {
+                "additions": {
+                    "type": "integer"
+                },
+                "deletions": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "description": "Kind is added, modified, deleted, or renamed.",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "Path is repository-relative, matching the Git diff API used to review it.",
+                    "type": "string"
+                }
+            }
+        },
         "provider.FunctionCall": {
             "type": "object",
             "properties": {
@@ -12734,6 +12753,13 @@ const docTemplatecontrolplane = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/provider.ExtraMessage"
+                    }
+                },
+                "file_changes": {
+                    "description": "FileChanges summarises the files the turn created, edited, or removed.\nLike Attachments it is presentation metadata: persisted so a reopened\nchat renders the same change card, and never sent to providers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/provider.FileChange"
                     }
                 },
                 "id": {
@@ -14872,6 +14898,13 @@ const docTemplatecontrolplane = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/provider.ExtraMessage"
+                    }
+                },
+                "file_changes": {
+                    "description": "FileChanges summarises the project files this turn changed, so the group\ntranscript renders the same change card as a direct chat.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/provider.FileChange"
                     }
                 },
                 "group_id": {

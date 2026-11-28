@@ -689,6 +689,12 @@ const docTemplate = `{
                 "conversation_id": {
                     "type": "string"
                 },
+                "file_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/provider.FileChange"
+                    }
+                },
                 "run_id": {
                     "type": "string"
                 },
@@ -717,6 +723,25 @@ const docTemplate = `{
                 },
                 "total_tokens": {
                     "type": "integer"
+                }
+            }
+        },
+        "provider.FileChange": {
+            "type": "object",
+            "properties": {
+                "additions": {
+                    "type": "integer"
+                },
+                "deletions": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "description": "Kind is added, modified, deleted, or renamed.",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "Path is repository-relative, matching the Git diff API used to review it.",
+                    "type": "string"
                 }
             }
         }
