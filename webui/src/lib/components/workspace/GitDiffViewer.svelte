@@ -264,7 +264,7 @@
 				{/each}
 			</div>
 		{:else}
-			<div class="min-w-[640px] py-1 font-mono text-xs leading-5">
+			<div class="min-w-160 py-1 font-mono text-xs leading-5">
 				{#each splitRows as row, idx (idx)}
 					{#if row.kind === 'meta'}
 						<div class="bg-muted/40 px-3 py-0.5 font-semibold text-muted-foreground">
