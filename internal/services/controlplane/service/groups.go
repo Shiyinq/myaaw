@@ -1422,17 +1422,19 @@ func (s *GroupService) runLoop(ctx context.Context, groupID string, userID int, 
 				msgAttachments = collectAgentMessageAttachments(groupID, msgID, nextAgent, cleanedText, now)
 			}
 			savedMsg = GroupMessage{
-				ID:            msgID,
-				GroupID:       groupID,
-				SenderType:    "agent",
-				SenderName:    nextAgent,
-				AgentColor:    agentColor,
-				Content:       cleanedText,
-				Timeline:      timeline,
-				Attachments:   msgAttachments,
-				ExtraMessages: provider.CloneExtraMessages(res.ExtraMessages),
-				FileChanges:   res.FileChanges,
-				CreatedAt:     now,
+				ID:                    msgID,
+				GroupID:               groupID,
+				SenderType:            "agent",
+				SenderName:            nextAgent,
+				AgentColor:            agentColor,
+				Content:               cleanedText,
+				Timeline:              timeline,
+				Attachments:           msgAttachments,
+				ExtraMessages:         provider.CloneExtraMessages(res.ExtraMessages),
+				FileChanges:           res.FileChanges,
+				FileChangesBeforeTree: res.FileChangesBeforeTree,
+				FileChangesAfterTree:  res.FileChangesAfterTree,
+				CreatedAt:             now,
 			}
 			cur.Messages = append(cur.Messages, savedMsg)
 			cur.Group.UpdatedAt = now
@@ -1536,9 +1538,12 @@ type agentTurnResult struct {
 	Attachments    []GroupAttachment
 	ExtraMessages  []provider.ExtraMessage
 	FileChanges    []provider.FileChange
-	Stopped        bool
-	Unreachable    bool
-	EmittedError   bool
+	// Snapshot trees the file changes were computed from, for revert.
+	FileChangesBeforeTree string
+	FileChangesAfterTree  string
+	Stopped               bool
+	Unreachable           bool
+	EmittedError          bool
 }
 
 type agentChatStreamRequest struct {
@@ -1815,7 +1820,10 @@ func (s *GroupService) streamAgentTurn(
 				Stopped        bool                    `json:"stopped"`
 				ExtraMessages  []provider.ExtraMessage `json:"extra_messages"`
 				FileChanges    []provider.FileChange   `json:"file_changes"`
-				Attachments    []struct {
+				// Snapshot trees the file changes were computed from.
+				FileChangesBeforeTree string `json:"file_changes_before_tree"`
+				FileChangesAfterTree  string `json:"file_changes_after_tree"`
+				Attachments           []struct {
 					FileName    string `json:"file_name"`
 					MimeType    string `json:"mime_type"`
 					Path        string `json:"path"`
@@ -1840,6 +1848,8 @@ func (s *GroupService) streamAgentTurn(
 				}
 				if len(ev.FileChanges) > 0 {
 					result.FileChanges = ev.FileChanges
+					result.FileChangesBeforeTree = ev.FileChangesBeforeTree
+					result.FileChangesAfterTree = ev.FileChangesAfterTree
 				}
 				if len(ev.Attachments) > 0 {
 					atts := make([]GroupAttachment, 0, len(ev.Attachments))

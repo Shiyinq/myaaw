@@ -119,7 +119,10 @@ type GroupMessage struct {
 	// FileChanges summarises the project files this turn changed, so the group
 	// transcript renders the same change card as a direct chat.
 	FileChanges []provider.FileChange `json:"file_changes,omitempty"`
-	CreatedAt   string                `json:"created_at"`
+	// Snapshot trees the change summary was computed from, for revert.
+	FileChangesBeforeTree string `json:"file_changes_before_tree,omitempty"`
+	FileChangesAfterTree  string `json:"file_changes_after_tree,omitempty"`
+	CreatedAt             string `json:"created_at"`
 }
 
 // GroupPendingApproval describes one tool call waiting for user approval inside a group turn.
