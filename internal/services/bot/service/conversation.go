@@ -19,6 +19,7 @@ import (
 	"myaaw/internal/provider"
 	"myaaw/internal/services/bot/events"
 	"myaaw/internal/services/bot/model"
+	"myaaw/internal/workspacegit"
 	"myaaw/internal/workspaceguard"
 	"strconv"
 
@@ -220,6 +221,14 @@ func (r *BotServiceImpl) runConversation(
 	ctxTools := agent.ToolsContextFor(msg)
 	cfg.ToolsContext = &ctxTools
 
+	// Snapshot the project tree before the run so the answer can list the files
+	// this turn changed. A Git tree diff is runtime-agnostic: it covers the
+	// native filesystem tool, shell commands, and external agent runtimes.
+	fileSnapshot := ""
+	if wd := strings.TrimSpace(msg.WorkingDir); wd != "" {
+		fileSnapshot = workspacegit.Snapshot(wd)
+	}
+
 	// Persist the transcript while the turn runs so a crash, restart, or kill
 	// cannot lose the user message and the tool results already produced. The
 	// heartbeat trigger is excluded because HEARTBEAT_OK turns must not enter the
@@ -349,6 +358,13 @@ func (r *BotServiceImpl) runConversation(
 		}
 	}
 
+	// What this turn changed in the project, for the chat answer card.
+	var fileChanges []provider.FileChange
+	if fileSnapshot != "" {
+		fileChanges = workspacegit.Changes(msg.WorkingDir, fileSnapshot)
+		attachFileChangesToFinalAssistant(result.Transcript, fileChanges)
+	}
+
 	// Tool attachments ride an early chunk so a live surface can show them while
 	// the run continues. Delivery directives are only resolved after the final
 	// text is known, so they get their own chunk below.
@@ -398,6 +414,7 @@ func (r *BotServiceImpl) runConversation(
 		RunID:          runID,
 		Attachments:    result.Attachments,
 		ExtraMessages:  result.ExtraMessages,
+		FileChanges:    fileChanges,
 		Stopped:        stopped,
 	}
 

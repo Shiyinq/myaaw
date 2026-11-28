@@ -103,6 +103,8 @@ type OutgoingMessage struct {
 	// ExtraMessages are rich display/interactive UI blocks emitted by the
 	// extra_messages tool during the run.
 	ExtraMessages []provider.ExtraMessage
+	// FileChanges summarises the files this turn created, edited, or removed.
+	FileChanges []provider.FileChange
 	// RunID identifies the recorded trace for this message. It is empty when
 	// observability is disabled.
 	RunID string

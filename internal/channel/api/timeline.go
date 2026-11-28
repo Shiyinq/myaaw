@@ -201,6 +201,9 @@ func (t *Timeline) Done(out *channel.OutgoingMessage) {
 	if len(out.ExtraMessages) > 0 {
 		data["extra_messages"] = out.ExtraMessages
 	}
+	if len(out.FileChanges) > 0 {
+		data["file_changes"] = out.FileChanges
+	}
 	t.emit(SSEEvent{Name: "done", Data: data})
 }
 

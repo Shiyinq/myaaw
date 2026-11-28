@@ -63,6 +63,10 @@ type Message struct {
 	// extra_messages tool. Like Attachments, they are presentation metadata
 	// persisted with the transcript and never sent raw to LLM providers.
 	ExtraMessages []ExtraMessage `json:"extra_messages,omitempty" bson:"extra_messages,omitempty"`
+	// FileChanges summarises the files the turn created, edited, or removed.
+	// Like Attachments it is presentation metadata: persisted so a reopened
+	// chat renders the same change card, and never sent to providers.
+	FileChanges []FileChange `json:"file_changes,omitempty" bson:"file_changes,omitempty"`
 	// Trace stores all ReAct steps as JSON array for final response
 	Trace []ReactStep `json:"trace,omitempty" bson:"trace,omitempty"`
 	// Token Usage
@@ -76,6 +80,18 @@ type Message struct {
 	// CreatedAt is when the message entered the transcript, stored in UTC. A nil
 	// timestamp means the message predates per-message times.
 	CreatedAt *time.Time `json:"created_at,omitempty" bson:"created_at,omitempty"`
+}
+
+// FileChange is one file an agent turn created, edited, or removed. It is
+// presentation metadata: persisted with the transcript so a reopened chat
+// renders the same change summary, and never sent to a provider.
+type FileChange struct {
+	// Path is repository-relative, matching the Git diff API used to review it.
+	Path      string `json:"path" bson:"path"`
+	Additions int    `json:"additions,omitempty" bson:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty" bson:"deletions,omitempty"`
+	// Kind is added, modified, deleted, or renamed.
+	Kind string `json:"kind,omitempty" bson:"kind,omitempty"`
 }
 
 // MessageAttachment is a file delivered with an assistant turn. It is
