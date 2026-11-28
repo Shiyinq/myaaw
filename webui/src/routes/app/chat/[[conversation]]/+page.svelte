@@ -71,6 +71,7 @@
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
+	import FileChangesCard from '$lib/components/common/FileChangesCard.svelte';
 	import CopyButton from '$lib/components/common/CopyButton.svelte';
 	import SpeakButton from '$lib/components/common/SpeakButton.svelte';
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
@@ -130,6 +131,7 @@
 		ConversationDetail,
 		ConversationProject,
 		ConversationTurn,
+		FileChange,
 		InteractionKind,
 		InteractionRequest,
 		InteractionState,
@@ -3684,6 +3686,25 @@
 		project.openMultiDiff(req, Boolean(browser && window.innerWidth < 1024));
 	}
 
+	/** Opens the whole workspace diff, as a code review of the turn. */
+	function reviewTurnFileChanges() {
+		previewAttachment = null;
+		focusContextPath = '';
+		project.openMultiDiff({ scope: 'all' }, Boolean(browser && window.innerWidth < 1024));
+		if (!browser || window.innerWidth >= 1024) showProjectSidebar();
+	}
+
+	/** Opens one file a turn changed in the diff viewer. */
+	function openTurnFileChange(change: FileChange) {
+		previewAttachment = null;
+		focusContextPath = '';
+		project.openDiff(
+			{ path: change.path, untracked: change.kind === 'added' },
+			Boolean(browser && window.innerWidth < 1024)
+		);
+		if (!browser || window.innerWidth >= 1024) showProjectSidebar();
+	}
+
 	function toggleProjectTerminal() {
 		previewAttachment = null;
 		focusContextPath = '';
@@ -4059,7 +4080,8 @@
 				const hasVisible =
 					Boolean(messageText(m)) ||
 					(m.attachments?.length ?? 0) > 0 ||
-					(m.extra_messages?.length ?? 0) > 0;
+					(m.extra_messages?.length ?? 0) > 0 ||
+					(m.file_changes?.length ?? 0) > 0;
 				if (hasVisible) pendingAnswerMsg = i;
 			}
 		}
@@ -4152,7 +4174,10 @@
 			const text = messageText(message);
 			const attachments = message.attachments ?? [];
 			const extraMessages = message.extra_messages ?? [];
-			const hasVisible = Boolean(text || attachments.length > 0 || extraMessages.length > 0);
+			const fileChanges = message.file_changes ?? [];
+			const hasVisible = Boolean(
+				text || attachments.length > 0 || extraMessages.length > 0 || fileChanges.length > 0
+			);
 			const emitToolsFirst =
 				hasVisible && (message.tool_calls?.length ?? 0) > 0 && lastAnswerMsg.has(msgIdx);
 
@@ -4181,6 +4206,7 @@
 						text,
 						attachments,
 						...(extraMessages.length > 0 ? { extraMessages } : {}),
+						...(fileChanges.length > 0 ? { fileChanges } : {}),
 						localId: nextId(),
 						messageId: message.id,
 						messageIndex,
@@ -5446,6 +5472,14 @@
 														messageId={item.messageId}
 														disabled={streaming}
 														onInteract={handleExtraInteract}
+													/>
+												{/if}
+												{#if (item.fileChanges?.length ?? 0) > 0}
+													<FileChangesCard
+														changes={item.fileChanges ?? []}
+														baseDir={project.workingDir}
+														onReview={project.hasGit ? reviewTurnFileChanges : undefined}
+														onOpenChange={project.hasGit ? openTurnFileChange : undefined}
 													/>
 												{/if}
 												<div

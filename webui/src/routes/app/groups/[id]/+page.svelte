@@ -39,6 +39,7 @@
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
 	import CopyButton from '$lib/components/common/CopyButton.svelte';
+	import FileChangesCard from '$lib/components/common/FileChangesCard.svelte';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import GroupInspectorPanel from '$lib/components/groups/GroupInspectorPanel.svelte';
 	import GroupReplyBar from '$lib/components/groups/GroupReplyBar.svelte';
@@ -98,6 +99,7 @@
 		AskQuoteSource,
 		ChatFile,
 		ExtraMessage,
+		FileChange,
 		Group,
 		GroupAttachment,
 		GroupChunkEvent,
@@ -488,6 +490,18 @@
 		if (mobile) activeRightPanel = null;
 	}
 
+	/** Reviews the workspace changes a group turn produced. */
+	function reviewFileChanges() {
+		openProjectMultiDiff({ scope: 'all' });
+		if (!browser || window.innerWidth >= 1024) openProjectPanel();
+	}
+
+	/** Opens one file a group turn changed in the diff viewer. */
+	function openFileChange(change: FileChange) {
+		openProjectDiff({ path: change.path, untracked: change.kind === 'added' });
+		if (!browser || window.innerWidth >= 1024) openProjectPanel();
+	}
+
 	function toggleProjectTerminal() {
 		previewAttachment = null;
 		const mobile = browser && window.innerWidth < 1024;
@@ -705,7 +719,8 @@
 				a[i].id !== b[i].id ||
 				a[i].content !== b[i].content ||
 				(a[i].extra_messages?.length ?? 0) !== (b[i].extra_messages?.length ?? 0) ||
-				(a[i].attachments?.length ?? 0) !== (b[i].attachments?.length ?? 0)
+				(a[i].attachments?.length ?? 0) !== (b[i].attachments?.length ?? 0) ||
+				(a[i].file_changes?.length ?? 0) !== (b[i].file_changes?.length ?? 0)
 			) {
 				return false;
 			}
@@ -2660,6 +2675,16 @@
 													extraMessages={msg.extra_messages ?? []}
 													messageId={msg.id}
 													onInteract={handleExtraInteract}
+												/>
+											{/if}
+
+											{#if (msg.file_changes?.length ?? 0) > 0}
+												<FileChangesCard
+													changes={msg.file_changes ?? []}
+													baseDir={group?.working_dir ?? ''}
+													onReview={project.hasGit ? reviewFileChanges : undefined}
+													onOpenChange={project.hasGit ? openFileChange : undefined}
+													compact
 												/>
 											{/if}
 

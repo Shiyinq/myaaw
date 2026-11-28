@@ -1,4 +1,4 @@
-import type { AskQuote, ChatFile, TimelineItem } from './chat';
+import type { AskQuote, ChatFile, FileChange, TimelineItem } from './chat';
 import type { ExtraMessage, InteractionState } from './extra';
 
 export type DiscussionMode = 'autonomous' | 'all' | 'mention';
@@ -58,6 +58,8 @@ export interface GroupMessage {
 	quotes?: AskQuote[];
 	attachments?: GroupAttachment[];
 	extra_messages?: ExtraMessage[];
+	/** Project files this turn created, edited, or removed. */
+	file_changes?: FileChange[];
 	created_at: string;
 }
 

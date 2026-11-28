@@ -1,4 +1,4 @@
-import type { Attachment } from './chat';
+import type { Attachment, FileChange } from './chat';
 import type { ExtraMessage } from './extra';
 
 export interface ContentPart {
@@ -42,6 +42,8 @@ export interface Message {
 	attachments?: Attachment[];
 	/** Structured rich display / interactive blocks emitted by extra_messages. */
 	extra_messages?: ExtraMessage[];
+	/** Project files this turn created, edited, or removed. */
+	file_changes?: FileChange[];
 }
 
 /** A file a user attached to a message; persisted on the agent. */
