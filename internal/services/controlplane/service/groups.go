@@ -1431,6 +1431,7 @@ func (s *GroupService) runLoop(ctx context.Context, groupID string, userID int, 
 				Timeline:      timeline,
 				Attachments:   msgAttachments,
 				ExtraMessages: provider.CloneExtraMessages(res.ExtraMessages),
+				FileChanges:   res.FileChanges,
 				CreatedAt:     now,
 			}
 			cur.Messages = append(cur.Messages, savedMsg)
@@ -1534,6 +1535,7 @@ type agentTurnResult struct {
 	Timeline       []api.TimelineItem
 	Attachments    []GroupAttachment
 	ExtraMessages  []provider.ExtraMessage
+	FileChanges    []provider.FileChange
 	Stopped        bool
 	Unreachable    bool
 	EmittedError   bool
@@ -1812,6 +1814,7 @@ func (s *GroupService) streamAgentTurn(
 				ConversationID string                  `json:"conversation_id"`
 				Stopped        bool                    `json:"stopped"`
 				ExtraMessages  []provider.ExtraMessage `json:"extra_messages"`
+				FileChanges    []provider.FileChange   `json:"file_changes"`
 				Attachments    []struct {
 					FileName    string `json:"file_name"`
 					MimeType    string `json:"mime_type"`
@@ -1834,6 +1837,9 @@ func (s *GroupService) streamAgentTurn(
 				}
 				if len(ev.ExtraMessages) > 0 && len(result.ExtraMessages) == 0 {
 					result.ExtraMessages = provider.CloneExtraMessages(ev.ExtraMessages)
+				}
+				if len(ev.FileChanges) > 0 {
+					result.FileChanges = ev.FileChanges
 				}
 				if len(ev.Attachments) > 0 {
 					atts := make([]GroupAttachment, 0, len(ev.Attachments))

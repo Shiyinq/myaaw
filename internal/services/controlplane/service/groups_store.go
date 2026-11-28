@@ -104,19 +104,22 @@ type GroupAttachmentsPage struct {
 
 // GroupMessage is one persisted turn in a group transcript.
 type GroupMessage struct {
-	ID           string             `json:"id"`
-	GroupID      string             `json:"group_id"`
-	SenderType   string             `json:"sender_type"`
-	SenderName   string             `json:"sender_name"`
-	AgentColor   string             `json:"agent_color"`
-	Content      string             `json:"content"`
-	Timeline     []api.TimelineItem `json:"timeline,omitempty"`
-	ReplyToID    string             `json:"reply_to_id,omitempty"`
-	ReplyPreview *ReplyPreview      `json:"reply_preview,omitempty"`
+	ID            string                  `json:"id"`
+	GroupID       string                  `json:"group_id"`
+	SenderType    string                  `json:"sender_type"`
+	SenderName    string                  `json:"sender_name"`
+	AgentColor    string                  `json:"agent_color"`
+	Content       string                  `json:"content"`
+	Timeline      []api.TimelineItem      `json:"timeline,omitempty"`
+	ReplyToID     string                  `json:"reply_to_id,omitempty"`
+	ReplyPreview  *ReplyPreview           `json:"reply_preview,omitempty"`
 	Quotes        []AskQuote              `json:"quotes,omitempty"`
 	Attachments   []GroupAttachment       `json:"attachments,omitempty"`
 	ExtraMessages []provider.ExtraMessage `json:"extra_messages,omitempty"`
-	CreatedAt     string                  `json:"created_at"`
+	// FileChanges summarises the project files this turn changed, so the group
+	// transcript renders the same change card as a direct chat.
+	FileChanges []provider.FileChange `json:"file_changes,omitempty"`
+	CreatedAt   string                `json:"created_at"`
 }
 
 // GroupPendingApproval describes one tool call waiting for user approval inside a group turn.
@@ -1201,12 +1204,12 @@ func (s *GroupStore) ListAttachments(groupID, kindFilter string, limit, offset i
 	all := []GroupAttachment{}
 	for rows.Next() {
 		var (
-			msgID          string
-			senderType     string
-			senderName     string
-			rawJSON        string
-			rawExtraJSON   string
-			createdAt      string
+			msgID        string
+			senderType   string
+			senderName   string
+			rawJSON      string
+			rawExtraJSON string
+			createdAt    string
 		)
 		if err := rows.Scan(&msgID, &senderType, &senderName, &rawJSON, &rawExtraJSON, &createdAt); err != nil {
 			return GroupAttachmentsPage{}, err
