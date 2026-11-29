@@ -78,6 +78,13 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { cn } from '$lib/utils';
 	import { getErrorMessage } from '$lib/utils/api';
+	import {
+		queueRevertedPaths,
+		restoreRevertedPaths,
+		revertContextKey,
+		takeRevertedPaths,
+		withRevertContext
+	} from '$lib/utils/revertContext';
 	import { notifyRevertResult } from '$lib/utils/fileChanges';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
@@ -528,6 +535,9 @@
 				paths
 			});
 			notifyRevertResult(result, t);
+			if (result.reverted.length > 0 && group) {
+				queueRevertedPaths(revertContextKey('group', group.id), result.reverted);
+			}
 			project.bumpRefresh();
 			return result;
 		} catch (err) {
@@ -1732,6 +1742,11 @@
 
 	// -------------------------------------------------- Send / Stop / Continue
 
+	/** Hides the model-only revert note stored at the start of a user message. */
+	function withoutRevertContext(text: string): string {
+		return text.replace(/<reverted_changes>[\s\S]*?<\/reverted_changes>\s*/g, '').trim();
+	}
+
 	async function handleSend() {
 		if (!canSend || !group) return;
 		stopSpeech();
@@ -1740,6 +1755,12 @@
 		const attachedQuotes = [...pendingQuotes];
 		const attachedImages = [...pending];
 		const attachedFiles = [...pendingFiles];
+
+		// Files the user rejected ride the next message as a hidden tag so the
+		// agents know the earlier edits are no longer on disk.
+		const revertKey = revertContextKey('group', group.id);
+		const revertPaths = takeRevertedPaths(revertKey);
+		const outgoingText = withRevertContext(text, revertPaths);
 
 		const imagesPayload = attachedImages.map((item) => item.base64);
 		const filesPayload: ChatFile[] = attachedFiles.map((item) => ({
@@ -1763,7 +1784,7 @@
 
 		try {
 			const res = await groupsStore.sendMessage(group.id, {
-				text,
+				text: outgoingText,
 				reply_to_id: replyTarget?.id || undefined,
 				quotes: attachedQuotes.length > 0 ? attachedQuotes : undefined,
 				images: imagesPayload.length > 0 ? imagesPayload : undefined,
@@ -1788,8 +1809,9 @@
 			await tick();
 			scrollToBottom(true);
 		} catch (err) {
-			// Restore draft on error so nothing is lost.
+			// Restore draft on error so nothing is lost, including the revert note.
 			input = text;
+			if (revertPaths.length > 0) restoreRevertedPaths(revertKey, revertPaths);
 			replyTo = replyTarget;
 			pendingQuotes = attachedQuotes;
 			pending = attachedImages;
@@ -2201,7 +2223,7 @@
 			{replySenderLabel(preview)}
 		</span>
 		<span class="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">
-			{@render mentionText(preview.excerpt)}
+			{@render mentionText(withoutRevertContext(preview.excerpt))}
 		</span>
 	</button>
 {/snippet}
@@ -2434,10 +2456,11 @@
 										{msg.content}
 									</div>
 								{:else if msg.sender_type === 'user'}
-									{@const parsedInteraction = parseInteractionText(msg.content)}
+									{@const strippedContent = withoutRevertContext(msg.content)}
+									{@const parsedInteraction = parseInteractionText(strippedContent)}
 									{@const userDisplayText = parsedInteraction.kind
 										? parsedInteraction.text
-										: msg.content}
+										: strippedContent}
 									{@const imageAttachments = (msg.attachments ?? []).filter(
 										(att) => att.kind === 'image'
 									)}

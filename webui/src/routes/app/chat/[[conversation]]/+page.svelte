@@ -31,6 +31,12 @@
 	import { cn } from '$lib/utils';
 	import { isOverlayOpen, isTypingTarget, matchesShortcut, formatShortcut } from '$lib/utils/keys';
 	import { getErrorMessage } from '$lib/utils/api';
+	import {
+		queueRevertedPaths,
+		revertContextKey,
+		takeRevertedPaths,
+		withRevertContext
+	} from '$lib/utils/revertContext';
 	import { notifyRevertResult } from '$lib/utils/fileChanges';
 	import { formatRuntimeModelLabel, formatRuntimeModelValue } from '$lib/utils/runtimeTools';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS, parseAskPrompt } from '$lib/utils/ask';
@@ -686,6 +692,7 @@
 			.replace(/<selections\b[\s\S]*$/i, '')
 			.replace(/<userinfo>[\s\S]*?<\/userinfo>\s*/gi, '')
 			.replace(/<attached>[\s\S]*?<\/attached>\s*/gi, '')
+			.replace(/<reverted_changes>[\s\S]*?<\/reverted_changes>\s*/gi, '')
 			.replace(/<trigger\b[^>]*>[\s\S]*?<\/trigger>\s*/gi, '')
 			.replace(/<trigger\b[\s\S]*$/i, '');
 		const cleaned = stripInteractionTags(stripped);
@@ -3178,13 +3185,21 @@
 		}));
 		if (!text && images.length === 0 && files.length === 0) return false;
 
+		// Files the user rejected ride the next normal message as a hidden tag.
+		// Interaction envelopes must keep their tag first, so they skip it and the
+		// note waits for the next typed message.
+		const revertKey = revertContextKey(agent, conversationId);
+		const machineEnvelope = /^\s*<(interaction|trigger)\b/i.test(text);
+		const revertPaths = machineEnvelope ? [] : takeRevertedPaths(revertKey);
+		const outgoingText = withRevertContext(text, revertPaths);
+
 		// The run owns the stream and its timeline, so opening another
 		// conversation or another menu no longer cuts the answer off.
 		chatRuns.start({
 			agent,
 			conversationId,
 			workingDir: !conversationId && project.workingDir ? project.workingDir : undefined,
-			text,
+			text: outgoingText,
 			quotes: message.quotes,
 			images,
 			imagesDisplay: message.images.map((item) => item.dataUrl),
@@ -3359,7 +3374,7 @@
 		tts.stop();
 		stopSpeech();
 		editingMessageId = item.localId ?? '';
-		messageDraft = item.text;
+		messageDraft = withoutContext(item.text);
 		void tick().then(() => {
 			draftArea?.focus();
 			draftArea?.select();
@@ -3737,6 +3752,9 @@
 				paths
 			});
 			notifyRevertResult(result, t);
+			if (result.reverted.length > 0) {
+				queueRevertedPaths(revertContextKey(agent, conversationId), result.reverted);
+			}
 			project.bumpRefresh();
 			return result;
 		} catch (err) {
@@ -3864,6 +3882,7 @@
 		return text
 			.replace(/<userinfo>[\s\S]*?<\/userinfo>\s*/g, '')
 			.replace(/<attached>[\s\S]*?<\/attached>\s*/g, '')
+			.replace(/<reverted_changes>[\s\S]*?<\/reverted_changes>\s*/g, '')
 			.trim();
 	}
 
@@ -5390,7 +5409,9 @@
 																<div
 																	class="max-w-full wrap-break-word rounded-(--chat-bubble-radius) bg-secondary px-4 py-2.5 text-sm text-secondary-foreground ring-1 ring-(--chat-bubble-ring) terminal:bg-transparent terminal:px-0 terminal:py-0 terminal:text-foreground"
 																>
-																	<span class="whitespace-pre-wrap">{item.text}</span>
+																	<span class="whitespace-pre-wrap"
+																		>{withoutContext(item.text)}</span
+																	>
 																</div>
 															{/if}
 															<div
@@ -5400,7 +5421,7 @@
 																)}
 															>
 																{#if item.text}
-																	<CopyButton text={item.text} />
+																	<CopyButton text={withoutContext(item.text)} />
 																{/if}
 																<ChatTime at={item.createdAt ?? ''} />
 															</div>
@@ -5449,7 +5470,9 @@
 																		class="mr-1.5 hidden select-none font-semibold text-muted-foreground terminal:inline"
 																	>
 																		❯
-																	</span><span class="whitespace-pre-wrap">{item.text}</span>
+																	</span><span class="whitespace-pre-wrap"
+																		>{withoutContext(item.text)}</span
+																	>
 																</div>
 																{#if (item.quotes?.length ?? 0) > 0}
 																	{@const quoteCount = item.quotes?.length ?? 0}
@@ -5472,7 +5495,7 @@
 																		item.localId === latestUserKey && 'opacity-100'
 																	)}
 																>
-																	<CopyButton text={item.text} />
+																	<CopyButton text={withoutContext(item.text)} />
 																	{#if !streaming}
 																		<button
 																			type="button"

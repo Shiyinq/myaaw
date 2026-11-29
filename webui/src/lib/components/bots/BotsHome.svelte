@@ -384,7 +384,10 @@
 				grp.last_message.sender_type === 'user'
 					? t('myaaw.groups.you')
 					: grp.last_message.sender_name;
-			const snippet = grp.last_message.content.replace(/\s+/g, ' ').trim();
+			const snippet = grp.last_message.content
+				.replace(/<reverted_changes>[\s\S]*?<\/reverted_changes>\s*/g, '')
+				.replace(/\s+/g, ' ')
+				.trim();
 			return who ? `${who}: ${snippet}` : snippet;
 		}
 		return t('myaaw.groups.members_count', { count: grp.member_count || grp.members.length });
