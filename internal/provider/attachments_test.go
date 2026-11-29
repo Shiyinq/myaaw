@@ -45,6 +45,7 @@ func TestStripAttachmentBlock(t *testing.T) {
 func TestStripContextBlocks(t *testing.T) {
 	userinfo := "<userinfo>\nPlatform: API · 2026-11-04 14:03\n</userinfo>"
 	attached := "<attached>\n/tmp/a.txt\n</attached>"
+	reverted := "<reverted_changes>\nThe user reverted files changed by an earlier turn: a.txt\n</reverted_changes>"
 
 	cases := []struct {
 		name string
@@ -54,8 +55,11 @@ func TestStripContextBlocks(t *testing.T) {
 		{"both blocks", userinfo + "\n\n" + attached + "\n\nsummarize", "summarize"},
 		{"only userinfo", userinfo + "\n\nhello", "hello"},
 		{"only attached", attached + "\n\nhello", "hello"},
+		{"only reverted", reverted + "\n\nhello", "hello"},
+		{"all blocks", reverted + "\n\n" + userinfo + "\n\n" + attached + "\n\nhello", "hello"},
 		{"plain text", "hello", "hello"},
 		{"unclosed userinfo is left alone", "<userinfo>\nhello", "<userinfo>\nhello"},
+		{"unclosed reverted is left alone", "<reverted_changes>\nhello", "<reverted_changes>\nhello"},
 	}
 
 	for _, tc := range cases {
@@ -70,18 +74,24 @@ func TestStripContextBlocks(t *testing.T) {
 func TestSplitAndJoinContextBlocks(t *testing.T) {
 	userinfo := "<userinfo>\nPlatform: API\n</userinfo>"
 	attached := "<attached>\n/tmp/a.txt\n</attached>"
+	reverted := "<reverted_changes>\nThe user reverted files changed by an earlier turn: a.txt\n</reverted_changes>"
 
-	blocks, body := SplitContextBlocks(userinfo + "\n\n" + attached + "\n\nhello there")
+	blocks, body := SplitContextBlocks(reverted + "\n\n" + userinfo + "\n\n" + attached + "\n\nhello there")
 	if body != "hello there" {
 		t.Fatalf("body = %q", body)
 	}
-	if !strings.HasPrefix(blocks, "<userinfo>") || !strings.Contains(blocks, "<attached>") {
+	if !strings.HasPrefix(blocks, "<reverted_changes>") ||
+		!strings.Contains(blocks, "<userinfo>") ||
+		!strings.Contains(blocks, "<attached>") {
 		t.Fatalf("blocks = %q", blocks)
 	}
 
 	// Editing replaces only the body and keeps the blocks in the same order.
 	joined := JoinContextBlocks(blocks, "edited")
-	if !strings.HasPrefix(joined, userinfo) || !strings.Contains(joined, attached) || !strings.HasSuffix(joined, "\n\nedited") {
+	if !strings.HasPrefix(joined, reverted) ||
+		!strings.Contains(joined, userinfo) ||
+		!strings.Contains(joined, attached) ||
+		!strings.HasSuffix(joined, "\n\nedited") {
 		t.Fatalf("joined = %q", joined)
 	}
 
