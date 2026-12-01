@@ -13,6 +13,10 @@ export type TeamsNodeKind = 'user' | 'agent';
 export type TeamsNode = {
 	id: string;
 	name: string;
+	/** Custom display name persisted in DB (used for root "user" node; empty falls back to localized "You"). */
+	displayName?: string;
+	/** Optional subtitle / tagline persisted in DB (used for root "user" card footer). */
+	description?: string;
 	kind: TeamsNodeKind;
 	/** Bloub palette key, resolved through `colorOf`. */
 	color: string;
@@ -75,7 +79,17 @@ function toApiNodeId(uiId: string): string {
 }
 
 function defaultRootNode(): TeamsNode {
-	return { id: 'user', name: 'You', kind: 'user', color: 'encre', x: 420, y: 48, instructions: '' };
+	return {
+		id: 'user',
+		name: 'You',
+		displayName: '',
+		description: '',
+		kind: 'user',
+		color: 'encre',
+		x: 420,
+		y: 48,
+		instructions: ''
+	};
 }
 
 function mapApiGraph(graph: ApiTeamGraph): { nodes: TeamsNode[]; edges: TeamsEdge[] } {
@@ -84,6 +98,8 @@ function mapApiGraph(graph: ApiTeamGraph): { nodes: TeamsNode[]; edges: TeamsEdg
 			return {
 				id: 'user',
 				name: 'You',
+				displayName: entry.display_name ?? '',
+				description: entry.description ?? '',
 				kind: 'user',
 				color: 'encre',
 				x: entry.x,
@@ -95,6 +111,8 @@ function mapApiGraph(graph: ApiTeamGraph): { nodes: TeamsNode[]; edges: TeamsEdg
 		return {
 			id: toUiNodeId(entry.id),
 			name: entry.id,
+			displayName: entry.display_name ?? '',
+			description: entry.description ?? '',
 			kind: 'agent',
 			color: colorOf(reg?.agent_color),
 			x: entry.x,
@@ -382,6 +400,20 @@ function renameNode(id: string, rawName: string): TeamsActionResult {
 	return { ok: true };
 }
 
+function setNodeDisplayName(id: string, displayName: string) {
+	const target = node(id);
+	if (!target) return;
+	target.displayName = displayName;
+	dirtyNodeIds.add(id);
+}
+
+function setNodeDescription(id: string, description: string) {
+	const target = node(id);
+	if (!target) return;
+	target.description = description;
+	dirtyNodeIds.add(id);
+}
+
 function setNodeInstructions(id: string, instructions: string) {
 	const target = node(id);
 	if (!target) return;
@@ -480,6 +512,8 @@ function save() {
 		if (!target) continue;
 		void teamsApi
 			.upsertNode(toApiNodeId(id), {
+				display_name: target.displayName ?? '',
+				description: target.description ?? '',
 				x: target.x,
 				y: target.y,
 				instructions: target.instructions ?? ''
@@ -603,6 +637,8 @@ export const teamsStore = {
 	addNode,
 	hasAgent,
 	renameNode,
+	setNodeDisplayName,
+	setNodeDescription,
 	setNodeInstructions,
 	removeNode,
 	addEdge,

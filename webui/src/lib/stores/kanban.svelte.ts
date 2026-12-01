@@ -653,6 +653,9 @@ function handleSSE(payload: unknown) {
 	if (!data) return;
 	if (data.kind === 'card.run_state' && data.card_id && data.run_state) {
 		runStates = { ...runStates, [data.card_id]: data.run_state };
+		if (data.run_state.running && !byId(data.card_id)) {
+			void fetchCardDetail(data.card_id);
+		}
 		return;
 	}
 	if (loaded) {
@@ -709,6 +712,9 @@ export const kanbanStore = {
 	},
 	get pendingApprovalCount() {
 		return allPendingApprovals().length;
+	},
+	get runStates() {
+		return runStates;
 	},
 	projectById,
 	cardsForProject,

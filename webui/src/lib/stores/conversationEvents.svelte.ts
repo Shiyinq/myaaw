@@ -4,6 +4,7 @@ import {
 	type ConversationUpdatedEvent
 } from '$lib/apis/events';
 import { showChatNotification } from '$lib/notifications/browser.svelte';
+import { agentActivity, type AgentActivityEvent } from '$lib/stores/agentActivity.svelte';
 import { approvalQueue, type ApprovalEvent } from '$lib/stores/approvalQueue.svelte';
 import { playNotification } from '$lib/sound/notify.svelte';
 import { agentSelection } from '$lib/stores/selectedAgent.svelte';
@@ -163,6 +164,11 @@ function connectAll(agents: string[], key: string) {
 					if (payload) approvalQueue.resolved(payload);
 					return;
 				}
+				if (sse.event === 'agent.activity') {
+					const payload = sse.data as AgentActivityEvent | null;
+					if (payload?.agent) agentActivity.update(payload.agent, payload);
+					return;
+				}
 				if (sse.event !== 'conversation.updated') return;
 				const data = sse.data as ConversationUpdatedEvent | null;
 				if (!data?.conversation_id) return;
@@ -205,5 +211,6 @@ export const chatUpdates = {
 		activeController?.abort();
 		activeController = null;
 		activeKey = '';
+		agentActivity.clear();
 	}
 };

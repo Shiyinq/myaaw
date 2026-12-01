@@ -4,6 +4,7 @@
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
+	import { resolveAgentActivity } from './activity';
 	import { colorOf } from '$lib/bloub';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { toastStore } from '$lib/stores';
@@ -22,6 +23,7 @@
 	<ul class="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
 		{#each agentSelection.agents as agent (agent.name)}
 			{@const added = teamsStore.hasAgent(agent.name)}
+			{@const activity = resolveAgentActivity(agent.name)}
 			<li class="flex items-center gap-1">
 				<button
 					type="button"
@@ -54,15 +56,39 @@
 							runtimePreset={agent.runtime_preset}
 							class="-top-1.5 -left-1.5"
 						/>
-						<span
-							aria-hidden="true"
-							class={[
-								'absolute right-0 bottom-0 size-2.5 rounded-full ring-2 ring-card',
-								agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
-							]}
-						></span>
+						{#if activity.status === 'working'}
+							<span aria-hidden="true" class="absolute right-0 bottom-0 flex size-2.5">
+								<span
+									class="absolute inline-flex size-full animate-ping rounded-full bg-blue-500 opacity-75"
+								></span>
+								<span
+									class="relative inline-flex size-2.5 rounded-full bg-blue-500 ring-2 ring-card"
+								></span>
+							</span>
+						{:else if activity.status === 'approval'}
+							<span
+								aria-hidden="true"
+								class="absolute right-0 bottom-0 size-2.5 rounded-full bg-amber-500 ring-2 ring-card"
+							></span>
+						{:else}
+							<span
+								aria-hidden="true"
+								class={[
+									'absolute right-0 bottom-0 size-2.5 rounded-full ring-2 ring-card',
+									agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+								]}
+							></span>
+						{/if}
 						<span class="sr-only">
-							{t(agent.running ? 'myaaw.agent.running' : 'myaaw.agent.stopped')}
+							{t(
+								activity.status === 'working'
+									? 'myaaw.teams.status_working'
+									: activity.status === 'approval'
+										? 'myaaw.teams.status_approval'
+										: agent.running
+											? 'myaaw.agent.running'
+											: 'myaaw.agent.stopped'
+							)}
 						</span>
 					</span>
 					<span class="min-w-0 flex-1 truncate">{agent.name}</span>

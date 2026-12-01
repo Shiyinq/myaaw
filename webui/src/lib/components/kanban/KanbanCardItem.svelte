@@ -32,7 +32,9 @@
 	);
 
 	function actorLabel(actor: ReturnType<typeof resolveActor>): string {
-		return actor.kind === 'user' ? t('myaaw.teams.root_you') : actor.name;
+		return actor.kind === 'user'
+			? actor.displayName?.trim() || t('myaaw.teams.root_you')
+			: actor.name;
 	}
 </script>
 

@@ -1,7 +1,17 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { Cpu, FileText, Maximize2, Minus, Plus, Sparkles, Wrench } from 'lucide-svelte';
+	import {
+		Cpu,
+		FileText,
+		Maximize2,
+		Minus,
+		Plus,
+		ShieldAlert,
+		Sparkles,
+		Wrench
+	} from 'lucide-svelte';
 	import TeamsAvatar from './TeamsAvatar.svelte';
+	import { resolveAgentActivity, type AgentActivity } from './activity';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { toastStore } from '$lib/stores';
 	import { TEAM_AGENT_DRAG_TYPE, teamsStore, type TeamsNode } from '$lib/stores/teams.svelte';
@@ -306,6 +316,40 @@
 		return teamsStore.canConnect(connecting.fromId, nodeId).ok ? 'valid' : 'invalid';
 	}
 
+	function displayNameOf(node: TeamsNode): string {
+		if (node.kind === 'user') return node.displayName?.trim() || t('myaaw.teams.root_you');
+		return node.name;
+	}
+
+	/**
+	 * True when the child agent on this delegation link is actively working on a
+	 * task delegated from `edge.parent` (or in direct chat when parent is root).
+	 */
+	function edgeActivityState(parentId: string, childId: string): 'working' | 'approval' | null {
+		const childAgent = teamsStore.agentNameOf(childId);
+		if (!childAgent) return null;
+		const act = resolveAgentActivity(childAgent);
+		if (act.status !== 'working' && act.status !== 'approval') return null;
+		if (act.source === 'kanban' || act.cardCreator) {
+			if (act.cardCreator) {
+				return act.cardCreator === parentId ? act.status : null;
+			}
+			return act.status;
+		}
+		if (act.source === 'chat') {
+			return parentId === 'user' ? act.status : null;
+		}
+		return null;
+	}
+
+	function activityTooltip(act: AgentActivity): string {
+		if (act.cardSeq && act.cardTitle) return `#${act.cardSeq} · ${act.cardTitle}`;
+		if (act.status === 'working') return t('myaaw.teams.status_working');
+		if (act.status === 'approval') return t('myaaw.teams.status_approval');
+		if (act.status === 'stopped') return t('myaaw.teams.status_stopped');
+		return t('myaaw.teams.status_idle');
+	}
+
 	function onKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') teamsStore.clearSelection();
 	}
@@ -399,6 +443,28 @@
 				>
 					<path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
 				</marker>
+				<marker
+					id="teams-arrow-working"
+					viewBox="0 0 10 10"
+					refX="9"
+					refY="5"
+					markerWidth="7"
+					markerHeight="7"
+					orient="auto-start-reverse"
+				>
+					<path d="M 0 1 L 10 5 L 0 9 z" fill="#3b82f6" />
+				</marker>
+				<marker
+					id="teams-arrow-approval"
+					viewBox="0 0 10 10"
+					refX="9"
+					refY="5"
+					markerWidth="7"
+					markerHeight="7"
+					orient="auto-start-reverse"
+				>
+					<path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+				</marker>
 			</defs>
 			{#each teamsStore.edges as edge (edge.id)}
 				{@const from = teamsStore.node(edge.parent)}
@@ -407,6 +473,7 @@
 					{@const geom = edgeGeometry(from, to)}
 					{@const active = teamsStore.selectedEdgeId === edge.id}
 					{@const hovered = hoveredEdgeId === edge.id}
+					{@const flowState = edgeActivityState(edge.parent, edge.child)}
 					<!-- Wide transparent hit area so pointer taps on the line select the edge (keyboard users use the label button). -->
 					<path
 						role="presentation"
@@ -429,12 +496,35 @@
 					<path
 						d={geom.path}
 						fill="none"
-						stroke={active || hovered ? 'var(--primary)' : 'var(--muted-foreground)'}
-						stroke-opacity={active ? 1 : hovered ? 0.85 : 0.55}
-						stroke-width={active ? 2.4 : hovered ? 2 : 1.6}
+						stroke={active || hovered
+							? 'var(--primary)'
+							: flowState === 'working'
+								? '#3b82f6'
+								: flowState === 'approval'
+									? '#f59e0b'
+									: 'var(--muted-foreground)'}
+						stroke-opacity={active || flowState ? 0.9 : hovered ? 0.85 : 0.55}
+						stroke-width={active ? 2.4 : flowState ? 2.2 : hovered ? 2 : 1.6}
 						stroke-linecap="round"
-						marker-end={active || hovered ? 'url(#teams-arrow-active)' : 'url(#teams-arrow)'}
+						marker-end={active || hovered
+							? 'url(#teams-arrow-active)'
+							: flowState === 'working'
+								? 'url(#teams-arrow-working)'
+								: flowState === 'approval'
+									? 'url(#teams-arrow-approval)'
+									: 'url(#teams-arrow)'}
 					/>
+					{#if flowState === 'working'}
+						<path
+							d={geom.path}
+							fill="none"
+							stroke="#93c5fd"
+							stroke-width="2.2"
+							stroke-dasharray="6 10"
+							stroke-linecap="round"
+							class="teams-edge-flow"
+						/>
+					{/if}
 				{/if}
 			{/each}
 			{#if connecting}
@@ -510,29 +600,71 @@
 					: '')}
 			{@const dropState = connectTargetState(node.id)}
 			{@const hasInstructions = Boolean(node.instructions?.trim())}
+			{@const activity = agentName ? resolveAgentActivity(agentName) : null}
+			{@const displayTitle = displayNameOf(node)}
 			<div
 				data-node-id={node.id}
 				role="group"
-				aria-label={node.name}
+				aria-label={displayTitle}
 				class={[
-					'group absolute z-20 flex touch-none flex-col justify-between rounded-xl border bg-card shadow-sm transition-shadow',
+					'group absolute z-20 flex touch-none flex-col justify-between rounded-xl border bg-card shadow-sm transition-all',
 					dropState === 'valid'
 						? 'border-primary ring-2 ring-primary/50'
 						: dropState === 'invalid'
 							? 'border-destructive ring-2 ring-destructive/40'
 							: active
 								? 'border-primary ring-2 ring-primary/35 shadow-md'
-								: 'border-border hover:border-border/80 hover:shadow-md'
+								: activity?.status === 'approval'
+									? 'border-amber-500/80 ring-2 ring-amber-500/25 shadow-md'
+									: activity?.status === 'working'
+										? 'border-blue-500/80 ring-2 ring-blue-500/20 shadow-md'
+										: 'border-border hover:border-border/80 hover:shadow-md',
+					activity?.status === 'stopped' ? 'opacity-75' : ''
 				]}
 				style="left: {node.x}px; top: {node.y}px; width: {NODE_W}px; height: {NODE_H}px; cursor: grab;"
 				onpointerdown={(event) => startDrag(event, node)}
 			>
+				{#if activity}
+					<span
+						title={activityTooltip(activity)}
+						class={[
+							'pointer-events-none absolute -top-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] leading-none font-semibold shadow-xs',
+							activity.status === 'working'
+								? 'border-blue-500/40 bg-blue-50 text-blue-700 dark:bg-blue-950/90 dark:text-blue-300'
+								: activity.status === 'approval'
+									? 'border-amber-500/50 bg-amber-50 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300'
+									: activity.status === 'idle'
+										? 'border-border bg-card text-muted-foreground'
+										: 'border-border bg-muted text-muted-foreground'
+						]}
+					>
+						{#if activity.status === 'working'}
+							<span class="relative flex size-1.5 shrink-0">
+								<span
+									class="absolute inline-flex size-full animate-ping rounded-full bg-blue-500 opacity-75"
+								></span>
+								<span class="relative inline-flex size-1.5 rounded-full bg-blue-500"></span>
+							</span>
+							<span>{t('myaaw.teams.status_working')}</span>
+						{:else if activity.status === 'approval'}
+							<ShieldAlert class="size-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
+							<span>{t('myaaw.teams.status_approval')}</span>
+						{:else if activity.status === 'idle'}
+							<span class="size-1.5 shrink-0 rounded-full bg-emerald-500"></span>
+							<span>{t('myaaw.teams.status_idle')}</span>
+						{:else}
+							<span class="size-1.5 shrink-0 rounded-full bg-muted-foreground/50"></span>
+							<span>{t('myaaw.teams.status_stopped')}</span>
+						{/if}
+					</span>
+				{/if}
+
 				<div class="flex min-w-0 items-center gap-2.5 px-3 pt-2.5 pb-1.5">
 					<TeamsAvatar {node} size={34} />
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-1.5">
 							<p class="truncate text-sm leading-tight font-semibold text-foreground">
-								{node.kind === 'user' ? t('myaaw.teams.root_you') : node.name}
+								{displayTitle}
 							</p>
 							{#if hasInstructions}
 								<span
@@ -587,7 +719,7 @@
 							</span>
 						</span>
 					{:else if node.kind === 'user'}
-						<span class="truncate">{t('myaaw.teams.root_hint')}</span>
+						<span class="truncate">{node.description?.trim() || t('myaaw.teams.root_hint')}</span>
 					{:else}
 						<span class="truncate">{t('myaaw.teams.sample_badge')}</span>
 					{/if}
@@ -598,7 +730,7 @@
 					type="button"
 					data-connect-handle
 					class="absolute top-1/2 -right-3 grid size-6 -translate-y-1/2 cursor-crosshair place-items-center rounded-full focus-visible:outline-none"
-					aria-label={t('myaaw.teams.connect_from', { name: node.name })}
+					aria-label={t('myaaw.teams.connect_from', { name: displayTitle })}
 					title={t('myaaw.teams.connect_hint')}
 					onpointerdown={(event) => startConnect(event, node)}
 				>
@@ -653,3 +785,24 @@
 		</button>
 	</div>
 </div>
+
+<style>
+	.teams-edge-flow {
+		animation: teams-edge-flow 1.1s linear infinite;
+	}
+
+	@keyframes teams-edge-flow {
+		from {
+			stroke-dashoffset: 32;
+		}
+		to {
+			stroke-dashoffset: 0;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.teams-edge-flow {
+			animation: none;
+		}
+	}
+</style>

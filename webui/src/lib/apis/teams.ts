@@ -2,6 +2,8 @@ import { client } from './client';
 
 export interface ApiTeamNode {
 	id: string;
+	display_name?: string;
+	description?: string;
 	x: number;
 	y: number;
 	instructions?: string;
@@ -25,6 +27,8 @@ export interface ApiTeamGraph {
 }
 
 export interface ApiTeamNodePatch {
+	display_name?: string;
+	description?: string;
 	x?: number;
 	y?: number;
 	instructions?: string;

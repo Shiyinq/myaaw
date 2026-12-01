@@ -124,7 +124,9 @@
 	function actorLabel(id: string): string {
 		if (!id) return t('myaaw.kanban.unassigned');
 		const actor = resolveActor(id);
-		return actor.kind === 'user' ? t('myaaw.teams.root_you') : actor.name;
+		return actor.kind === 'user'
+			? actor.displayName?.trim() || t('myaaw.teams.root_you')
+			: actor.name;
 	}
 
 	async function createSubtask() {

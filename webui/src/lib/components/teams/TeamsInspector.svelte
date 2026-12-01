@@ -1,8 +1,19 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { ArrowRight, FileText, Link2, Plus, Sparkles, Trash2, Wrench, X } from 'lucide-svelte';
+	import {
+		ArrowRight,
+		FileText,
+		Link2,
+		Plus,
+		ShieldAlert,
+		Sparkles,
+		Trash2,
+		Wrench,
+		X
+	} from 'lucide-svelte';
 	import TeamsAgentInfo from './TeamsAgentInfo.svelte';
 	import TeamsAvatar from './TeamsAvatar.svelte';
+	import { resolveAgentActivity } from './activity';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { agentSelection } from '$lib/stores/selectedAgent.svelte';
 	import { teamsStore } from '$lib/stores/teams.svelte';
@@ -27,6 +38,9 @@
 	);
 	const selectedSummary = $derived(
 		selectedAgentName ? teamsStore.getAgentCapabilities(selectedAgentName) : undefined
+	);
+	const selectedActivity = $derived(
+		selectedAgentName ? resolveAgentActivity(selectedAgentName) : null
 	);
 
 	const inbound = $derived(
@@ -74,7 +88,9 @@
 	function nodeDisplayName(id: string): string {
 		const entry = teamsStore.node(id);
 		if (!entry) return id;
-		return entry.kind === 'user' ? t('myaaw.teams.root_you') : entry.name;
+		return entry.kind === 'user'
+			? entry.displayName?.trim() || t('myaaw.teams.root_you')
+			: entry.name;
 	}
 
 	function commitName(id: string, value: string) {
@@ -237,16 +253,37 @@
 						<div
 							class="flex flex-wrap items-center justify-center gap-2 text-[11px] text-muted-foreground"
 						>
-							<span class="inline-flex items-center gap-1.5">
+							{#if selectedActivity?.status === 'working'}
 								<span
-									aria-hidden="true"
-									class={[
-										'size-2 rounded-full',
-										selectedAgentInfo.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
-									]}
-								></span>
-								{t(selectedAgentInfo.running ? 'myaaw.agent.running' : 'myaaw.agent.stopped')}
-							</span>
+									class="inline-flex items-center gap-1.5 font-medium text-blue-600 dark:text-blue-400"
+								>
+									<span class="relative flex size-2">
+										<span
+											class="absolute inline-flex size-full animate-ping rounded-full bg-blue-500 opacity-75"
+										></span>
+										<span class="relative inline-flex size-2 rounded-full bg-blue-500"></span>
+									</span>
+									{t('myaaw.teams.status_working')}
+								</span>
+							{:else if selectedActivity?.status === 'approval'}
+								<span
+									class="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300"
+								>
+									<ShieldAlert class="size-3" />
+									{t('myaaw.teams.status_approval')}
+								</span>
+							{:else if selectedActivity?.status === 'idle'}
+								<span class="inline-flex items-center gap-1.5">
+									<span aria-hidden="true" class="size-2 rounded-full bg-emerald-500"></span>
+									{t('myaaw.teams.status_idle')}
+								</span>
+							{:else}
+								<span class="inline-flex items-center gap-1.5">
+									<span aria-hidden="true" class="size-2 rounded-full bg-muted-foreground/40"
+									></span>
+									{t('myaaw.teams.status_stopped')}
+								</span>
+							{/if}
 							{#if selectedSummary?.loaded}
 								<span aria-hidden="true" class="text-border">·</span>
 								<span>{t('myaaw.teams.tools_count', { count: selectedSummary.toolsCount })}</span>
@@ -254,6 +291,14 @@
 								<span>{t('myaaw.teams.skills_count', { count: selectedSummary.skillsCount })}</span>
 							{/if}
 						</div>
+						{#if selectedActivity?.cardSeq && selectedActivity.cardTitle}
+							<p
+								class="max-w-full truncate rounded-md border border-blue-500/30 bg-blue-500/5 px-2 py-0.5 text-[11px] text-blue-700 dark:text-blue-300"
+								title={`#${selectedActivity.cardSeq} · ${selectedActivity.cardTitle}`}
+							>
+								#{selectedActivity.cardSeq} · {selectedActivity.cardTitle}
+							</p>
+						{/if}
 					{:else if selectedNode.kind === 'user'}
 						<p class="text-[11px] text-muted-foreground">{t('myaaw.teams.role_root')}</p>
 					{:else}
@@ -263,7 +308,47 @@
 
 				{#snippet relations()}
 					<div class="space-y-4">
-						{#if selectedNode.kind !== 'user'}
+						{#if selectedNode.kind === 'user'}
+							<div class="space-y-3 rounded-lg border bg-muted/20 p-3">
+								<label class="block space-y-1">
+									<span class="text-xs font-medium text-foreground">
+										{t('myaaw.teams.root_name_label')}
+									</span>
+									<input
+										maxlength="64"
+										class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+										value={selectedNode.displayName ?? ''}
+										placeholder={t('myaaw.teams.root_name_placeholder')}
+										oninput={(event) =>
+											teamsStore.setNodeDisplayName(selectedNode.id, event.currentTarget.value)}
+										onchange={() => teamsStore.save()}
+										onkeydown={(event) => {
+											if (event.key === 'Enter') event.currentTarget.blur();
+										}}
+									/>
+								</label>
+								<label class="block space-y-1">
+									<span class="text-xs font-medium text-foreground">
+										{t('myaaw.teams.root_description_label')}
+									</span>
+									<input
+										maxlength="160"
+										class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+										value={selectedNode.description ?? ''}
+										placeholder={t('myaaw.teams.root_description_placeholder')}
+										oninput={(event) =>
+											teamsStore.setNodeDescription(selectedNode.id, event.currentTarget.value)}
+										onchange={() => teamsStore.save()}
+										onkeydown={(event) => {
+											if (event.key === 'Enter') event.currentTarget.blur();
+										}}
+									/>
+								</label>
+								<p class="text-[11px] leading-relaxed text-muted-foreground">
+									{t('myaaw.teams.root_profile_help')}
+								</p>
+							</div>
+						{:else}
 							<label class="block space-y-1.5">
 								<span class="text-xs font-medium text-foreground">
 									{t('myaaw.teams.node_instructions')}

@@ -1,16 +1,42 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { LayoutGrid } from 'lucide-svelte';
+	import { LayoutGrid, ShieldAlert } from 'lucide-svelte';
 	import TeamsCanvas from '$lib/components/teams/TeamsCanvas.svelte';
 	import TeamsInspector from '$lib/components/teams/TeamsInspector.svelte';
+	import { resolveAgentActivity } from '$lib/components/teams/activity';
 	import { useTranslation } from '$lib/i18n/useTranslation';
+	import { groupsStore } from '$lib/stores/groups.svelte';
+	import { kanbanStore } from '$lib/stores/kanban.svelte';
 	import { teamsStore } from '$lib/stores/teams.svelte';
 
 	const { t } = useTranslation();
 	const inspectorOpen = $derived(teamsStore.hasSelection);
 
-	onMount(() => teamsStore.hydrate());
+	const teamLiveSummary = $derived.by(() => {
+		let working = 0;
+		let approval = 0;
+		let idle = 0;
+		for (const node of teamsStore.nodes) {
+			const agent = teamsStore.agentNameOf(node.id);
+			if (!agent) continue;
+			const act = resolveAgentActivity(agent);
+			if (act.status === 'working') working += 1;
+			else if (act.status === 'approval') approval += 1;
+			else if (act.status === 'idle') idle += 1;
+		}
+		return { working, approval, idle };
+	});
+
+	onMount(() => {
+		teamsStore.hydrate();
+		if (!kanbanStore.loaded && !kanbanStore.loading) {
+			void kanbanStore.hydrate();
+		}
+		if (!groupsStore.loaded && !groupsStore.loading) {
+			void groupsStore.load();
+		}
+	});
 </script>
 
 <div class="relative flex h-full min-h-0 overflow-hidden">
@@ -23,6 +49,34 @@
 				{t('myaaw.nav.teams')}
 			</h1>
 			<div class="pointer-events-auto ml-auto flex items-center gap-1.5 sm:gap-2">
+				{#if teamLiveSummary.approval > 0}
+					<span
+						class="inline-flex h-8 items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-50/95 px-2.5 text-xs font-medium text-amber-800 shadow-sm backdrop-blur-sm dark:bg-amber-950/90 dark:text-amber-300"
+					>
+						<ShieldAlert class="size-3.5 shrink-0" />
+						<span>{teamLiveSummary.approval} {t('myaaw.teams.status_approval')}</span>
+					</span>
+				{/if}
+				{#if teamLiveSummary.working > 0}
+					<span
+						class="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-50/95 px-2.5 text-xs font-medium text-blue-700 shadow-sm backdrop-blur-sm dark:bg-blue-950/90 dark:text-blue-300"
+					>
+						<span class="relative flex size-2 shrink-0">
+							<span
+								class="absolute inline-flex size-full animate-ping rounded-full bg-blue-500 opacity-75"
+							></span>
+							<span class="relative inline-flex size-2 rounded-full bg-blue-500"></span>
+						</span>
+						<span>{t('myaaw.teams.summary_working', { count: teamLiveSummary.working })}</span>
+					</span>
+				{:else if teamLiveSummary.idle > 0}
+					<span
+						class="hidden h-8 items-center gap-1.5 rounded-md border bg-card/95 px-2.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm sm:inline-flex"
+					>
+						<span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
+						<span>{t('myaaw.teams.summary_all_idle')}</span>
+					</span>
+				{/if}
 				<button
 					type="button"
 					class="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card/95 px-2.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-muted hover:text-foreground sm:px-3"
