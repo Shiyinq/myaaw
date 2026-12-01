@@ -154,6 +154,7 @@
 		},
 		"cockpit": {
 			"title": "Cockpit",
+			"badge": "Cockpit",
 			"subtitle": "Organize agent teams, delegation lines, and project boards in one workspace.",
 			"overview": "Overview",
 			"kanban": "Kanban",
@@ -333,6 +334,8 @@
 			"zoom_out": "Zoom out",
 			"zoom_in": "Zoom in",
 			"fit_view": "Fit diagram",
+			"minimap": "Diagram minimap",
+			"toggle_minimap": "Toggle minimap",
 			"details": "Details",
 			"node_details": "Card details",
 			"edge_details": "Relation details",

@@ -180,7 +180,7 @@
 </script>
 
 <!-- Exact same brand header & collapse/expand toggle as the main Bots/Studio sidebar -->
-<SidebarBrand {compact} {onClose} />
+<SidebarBrand {compact} badge={t('myaaw.cockpit.badge')} {onClose} />
 
 <div class={['shrink-0 border-b pb-3', contentCompact ? 'px-2' : 'px-3']}>
 	<nav aria-label={t('myaaw.cockpit.title')} class="space-y-1">

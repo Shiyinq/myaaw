@@ -153,7 +153,8 @@
 			"profile": "Profil"
 		},
 		"cockpit": {
-			"title": "Cockpit",
+			"title": "Kokpit",
+			"badge": "Kokpit",
 			"subtitle": "Atur tim agen, jalur delegasi, dan papan proyek dalam satu ruang kerja.",
 			"overview": "Ringkasan",
 			"kanban": "Kanban",
@@ -333,6 +334,8 @@
 			"zoom_out": "Perkecil",
 			"zoom_in": "Perbesar",
 			"fit_view": "Paskan diagram",
+			"minimap": "Minimap diagram",
+			"toggle_minimap": "Tampilkan/sembunyikan minimap",
 			"details": "Detail",
 			"node_details": "Detail kartu",
 			"edge_details": "Detail hubungan",

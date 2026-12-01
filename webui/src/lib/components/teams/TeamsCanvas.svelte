@@ -3,6 +3,7 @@
 	import {
 		Cpu,
 		FileText,
+		Map as MapIcon,
 		Maximize2,
 		Minus,
 		Plus,
@@ -22,6 +23,9 @@
 	const NODE_H = 94;
 	const MIN_SCALE = 0.35;
 	const MAX_SCALE = 2.2;
+	const MINIMAP_W = 180;
+	const MINIMAP_H = 112;
+	const MINIMAP_PAD = 8;
 
 	type Point = { x: number; y: number };
 	type CurveGeometry = {
@@ -32,6 +36,9 @@
 	const { t } = useTranslation();
 
 	let canvasEl = $state<HTMLDivElement | null>(null);
+	let minimapEl = $state<SVGSVGElement | null>(null);
+	let viewport = $state({ w: 0, h: 0 });
+	let showMinimap = $state(true);
 	let pan = $state({ x: 40, y: 40 });
 	let scale = $state(1);
 	let panning = $state(false);
@@ -43,6 +50,50 @@
 
 	let worldW = $derived(Math.max(2400, ...teamsStore.nodes.map((node) => node.x + NODE_W + 800)));
 	let worldH = $derived(Math.max(1600, ...teamsStore.nodes.map((node) => node.y + NODE_H + 600)));
+
+	const minimap = $derived.by(() => {
+		const list = teamsStore.nodes;
+		const viewX = -pan.x / scale;
+		const viewY = -pan.y / scale;
+		const viewW = (viewport.w || 960) / scale;
+		const viewH = (viewport.h || 600) / scale;
+
+		let minX = viewX;
+		let minY = viewY;
+		let maxX = viewX + viewW;
+		let maxY = viewY + viewH;
+		for (const item of list) {
+			minX = Math.min(minX, item.x);
+			minY = Math.min(minY, item.y);
+			maxX = Math.max(maxX, item.x + NODE_W);
+			maxY = Math.max(maxY, item.y + NODE_H);
+		}
+		const margin = 120;
+		minX -= margin;
+		minY -= margin;
+		maxX += margin;
+		maxY += margin;
+
+		const bw = Math.max(1, maxX - minX);
+		const bh = Math.max(1, maxY - minY);
+		const innerW = MINIMAP_W - MINIMAP_PAD * 2;
+		const innerH = MINIMAP_H - MINIMAP_PAD * 2;
+		const mmScale = Math.min(innerW / bw, innerH / bh);
+		const offsetX = MINIMAP_PAD + (innerW - bw * mmScale) / 2 - minX * mmScale;
+		const offsetY = MINIMAP_PAD + (innerH - bh * mmScale) / 2 - minY * mmScale;
+
+		return {
+			scale: mmScale,
+			offsetX,
+			offsetY,
+			viewRect: {
+				x: viewX * mmScale + offsetX,
+				y: viewY * mmScale + offsetY,
+				w: Math.max(10, viewW * mmScale),
+				h: Math.max(8, viewH * mmScale)
+			}
+		};
+	});
 
 	function clamp(value: number, min: number, max: number) {
 		return Math.min(max, Math.max(min, value));
@@ -215,6 +266,7 @@
 		if (
 			target?.closest('[data-node-id]') ||
 			target?.closest('[data-edge-hit]') ||
+			target?.closest('[data-no-pan]') ||
 			target?.closest('button')
 		) {
 			return;
@@ -350,6 +402,44 @@
 		return t('myaaw.teams.status_idle');
 	}
 
+	function panFromMinimap(
+		clientX: number,
+		clientY: number,
+		rect: DOMRect,
+		mm: { scale: number; offsetX: number; offsetY: number }
+	) {
+		const mx = clientX - rect.left;
+		const my = clientY - rect.top;
+		const worldX = (mx - mm.offsetX) / mm.scale;
+		const worldY = (my - mm.offsetY) / mm.scale;
+		const vw = viewport.w || canvasEl?.getBoundingClientRect().width || 0;
+		const vh = viewport.h || canvasEl?.getBoundingClientRect().height || 0;
+		if (!vw || !vh) return;
+		pan = {
+			x: vw / 2 - worldX * scale,
+			y: vh / 2 - worldY * scale
+		};
+	}
+
+	function startMinimapPan(event: PointerEvent) {
+		if (event.button !== 0 || !minimapEl) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const rect = minimapEl.getBoundingClientRect();
+		const frozen = { scale: minimap.scale, offsetX: minimap.offsetX, offsetY: minimap.offsetY };
+		panFromMinimap(event.clientX, event.clientY, rect, frozen);
+
+		const onMove = (moveEvent: PointerEvent) => {
+			panFromMinimap(moveEvent.clientX, moveEvent.clientY, rect, frozen);
+		};
+		const onUp = () => {
+			window.removeEventListener('pointermove', onMove);
+			window.removeEventListener('pointerup', onUp);
+		};
+		window.addEventListener('pointermove', onMove);
+		window.addEventListener('pointerup', onUp);
+	}
+
 	function onKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') teamsStore.clearSelection();
 	}
@@ -368,6 +458,13 @@
 		fitView();
 		const element = canvasEl;
 		if (!element) return;
+		const updateViewport = () => {
+			const r = element.getBoundingClientRect();
+			viewport = { w: r.width, h: r.height };
+		};
+		updateViewport();
+		const ro = new ResizeObserver(updateViewport);
+		ro.observe(element);
 		// Ctrl/⌘ + wheel zooms around the cursor; plain wheel is left alone.
 		const onWheel = (event: WheelEvent) => {
 			if (!event.ctrlKey && !event.metaKey) return;
@@ -384,7 +481,10 @@
 			scale = next;
 		};
 		element.addEventListener('wheel', onWheel, { passive: false });
-		return () => element.removeEventListener('wheel', onWheel);
+		return () => {
+			ro.disconnect();
+			element.removeEventListener('wheel', onWheel);
+		};
 	});
 </script>
 
@@ -747,42 +847,147 @@
 		{/each}
 	</div>
 
-	<!-- Zoom controls -->
+	<!-- Minimap + Zoom controls -->
 	<div
-		class="absolute right-3 bottom-3 z-30 flex items-center gap-1 rounded-full border bg-card/95 p-1 shadow-md backdrop-blur-sm md:right-4 md:bottom-4"
+		class="absolute right-3 bottom-3 z-30 flex flex-col items-end gap-2 md:right-4 md:bottom-4"
 		data-no-pan
 	>
-		<button
-			type="button"
-			class="grid size-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-			aria-label={t('myaaw.teams.zoom_out')}
-			title={t('myaaw.teams.zoom_out')}
-			onclick={() => zoomBy(0.9)}
+		{#if showMinimap}
+			<div
+				class="hidden overflow-hidden rounded-xl border bg-card/95 shadow-md backdrop-blur-sm sm:block"
+				role="region"
+				aria-label={t('myaaw.teams.minimap')}
+			>
+				<svg
+					bind:this={minimapEl}
+					role="presentation"
+					width={MINIMAP_W}
+					height={MINIMAP_H}
+					class="block cursor-crosshair touch-none"
+					onpointerdown={startMinimapPan}
+				>
+					<!-- Mini edges -->
+					{#each teamsStore.edges as edge (edge.id)}
+						{@const from = teamsStore.node(edge.parent)}
+						{@const to = teamsStore.node(edge.child)}
+						{#if from && to}
+							{@const flowState = edgeActivityState(edge.parent, edge.child)}
+							<line
+								x1={(from.x + NODE_W / 2) * minimap.scale + minimap.offsetX}
+								y1={(from.y + NODE_H / 2) * minimap.scale + minimap.offsetY}
+								x2={(to.x + NODE_W / 2) * minimap.scale + minimap.offsetX}
+								y2={(to.y + NODE_H / 2) * minimap.scale + minimap.offsetY}
+								stroke={flowState === 'working'
+									? '#3b82f6'
+									: flowState === 'approval'
+										? '#f59e0b'
+										: 'var(--muted-foreground)'}
+								stroke-opacity={flowState ? 0.9 : 0.45}
+								stroke-width={flowState ? 1.5 : 1}
+							/>
+						{/if}
+					{/each}
+
+					<!-- Mini nodes -->
+					{#each teamsStore.nodes as node (node.id)}
+						{@const selected = teamsStore.selectedNodeId === node.id}
+						{@const agentName = teamsStore.agentNameOf(node.id)}
+						{@const activity = agentName ? resolveAgentActivity(agentName) : null}
+						<rect
+							x={node.x * minimap.scale + minimap.offsetX}
+							y={node.y * minimap.scale + minimap.offsetY}
+							width={Math.max(8, NODE_W * minimap.scale)}
+							height={Math.max(5, NODE_H * minimap.scale)}
+							rx="2.5"
+							fill={node.kind === 'user'
+								? 'var(--foreground)'
+								: activity?.status === 'working'
+									? '#3b82f6'
+									: activity?.status === 'approval'
+										? '#f59e0b'
+										: activity?.status === 'idle'
+											? '#10b981'
+											: 'var(--muted-foreground)'}
+							fill-opacity={node.kind === 'user'
+								? 0.78
+								: activity?.status === 'working' || activity?.status === 'approval'
+									? 0.9
+									: activity?.status === 'idle'
+										? 0.55
+										: 0.35}
+							stroke={selected ? 'var(--primary)' : 'var(--card)'}
+							stroke-width={selected ? 1.5 : 0.75}
+						/>
+					{/each}
+
+					<!-- Visible viewport lens -->
+					<rect
+						x={minimap.viewRect.x}
+						y={minimap.viewRect.y}
+						width={minimap.viewRect.w}
+						height={minimap.viewRect.h}
+						rx="3"
+						fill="var(--primary)"
+						fill-opacity="0.1"
+						stroke="var(--primary)"
+						stroke-opacity="0.7"
+						stroke-width="1.25"
+					/>
+				</svg>
+			</div>
+		{/if}
+
+		<!-- Zoom controls -->
+		<div
+			class="flex items-center gap-1 rounded-full border bg-card/95 p-1 shadow-md backdrop-blur-sm"
 		>
-			<Minus class="size-3.5" />
-		</button>
-		<span class="min-w-10 text-center text-[11px] font-medium text-muted-foreground tabular-nums">
-			{Math.round(scale * 100)}%
-		</span>
-		<button
-			type="button"
-			class="grid size-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-			aria-label={t('myaaw.teams.zoom_in')}
-			title={t('myaaw.teams.zoom_in')}
-			onclick={() => zoomBy(1.1)}
-		>
-			<Plus class="size-3.5" />
-		</button>
-		<span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true"></span>
-		<button
-			type="button"
-			class="grid size-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-			aria-label={t('myaaw.teams.fit_view')}
-			title={t('myaaw.teams.fit_view')}
-			onclick={fitView}
-		>
-			<Maximize2 class="size-3.5" />
-		</button>
+			<button
+				type="button"
+				class="grid size-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+				aria-label={t('myaaw.teams.zoom_out')}
+				title={t('myaaw.teams.zoom_out')}
+				onclick={() => zoomBy(0.9)}
+			>
+				<Minus class="size-3.5" />
+			</button>
+			<span class="min-w-10 text-center text-[11px] font-medium text-muted-foreground tabular-nums">
+				{Math.round(scale * 100)}%
+			</span>
+			<button
+				type="button"
+				class="grid size-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+				aria-label={t('myaaw.teams.zoom_in')}
+				title={t('myaaw.teams.zoom_in')}
+				onclick={() => zoomBy(1.1)}
+			>
+				<Plus class="size-3.5" />
+			</button>
+			<span class="mx-0.5 h-4 w-px bg-border" aria-hidden="true"></span>
+			<button
+				type="button"
+				class="grid size-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+				aria-label={t('myaaw.teams.fit_view')}
+				title={t('myaaw.teams.fit_view')}
+				onclick={fitView}
+			>
+				<Maximize2 class="size-3.5" />
+			</button>
+			<button
+				type="button"
+				class={[
+					'hidden size-7 place-items-center rounded-full transition-colors sm:grid',
+					showMinimap
+						? 'bg-accent text-accent-foreground'
+						: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+				]}
+				aria-label={t('myaaw.teams.toggle_minimap')}
+				aria-pressed={showMinimap}
+				title={t('myaaw.teams.toggle_minimap')}
+				onclick={() => (showMinimap = !showMinimap)}
+			>
+				<MapIcon class="size-3.5" />
+			</button>
+		</div>
 	</div>
 </div>
 
