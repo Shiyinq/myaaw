@@ -932,3 +932,24 @@ func TestACPUsageTokenBuckets(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexPermissionParamsAndSubprocessArgs(t *testing.T) {
+	ap, sb, turnPolicy := codexPermissionParams(config.PermissionModeAuto)
+	if ap != "never" || sb != "danger-full-access" || turnPolicy["type"] != "dangerFullAccess" {
+		t.Fatalf("auto = (%q, %q, %+v)", ap, sb, turnPolicy)
+	}
+	ap, sb, turnPolicy = codexPermissionParams(config.PermissionModeBridge)
+	if ap != "on-request" || sb != "workspace-write" || turnPolicy != nil {
+		t.Fatalf("bridge = (%q, %q, %+v)", ap, sb, turnPolicy)
+	}
+	ap, sb, turnPolicy = codexPermissionParams(config.PermissionModeReadOnly)
+	if ap != "on-request" || sb != "read-only" || turnPolicy["type"] != "readOnly" {
+		t.Fatalf("read_only = (%q, %q, %+v)", ap, sb, turnPolicy)
+	}
+
+	args := codexSubprocessArgs(config.RuntimeConfig{PermissionMode: config.PermissionModeAuto}, false)
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, `sandbox_mode="danger-full-access"`) {
+		t.Fatalf("expected danger-full-access sandbox_mode in codex args, got: %s", joined)
+	}
+}
