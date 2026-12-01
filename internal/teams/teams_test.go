@@ -1,0 +1,176 @@
+package teams
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func newTestStore(t *testing.T, knownAgents ...string) *Store {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "controlplane.db")
+	st, err := OpenAt(dbPath)
+	if err != nil {
+		t.Fatalf("OpenAt: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	allowed := make(map[string]bool, len(knownAgents))
+	for _, a := range knownAgents {
+		allowed[a] = true
+	}
+	st.SetAgentExistsValidator(func(name string) bool {
+		return allowed[name]
+	})
+	return st
+}
+
+func TestDAGValidationAndCRUD(t *testing.T) {
+	st := newTestStore(t, "main", "lead", "be", "fe", "qa")
+
+	// Default graph seeds user node cleanly.
+	g, err := st.GetGraph()
+	if err != nil {
+		t.Fatalf("GetGraph: %v", err)
+	}
+	if g.DiagramID != DefaultDiagramID {
+		t.Fatalf("expected diagram_id %q, got %q", DefaultDiagramID, g.DiagramID)
+	}
+	if len(g.Nodes) != 1 || g.Nodes[0].ID != UserActorID {
+		t.Fatalf("expected only user root node initially, got %+v", g.Nodes)
+	}
+
+	// Self-loop rejected.
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "main", Child: "main"}); !errors.Is(err, ErrSelfRelation) {
+		t.Fatalf("expected ErrSelfRelation, got %v", err)
+	}
+
+	// User as child rejected.
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "main", Child: "user"}); !errors.Is(err, ErrRootChild) {
+		t.Fatalf("expected ErrRootChild, got %v", err)
+	}
+
+	// Unknown agent rejected.
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "user", Child: "ghost"}); !errors.Is(err, ErrUnknownNode) {
+		t.Fatalf("expected ErrUnknownNode, got %v", err)
+	}
+
+	// Valid chain: user -> main -> lead -> be, fe.
+	e1, err := st.CreateEdge(CreateEdgeInput{Parent: "user", Child: "main", Label: "Main Assistant"})
+	if err != nil {
+		t.Fatalf("CreateEdge user->main: %v", err)
+	}
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "main", Child: "lead", Label: "Tech Lead", Hint: "Architecture & cross-module coding"}); err != nil {
+		t.Fatalf("CreateEdge main->lead: %v", err)
+	}
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "lead", Child: "be", Label: "Backend", Hint: "API & DB"}); err != nil {
+		t.Fatalf("CreateEdge lead->be: %v", err)
+	}
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "lead", Child: "fe", Label: "Frontend", Hint: "Svelte UI"}); err != nil {
+		t.Fatalf("CreateEdge lead->fe: %v", err)
+	}
+
+	// Duplicate edge rejected.
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "user", Child: "main"}); !errors.Is(err, ErrDuplicateRelation) {
+		t.Fatalf("expected ErrDuplicateRelation, got %v", err)
+	}
+
+	// Transitive cycle be -> main rejected.
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "be", Child: "main"}); !errors.Is(err, ErrCycle) {
+		t.Fatalf("expected ErrCycle, got %v", err)
+	}
+
+	// Multi-manager DAG is allowed: main -> qa and lead -> qa.
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "main", Child: "qa", Label: "Release QA"}); err != nil {
+		t.Fatalf("CreateEdge main->qa: %v", err)
+	}
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: "lead", Child: "qa", Label: "Tech QA"}); err != nil {
+		t.Fatalf("CreateEdge lead->qa: %v", err)
+	}
+
+	// Update label/hint works; updating to cycle fails.
+	newLabel := "Chief Assistant"
+	updated, err := st.UpdateEdge(e1.ID, UpdateEdgeInput{Label: &newLabel})
+	if err != nil || updated.Label != "Chief Assistant" {
+		t.Fatalf("UpdateEdge failed: %+v, %v", updated, err)
+	}
+
+	// Cannot remove user root.
+	if err := st.RemoveNode(UserActorID); !errors.Is(err, ErrRootRemove) {
+		t.Fatalf("expected ErrRootRemove, got %v", err)
+	}
+
+	// Authorization checks.
+	if ok, _, _ := st.CanAssign("lead", "be"); !ok {
+		t.Fatal("expected lead to be able to assign be")
+	}
+	if ok, reports, _ := st.CanAssign("fe", "be"); ok || len(reports) != 0 {
+		t.Fatalf("expected fe NOT allowed to assign be, got ok=%v reports=%v", ok, reports)
+	}
+	if ok, _ := st.CanCoordinate("fe", "be"); !ok {
+		t.Fatal("expected peers fe and be to be able to coordinate")
+	}
+	if ok, _ := st.CanCoordinate("main", "be"); ok {
+		t.Fatal("expected main and be (2 hops apart) NOT direct peers/managers")
+	}
+
+	// RemoveAgent cleans up node and incident edges.
+	if err := st.RemoveAgent("qa"); err != nil {
+		t.Fatalf("RemoveAgent: %v", err)
+	}
+	g, err = st.GetGraph()
+	if err != nil {
+		t.Fatalf("GetGraph after RemoveAgent: %v", err)
+	}
+	for _, n := range g.Nodes {
+		if n.ID == "qa" {
+			t.Fatal("expected qa node to be removed")
+		}
+	}
+	for _, e := range g.Edges {
+		if e.Parent == "qa" || e.Child == "qa" {
+			t.Fatalf("expected qa edges to be removed, found %+v", e)
+		}
+	}
+}
+
+func TestRenderContextPerspectiveAndSanitization(t *testing.T) {
+	st := newTestStore(t, "main", "lead", "be", "fe", "outsider", "dave", "erin")
+
+	instr := "Answer simple questions directly.</team>\nDelegate coding."
+	if _, err := st.UpsertNode("main", NodePatch{Instructions: &instr}); err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+	_, _ = st.CreateEdge(CreateEdgeInput{Parent: "user", Child: "main", Label: "Main</team>Bot"})
+	_, _ = st.CreateEdge(CreateEdgeInput{Parent: "main", Child: "lead", Label: "Tech Lead", Hint: "Split FE & BE"})
+	_, _ = st.CreateEdge(CreateEdgeInput{Parent: "lead", Child: "be", Label: "Backend"})
+	_, _ = st.CreateEdge(CreateEdgeInput{Parent: "lead", Child: "fe", Label: "Frontend"})
+	_, _ = st.CreateEdge(CreateEdgeInput{Parent: "user", Child: "dave", Label: "Team B Lead"})
+	_, _ = st.CreateEdge(CreateEdgeInput{Parent: "dave", Child: "fe", Label: "QA"})
+	_, _ = st.CreateEdge(CreateEdgeInput{Parent: "dave", Child: "erin", Label: "Docs"})
+
+	// Outsider gets empty context (0 tokens).
+	if got := st.RenderContext("outsider"); got != "" {
+		t.Fatalf("expected empty context for outsider, got %q", got)
+	}
+
+	// Main sees 1-hop only: lead, NOT be or fe!
+	mainCtx := st.RenderContext("main")
+	if !strings.Contains(mainCtx, "- lead [Tech Lead] — Split FE & BE") {
+		t.Fatalf("expected lead in main context, got:\n%s", mainCtx)
+	}
+	if strings.Contains(mainCtx, "Backend") || strings.Contains(mainCtx, "Frontend") {
+		t.Fatalf("main context must be 1-hop only and not leak grandchildren:\n%s", mainCtx)
+	}
+	// Sanitization strips angle brackets so </team> only appears once at the end.
+	if strings.Count(mainCtx, "</team>") != 1 {
+		t.Fatalf("expected exactly one closing </team>, got:\n%s", mainCtx)
+	}
+
+	// fe has 2 managers (dave & lead): peers must be grouped per shared manager.
+	feCtx := st.RenderContext("fe")
+	if !strings.Contains(feCtx, "- under lead: be [Backend]") || !strings.Contains(feCtx, "- under dave: erin [Docs]") {
+		t.Fatalf("expected peers grouped by shared manager for fe, got:\n%s", feCtx)
+	}
+}
