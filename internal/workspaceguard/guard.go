@@ -249,12 +249,17 @@ func checkPathPolicy(agentName, target string) error {
 				agentWorkspace = ws
 			}
 		}
+		sharedDir := filepath.Clean(filepath.Join(myaawRoot, "shared"))
 		if IsWithinBase(myaawRoot, target) {
-			// Inside ~/.myaaw, ONLY this agent's own home/workspace subtree is attachable.
+			// Inside ~/.myaaw, allow this agent's own home/workspace subtree
+			// and the designated cross-agent ~/.myaaw/shared subtree.
 			if agentWorkspace != "" && IsWithinBase(agentWorkspace, target) {
 				return nil
 			}
-			return fmt.Errorf("%w: only this agent's workspace directory is allowed under ~/.myaaw", ErrForbiddenPath)
+			if IsWithinBase(sharedDir, target) {
+				return nil
+			}
+			return fmt.Errorf("%w: only this agent's workspace or ~/.myaaw/shared is allowed under ~/.myaaw", ErrForbiddenPath)
 		}
 	}
 
@@ -327,6 +332,10 @@ func BrowseRoots(agentName string) []Root {
 			_ = os.MkdirAll(projects, 0o755)
 			add("Agent Workspace", ws, "agent_workspace")
 			add("Agent Projects", projects, "agent_workspace")
+		}
+		if sharedDir, err := agentdir.SharedDir(); err == nil && sharedDir != "" {
+			_ = os.MkdirAll(sharedDir, 0o755)
+			add("Shared Workspace", sharedDir, "shared")
 		}
 	}
 

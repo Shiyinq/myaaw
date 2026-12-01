@@ -165,6 +165,54 @@ func MyaawRoot() (string, error) {
 	return filepath.Join(home, ".myaaw"), nil
 }
 
+// SharedDir returns ~/.myaaw/shared, the designated cross-agent collaboration
+// directory outside each agent's private home/workspace.
+func SharedDir() (string, error) {
+	root, err := MyaawRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "shared"), nil
+}
+
+// KanbanSharedDir returns ~/.myaaw/shared/kanban.
+func KanbanSharedDir() (string, error) {
+	shared, err := SharedDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(shared, "kanban"), nil
+}
+
+// KanbanProjectSharedDir returns ~/.myaaw/shared/kanban/<projectID>.
+func KanbanProjectSharedDir(projectID string) (string, error) {
+	id := strings.TrimSpace(projectID)
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\`) || strings.ContainsRune(id, 0) {
+		return "", fmt.Errorf("invalid kanban project id %q", projectID)
+	}
+	base, err := KanbanSharedDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, id), nil
+}
+
+// EnsureKanbanProjectSharedDir creates ~/.myaaw/shared/kanban/<projectID> if
+// needed and returns its canonical path.
+func EnsureKanbanProjectSharedDir(projectID string) (string, error) {
+	dir, err := KanbanProjectSharedDir(projectID)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create kanban shared dir: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return filepath.Clean(resolved), nil
+	}
+	return filepath.Clean(dir), nil
+}
+
 // AgentRoot returns ~/.myaaw/agents/<name>.
 func AgentRoot(name string) (string, error) {
 	if err := ValidateName(name); err != nil {
