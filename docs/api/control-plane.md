@@ -1972,3 +1972,43 @@ curl -X PATCH http://localhost:9000/settings \
 - **1 item = 1 section:** each `{"kind": "agent"|"group", "id": "..."}` reference may appear in at most one custom section; duplicates are pruned (first occurrence wins). Items not listed in any custom section belong to their built-in section (`groups` or `agents`).
 - **Order repair:** `section_order` is deduplicated, drops unknown IDs, and appends any missing built-in (`groups`, `agents`) or custom section IDs so no section is ever lost.
 - **Limits:** up to `30` custom sections, section IDs and names capped at `64` characters. Per-device collapse state is stored client-side in `localStorage`.
+
+## 26. Cockpit (Teams & Kanban)
+
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v8). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+
+### Team endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/cockpit/teams` | return the active Team graph (`nodes` and `edges`) |
+| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`x`, `y`, `instructions`) |
+| `DELETE` | `/cockpit/teams/nodes/:nodeId` | remove an agent node and its incident edges (root `user` cannot be deleted) |
+| `PATCH` | `/cockpit/teams/layout` | persist `{nodes: [{id, x, y}]}` canvas coordinates in bulk |
+| `POST` | `/cockpit/teams/edges` | create a directed delegation edge `{parent, child, label?, hint?}` (DAG-validated) |
+| `PATCH` | `/cockpit/teams/edges/:edgeId` | update an edge's `label` or `hint` |
+| `DELETE` | `/cockpit/teams/edges/:edgeId` | remove a delegation edge |
+
+### Kanban endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/cockpit/kanban/projects` | list all Kanban projects (including seeded default `General`) with card status counts |
+| `POST` | `/cockpit/kanban/projects` | create a Kanban project `{name, description?, working_dir?, color?}` |
+| `GET` | `/cockpit/kanban/projects/:projectId` | fetch project board (`project`, filtered `cards`, and live `run_states` including `pending_approvals`) |
+| `PATCH` | `/cockpit/kanban/projects/:projectId` | update project metadata or `working_dir` |
+| `DELETE` | `/cockpit/kanban/projects/:projectId` | delete a non-default project and its cards |
+| `POST` | `/cockpit/kanban/projects/:projectId/cards` | create a card `{title, description?, criteria?, assignee?, status?, parent_id?, blocked_by?, working_dir?}` |
+| `GET` | `/cockpit/kanban/cards/:cardId` | fetch card detail (`card`, `parent`, `subtasks`, `blocks`, `comments`, `triggers`, `run_state`) |
+| `PATCH` | `/cockpit/kanban/cards/:cardId` | update card fields, status, assignee, dependencies, or artifacts |
+| `DELETE` | `/cockpit/kanban/cards/:cardId` | delete a card |
+| `POST` | `/cockpit/kanban/cards/:cardId/review` | submit review `{decision: "approve" \| "request_changes", feedback?}` on a `review` card |
+| `POST` | `/cockpit/kanban/cards/:cardId/comments` | append `{body, kind?: "note" \| "question" \| "answer", target_actor?}` |
+| `POST` | `/cockpit/kanban/cards/:cardId/dispatch` | manually trigger or re-run execution for the card's assignee |
+| `POST` | `/cockpit/kanban/cards/:cardId/stop` | cancel the active autonomous agent run for this card |
+
+### Real-time SSE & Shared Workspace
+
+- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes and `kanban.updated` whenever projects, cards, comments, or live `card.run_state` (running status, offline backoff, and `pending_approvals`) change.
+- **Working directory fallback:** when a Kanban project/card does not configure an explicit `working_dir`, the dispatcher lazily creates and attaches `~/.myaaw/shared/kanban/<project_id>` as the card conversation's `working_dir` (preserving each agent's own `home/workspace/`).
+- **Conversations visibility:** isolated Kanban card sessions use `scope: "kanban:<project_id>:<seq>"` and appear in the agent's conversation list alongside Telegram/Discord scopes so users can inspect full transcripts and resolve pending approvals from either Cockpit or Chat.

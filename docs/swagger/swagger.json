@@ -482,10 +482,14 @@
                     "type": "integer"
                 },
                 "scope": {
-                    "description": "Scope optionally isolates a session from the default DM/API list, e.g.\n\"group:\u003cgroup_id\u003e\" for control-plane multi-agent group chats.",
+                    "description": "Scope optionally isolates a session from the default DM/API list, e.g.\n\"group:\u003cgroup_id\u003e\" or \"kanban:\u003cproject_id\u003e:\u003ccard_seq\u003e\".",
                     "type": "string"
                 },
                 "text": {
+                    "type": "string"
+                },
+                "trigger_type": {
+                    "description": "TriggerType optionally tags autonomous background runs (e.g. \"kanban\") so\nthe agent wraps the prompt in a \u003ctrigger kind=\"...\"\u003e block.",
                     "type": "string"
                 },
                 "user_id": {

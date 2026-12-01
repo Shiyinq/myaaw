@@ -24,9 +24,14 @@ definitions:
       scope:
         description: |-
           Scope optionally isolates a session from the default DM/API list, e.g.
-          "group:<group_id>" for control-plane multi-agent group chats.
+          "group:<group_id>" or "kanban:<project_id>:<card_seq>".
         type: string
       text:
+        type: string
+      trigger_type:
+        description: |-
+          TriggerType optionally tags autonomous background runs (e.g. "kanban") so
+          the agent wraps the prompt in a <trigger kind="..."> block.
         type: string
       user_id:
         type: integer

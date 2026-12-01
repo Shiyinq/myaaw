@@ -874,6 +874,13 @@ definitions:
         example: /home/AGENTS.md
         type: string
     type: object
+  handler.cockpitTeamLayoutRequest:
+    properties:
+      nodes:
+        items:
+          $ref: '#/definitions/teams.LayoutItem'
+        type: array
+    type: object
   handler.folderNameRequest:
     properties:
       name:
@@ -954,6 +961,281 @@ definitions:
         type: string
       rows:
         type: integer
+    type: object
+  kanban.Card:
+    properties:
+      artifacts:
+        items:
+          type: string
+        type: array
+      assignee:
+        type: string
+      assignment_epoch:
+        type: integer
+      blocked_by:
+        items:
+          type: string
+        type: array
+      created_at:
+        type: string
+      creator:
+        type: string
+      criteria:
+        type: string
+      depth:
+        type: integer
+      description:
+        type: string
+      execution_agent:
+        type: string
+      execution_conv_id:
+        type: string
+      id:
+        type: string
+      origin_chat:
+        $ref: '#/definitions/kanban.OriginChatRef'
+      parent_id:
+        type: string
+      parent_seq:
+        type: integer
+      project_id:
+        type: string
+      project_ref:
+        type: string
+      result_summary:
+        type: string
+      review_feedback:
+        type: string
+      review_rounds:
+        type: integer
+      seq:
+        type: integer
+      status:
+        $ref: '#/definitions/kanban.Status'
+      title:
+        type: string
+      updated_at:
+        type: string
+      version:
+        type: integer
+      working_dir:
+        type: string
+    type: object
+  kanban.Comment:
+    properties:
+      author:
+        type: string
+      body:
+        type: string
+      card_id:
+        type: string
+      card_seq:
+        type: integer
+      created_at:
+        type: string
+      id:
+        type: string
+      kind:
+        type: string
+      target_actor:
+        type: string
+    type: object
+  kanban.CreateCardInput:
+    properties:
+      assignee:
+        type: string
+      blocked_by:
+        items:
+          type: string
+        type: array
+      criteria:
+        type: string
+      description:
+        type: string
+      origin_chat:
+        $ref: '#/definitions/kanban.OriginChatRef'
+      parent_id:
+        type: string
+      project_id:
+        type: string
+      project_ref:
+        type: string
+      status:
+        $ref: '#/definitions/kanban.Status'
+      title:
+        type: string
+      working_dir:
+        type: string
+    type: object
+  kanban.CreateCommentInput:
+    properties:
+      body:
+        type: string
+      kind:
+        description: note | question | answer | system
+        type: string
+      target_actor:
+        type: string
+    type: object
+  kanban.CreateProjectInput:
+    properties:
+      color:
+        type: string
+      description:
+        type: string
+      name:
+        type: string
+      working_dir:
+        type: string
+    type: object
+  kanban.OriginChatRef:
+    properties:
+      agent:
+        type: string
+      channel:
+        type: string
+      chat_type:
+        type: string
+      conversation_id:
+        type: string
+      to:
+        type: string
+      topic_id:
+        type: string
+      user_id:
+        type: integer
+    type: object
+  kanban.Project:
+    properties:
+      assignees:
+        items:
+          type: string
+        type: array
+      card_counts:
+        additionalProperties:
+          type: integer
+        type: object
+      color:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      is_default:
+        type: boolean
+      name:
+        type: string
+      total_cards:
+        type: integer
+      updated_at:
+        type: string
+      working_dir:
+        type: string
+    type: object
+  kanban.ReviewCardInput:
+    properties:
+      decision:
+        description: '"approve" | "request_changes"'
+        type: string
+      feedback:
+        type: string
+    type: object
+  kanban.Status:
+    enum:
+    - backlog
+    - todo
+    - in_progress
+    - blocked
+    - review
+    - done
+    - failed
+    - cancelled
+    type: string
+    x-enum-varnames:
+    - StatusBacklog
+    - StatusTodo
+    - StatusInProgress
+    - StatusBlocked
+    - StatusReview
+    - StatusDone
+    - StatusFailed
+    - StatusCancelled
+  kanban.Trigger:
+    properties:
+      assignment_epoch:
+        type: integer
+      attempts:
+        type: integer
+      card_id:
+        type: string
+      card_seq:
+        type: integer
+      created_at:
+        type: string
+      dedupe_key:
+        type: string
+      id:
+        type: integer
+      last_error:
+        type: string
+      lease_until:
+        type: string
+      max_attempts:
+        type: integer
+      next_run_at:
+        type: string
+      payload_json:
+        type: string
+      project_id:
+        type: string
+      status:
+        type: string
+      target_actor:
+        type: string
+      trigger_type:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  kanban.UpdateCardInput:
+    properties:
+      artifacts:
+        items:
+          type: string
+        type: array
+      assignee:
+        type: string
+      blocked_by:
+        items:
+          type: string
+        type: array
+      criteria:
+        type: string
+      description:
+        type: string
+      project_ref:
+        type: string
+      result_summary:
+        type: string
+      status:
+        $ref: '#/definitions/kanban.Status'
+      title:
+        type: string
+      working_dir:
+        type: string
+    type: object
+  kanban.UpdateProjectInput:
+    properties:
+      color:
+        type: string
+      description:
+        type: string
+      name:
+        type: string
+      working_dir:
+        type: string
     type: object
   myaaw_internal_cron.Job:
     properties:
@@ -2032,6 +2314,75 @@ definitions:
       name:
         example: weather
         type: string
+    type: object
+  service.CardDetailResponse:
+    properties:
+      blocks:
+        items:
+          type: string
+        type: array
+      card:
+        $ref: '#/definitions/kanban.Card'
+      comments:
+        items:
+          $ref: '#/definitions/kanban.Comment'
+        type: array
+      parent:
+        $ref: '#/definitions/kanban.Card'
+      run_state:
+        $ref: '#/definitions/service.CardRunState'
+      subtasks:
+        items:
+          $ref: '#/definitions/kanban.Card'
+        type: array
+      triggers:
+        items:
+          $ref: '#/definitions/kanban.Trigger'
+        type: array
+    type: object
+  service.CardPendingApproval:
+    properties:
+      action:
+        type: string
+      agent:
+        type: string
+      approval_id:
+        type: string
+      args:
+        type: string
+      args_summary:
+        type: string
+      card_id:
+        type: string
+      conversation_id:
+        type: string
+      project_id:
+        type: string
+      run_id:
+        type: string
+      subagent:
+        type: string
+      tool_name:
+        type: string
+    type: object
+  service.CardRunState:
+    properties:
+      agent:
+        type: string
+      last_error:
+        type: string
+      pending_approvals:
+        items:
+          $ref: '#/definitions/service.CardPendingApproval'
+        type: array
+      request_id:
+        type: string
+      running:
+        type: boolean
+      trigger_type:
+        type: string
+      waiting_offline:
+        type: boolean
     type: object
   service.ChannelView:
     properties:
@@ -3408,6 +3759,19 @@ definitions:
       working_dir:
         type: string
     type: object
+  service.ProjectBoard:
+    properties:
+      cards:
+        items:
+          $ref: '#/definitions/kanban.Card'
+        type: array
+      project:
+        $ref: '#/definitions/kanban.Project'
+      run_states:
+        additionalProperties:
+          $ref: '#/definitions/service.CardRunState'
+        type: object
+    type: object
   service.ProjectStatus:
     properties:
       download_only:
@@ -4203,6 +4567,89 @@ definitions:
       parse_ok:
         type: boolean
       source:
+        type: string
+    type: object
+  teams.CreateEdgeInput:
+    properties:
+      child:
+        type: string
+      hint:
+        type: string
+      label:
+        type: string
+      parent:
+        type: string
+    type: object
+  teams.Edge:
+    properties:
+      child:
+        type: string
+      created_at:
+        type: string
+      hint:
+        type: string
+      id:
+        type: string
+      label:
+        type: string
+      parent:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  teams.Graph:
+    properties:
+      diagram_id:
+        type: string
+      edges:
+        items:
+          $ref: '#/definitions/teams.Edge'
+        type: array
+      nodes:
+        items:
+          $ref: '#/definitions/teams.Node'
+        type: array
+    type: object
+  teams.LayoutItem:
+    properties:
+      id:
+        type: string
+      x:
+        type: number
+      "y":
+        type: number
+    type: object
+  teams.Node:
+    properties:
+      id:
+        type: string
+      instructions:
+        type: string
+      updated_at:
+        type: string
+      x:
+        type: number
+      "y":
+        type: number
+    type: object
+  teams.NodePatch:
+    properties:
+      instructions:
+        type: string
+      x:
+        type: number
+      "y":
+        type: number
+    type: object
+  teams.UpdateEdgeInput:
+    properties:
+      child:
+        type: string
+      hint:
+        type: string
+      label:
+        type: string
+      parent:
         type: string
     type: object
 host: localhost:9000
@@ -9933,6 +10380,677 @@ paths:
       summary: Onboarding capabilities
       tags:
       - Agents
+  /cockpit/kanban/cards/{cardId}:
+    delete:
+      parameters:
+      - description: Card ID
+        in: path
+        name: cardId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete Kanban card
+      tags:
+      - Cockpit
+    get:
+      parameters:
+      - description: Card ID (e.g. '42' or '#42')
+        in: path
+        name: cardId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.CardDetailResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Kanban card detail
+      tags:
+      - Cockpit
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Card ID
+        in: path
+        name: cardId
+        required: true
+        type: string
+      - description: Card patch
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/kanban.UpdateCardInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/kanban.Card'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update Kanban card
+      tags:
+      - Cockpit
+  /cockpit/kanban/cards/{cardId}/comments:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Card ID
+        in: path
+        name: cardId
+        required: true
+        type: string
+      - description: Comment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/kanban.CreateCommentInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/kanban.Comment'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Add Kanban card comment
+      tags:
+      - Cockpit
+  /cockpit/kanban/cards/{cardId}/dispatch:
+    post:
+      parameters:
+      - description: Card ID
+        in: path
+        name: cardId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Dispatch Kanban card
+      tags:
+      - Cockpit
+  /cockpit/kanban/cards/{cardId}/review:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Card ID
+        in: path
+        name: cardId
+        required: true
+        type: string
+      - description: Review decision
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/kanban.ReviewCardInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/kanban.Card'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Review Kanban card
+      tags:
+      - Cockpit
+  /cockpit/kanban/cards/{cardId}/stop:
+    post:
+      parameters:
+      - description: Card ID
+        in: path
+        name: cardId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Stop Kanban card run
+      tags:
+      - Cockpit
+  /cockpit/kanban/projects:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/kanban.Project'
+              type: array
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List Kanban projects
+      tags:
+      - Cockpit
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project definition
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/kanban.CreateProjectInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/kanban.Project'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create Kanban project
+      tags:
+      - Cockpit
+  /cockpit/kanban/projects/{projectId}:
+    delete:
+      parameters:
+      - description: Project ID
+        in: path
+        name: projectId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete Kanban project
+      tags:
+      - Cockpit
+    get:
+      parameters:
+      - description: Project ID
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: Filter by card status
+        in: query
+        name: status
+        type: string
+      - description: Filter by assignee
+        in: query
+        name: assignee
+        type: string
+      - description: Search query
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/service.ProjectBoard'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Kanban project board
+      tags:
+      - Cockpit
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project ID
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: Project patch
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/kanban.UpdateProjectInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/kanban.Project'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update Kanban project
+      tags:
+      - Cockpit
+  /cockpit/kanban/projects/{projectId}/cards:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project ID
+        in: path
+        name: projectId
+        required: true
+        type: string
+      - description: Card definition
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/kanban.CreateCardInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/kanban.Card'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create Kanban card
+      tags:
+      - Cockpit
+  /cockpit/teams:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/teams.Graph'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Cockpit team graph
+      tags:
+      - Cockpit
+  /cockpit/teams/edges:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Edge definition
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/teams.CreateEdgeInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/teams.Edge'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create team edge
+      tags:
+      - Cockpit
+  /cockpit/teams/edges/{edgeId}:
+    delete:
+      parameters:
+      - description: Edge ID
+        in: path
+        name: edgeId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete team edge
+      tags:
+      - Cockpit
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Edge ID
+        in: path
+        name: edgeId
+        required: true
+        type: string
+      - description: Edge patch
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/teams.UpdateEdgeInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/teams.Edge'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update team edge
+      tags:
+      - Cockpit
+  /cockpit/teams/layout:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Node coordinates
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.cockpitTeamLayoutRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Save team layout
+      tags:
+      - Cockpit
+  /cockpit/teams/nodes/{nodeId}:
+    delete:
+      parameters:
+      - description: Agent node ID
+        in: path
+        name: nodeId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete team node
+      tags:
+      - Cockpit
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Node ID ('user' or agent name)
+        in: path
+        name: nodeId
+        required: true
+        type: string
+      - description: Node patch (position and/or instructions)
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/teams.NodePatch'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/teams.Node'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Upsert team node
+      tags:
+      - Cockpit
   /events:
     get:
       description: Server-Sent Events multiplexing `conversation.updated`, `approval.required`,
