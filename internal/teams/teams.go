@@ -29,6 +29,8 @@ const (
 	DefaultDiagramID     = "default-team"
 	DefaultDiagramName   = "Default Team"
 	UserActorID          = "user"
+	MaxDisplayNameRunes  = 64
+	MaxDescriptionRunes  = 160
 	MaxLabelRunes        = 128
 	MaxHintRunes         = 280
 	MaxInstructionsRunes = 2000
@@ -75,6 +77,8 @@ func ErrorCode(err error) string {
 // Node represents one actor placed on the Team canvas ("user" or a registered agent).
 type Node struct {
 	ID           string  `json:"id"`
+	DisplayName  string  `json:"display_name,omitempty"`
+	Description  string  `json:"description,omitempty"`
 	X            float64 `json:"x"`
 	Y            float64 `json:"y"`
 	Instructions string  `json:"instructions,omitempty"`
@@ -99,8 +103,10 @@ type Graph struct {
 	Edges     []Edge `json:"edges"`
 }
 
-// NodePatch updates position and/or instructions for a Team node.
+// NodePatch updates position, display metadata, and/or instructions for a Team node.
 type NodePatch struct {
+	DisplayName  *string  `json:"display_name,omitempty"`
+	Description  *string  `json:"description,omitempty"`
 	X            *float64 `json:"x,omitempty"`
 	Y            *float64 `json:"y,omitempty"`
 	Instructions *string  `json:"instructions,omitempty"`
@@ -143,6 +149,8 @@ func SchemaStatements() []string {
 		`CREATE TABLE IF NOT EXISTS team_nodes (
 			diagram_id   TEXT    NOT NULL DEFAULT 'default-team' REFERENCES team_diagrams(id) ON DELETE CASCADE,
 			node_id      TEXT    NOT NULL,
+			display_name TEXT    NOT NULL DEFAULT '',
+			description  TEXT    NOT NULL DEFAULT '',
 			x            REAL    NOT NULL DEFAULT 0,
 			y            REAL    NOT NULL DEFAULT 0,
 			instructions TEXT    NOT NULL DEFAULT '',
@@ -192,6 +200,48 @@ func SeedDefaultsTx(tx *sql.Tx, now string) error {
 	return nil
 }
 
+// EnsureNodeProfileColumnsTx idempotently adds display_name and description
+// columns to team_nodes when migrating existing controlplane.db databases.
+func EnsureNodeProfileColumnsTx(tx *sql.Tx) error {
+	rows, err := tx.Query(`PRAGMA table_info(team_nodes)`)
+	if err != nil {
+		return fmt.Errorf("inspect team_nodes columns: %w", err)
+	}
+	cols := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			colType   string
+			notNull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan team_nodes column: %w", err)
+		}
+		cols[strings.ToLower(name)] = true
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+
+	if !cols["display_name"] {
+		if _, err := tx.Exec(`ALTER TABLE team_nodes ADD COLUMN display_name TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add team_nodes.display_name: %w", err)
+		}
+	}
+	if !cols["description"] {
+		if _, err := tx.Exec(`ALTER TABLE team_nodes ADD COLUMN description TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add team_nodes.description: %w", err)
+		}
+	}
+	return nil
+}
+
 // EnsureSchema applies Team DDL statements and seeds defaults on db.
 func EnsureSchema(db *sql.DB) error {
 	tx, err := db.Begin()
@@ -203,6 +253,10 @@ func EnsureSchema(db *sql.DB) error {
 			_ = tx.Rollback()
 			return fmt.Errorf("apply team schema: %w", err)
 		}
+	}
+	if err := EnsureNodeProfileColumnsTx(tx); err != nil {
+		_ = tx.Rollback()
+		return err
 	}
 	if err := SeedDefaultsTx(tx, nowUTC()); err != nil {
 		_ = tx.Rollback()
@@ -298,7 +352,7 @@ func (s *Store) loadGraphLocked(q sqlQueryer) (Graph, error) {
 	}
 
 	nRows, err := q.Query(`
-		SELECT node_id, x, y, instructions, updated_at
+		SELECT node_id, display_name, description, x, y, instructions, updated_at
 		FROM team_nodes
 		WHERE diagram_id = ?
 		ORDER BY CASE WHEN node_id = 'user' THEN 0 ELSE 1 END, node_id ASC`,
@@ -315,7 +369,7 @@ func (s *Store) loadGraphLocked(q sqlQueryer) (Graph, error) {
 	hasUser := false
 	for nRows.Next() {
 		var n Node
-		if err := nRows.Scan(&n.ID, &n.X, &n.Y, &n.Instructions, &n.UpdatedAt); err != nil {
+		if err := nRows.Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.UpdatedAt); err != nil {
 			return Graph{}, err
 		}
 		if n.ID == UserActorID {
@@ -390,6 +444,12 @@ func (s *Store) UpsertNode(nodeID string, patch NodePatch) (Node, error) {
 	if !found {
 		cur = Node{ID: nodeID, X: defaultUserX, Y: defaultUserY}
 	}
+	if patch.DisplayName != nil {
+		cur.DisplayName = sanitizeSingleLine(*patch.DisplayName, MaxDisplayNameRunes)
+	}
+	if patch.Description != nil {
+		cur.Description = sanitizeSingleLine(*patch.Description, MaxDescriptionRunes)
+	}
 	if patch.X != nil {
 		cur.X = *patch.X
 	}
@@ -402,14 +462,16 @@ func (s *Store) UpsertNode(nodeID string, patch NodePatch) (Node, error) {
 	cur.UpdatedAt = now
 
 	if _, err = tx.Exec(`
-		INSERT INTO team_nodes (diagram_id, node_id, x, y, instructions, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
+		INSERT INTO team_nodes (diagram_id, node_id, display_name, description, x, y, instructions, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(diagram_id, node_id) DO UPDATE SET
+			display_name = excluded.display_name,
+			description = excluded.description,
 			x = excluded.x,
 			y = excluded.y,
 			instructions = excluded.instructions,
 			updated_at = excluded.updated_at`,
-		DefaultDiagramID, cur.ID, cur.X, cur.Y, cur.Instructions, cur.UpdatedAt,
+		DefaultDiagramID, cur.ID, cur.DisplayName, cur.Description, cur.X, cur.Y, cur.Instructions, cur.UpdatedAt,
 	); err != nil {
 		return Node{}, err
 	}
@@ -936,11 +998,11 @@ type sqlQueryer interface {
 func loadNodeTx(q sqlQueryer, nodeID string) (Node, bool, error) {
 	var n Node
 	err := q.QueryRow(`
-		SELECT node_id, x, y, instructions, updated_at
+		SELECT node_id, display_name, description, x, y, instructions, updated_at
 		FROM team_nodes
 		WHERE diagram_id = ? AND node_id = ?`,
 		DefaultDiagramID, nodeID,
-	).Scan(&n.ID, &n.X, &n.Y, &n.Instructions, &n.UpdatedAt)
+	).Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Node{}, false, nil
 	}

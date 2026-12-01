@@ -40,7 +40,7 @@ func (h *Handler) GetCockpitTeam(c fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        nodeId path string true "Node ID ('user' or agent name)"
-// @Param        request body teams.NodePatch false "Node patch (position and/or instructions)"
+// @Param        request body teams.NodePatch false "Node patch (display_name, description, position, and/or instructions)"
 // @Success      200 {object} teams.Node
 // @Failure      400 {object} common.ErrorResponse
 // @Failure      401 {object} common.ErrorResponse

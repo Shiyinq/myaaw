@@ -70,10 +70,13 @@ func RenderContextFromGraph(graph Graph, agentName string) string {
 	}
 
 	instructions := ""
+	rootDisplayName := ""
 	for _, n := range graph.Nodes {
 		if n.ID == agentName {
 			instructions = sanitizeMultiline(n.Instructions, MaxInstructionsRunes)
-			break
+		}
+		if n.ID == UserActorID {
+			rootDisplayName = sanitizeSingleLine(n.DisplayName, MaxDisplayNameRunes)
 		}
 	}
 
@@ -126,10 +129,17 @@ func RenderContextFromGraph(graph Graph, agentName string) string {
 		parts := make([]string, 0, len(managers))
 		for _, e := range managers {
 			lbl := sanitizeSingleLine(e.Label, MaxLabelRunes)
-			if lbl != "" {
-				parts = append(parts, fmt.Sprintf("%s (your role: %s)", e.Parent, lbl))
+			mgr := e.Parent
+			if mgr == UserActorID && rootDisplayName != "" {
+				if lbl != "" {
+					parts = append(parts, fmt.Sprintf("%s (%s, your role: %s)", mgr, rootDisplayName, lbl))
+				} else {
+					parts = append(parts, fmt.Sprintf("%s (%s)", mgr, rootDisplayName))
+				}
+			} else if lbl != "" {
+				parts = append(parts, fmt.Sprintf("%s (your role: %s)", mgr, lbl))
 			} else {
-				parts = append(parts, e.Parent)
+				parts = append(parts, mgr)
 			}
 		}
 		b.WriteString("Managers: ")

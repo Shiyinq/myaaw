@@ -14,7 +14,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const controlPlaneSchemaVersion = 8
+const controlPlaneSchemaVersion = 9
 
 var controlPlaneSchemaV1 = []string{
 	`CREATE TABLE IF NOT EXISTS auth_account (
@@ -262,6 +262,12 @@ func (c *ControlPlaneDB) migrate() error {
 			if err := applyCockpitSchemaV8(tx); err != nil {
 				_ = tx.Rollback()
 				return err
+			}
+		}
+		if version < 9 {
+			if err := teams.EnsureNodeProfileColumnsTx(tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply controlplane schema v9: %w", err)
 			}
 		}
 	}

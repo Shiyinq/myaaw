@@ -174,3 +174,55 @@ func TestRenderContextPerspectiveAndSanitization(t *testing.T) {
 		t.Fatalf("expected peers grouped by shared manager for fe, got:\n%s", feCtx)
 	}
 }
+
+func TestRootDisplayNameAndDescriptionPersistence(t *testing.T) {
+	st := newTestStore(t, "lead")
+
+	name := "Alex <Owner>"
+	desc := "Founder & Product Owner"
+	node, err := st.UpsertNode(UserActorID, NodePatch{
+		DisplayName: &name,
+		Description: &desc,
+	})
+	if err != nil {
+		t.Fatalf("UpsertNode(user): %v", err)
+	}
+	if node.DisplayName != "Alex Owner" {
+		t.Fatalf("DisplayName = %q, want %q", node.DisplayName, "Alex Owner")
+	}
+	if node.Description != desc {
+		t.Fatalf("Description = %q, want %q", node.Description, desc)
+	}
+
+	// Layout saves must preserve custom display_name and description.
+	if err := st.SaveLayout([]LayoutItem{{ID: UserActorID, X: 500, Y: 60}}); err != nil {
+		t.Fatalf("SaveLayout: %v", err)
+	}
+
+	g, err := st.GetGraph()
+	if err != nil {
+		t.Fatalf("GetGraph: %v", err)
+	}
+	var root *Node
+	for i := range g.Nodes {
+		if g.Nodes[i].ID == UserActorID {
+			root = &g.Nodes[i]
+			break
+		}
+	}
+	if root == nil {
+		t.Fatal("root user node missing")
+	}
+	if root.DisplayName != "Alex Owner" || root.Description != desc || root.X != 500 || root.Y != 60 {
+		t.Fatalf("unexpected root node after SaveLayout: %+v", *root)
+	}
+
+	// Rendered <team> context includes custom root display name alongside canonical user ID.
+	if _, err := st.CreateEdge(CreateEdgeInput{Parent: UserActorID, Child: "lead", Label: "Orchestrator"}); err != nil {
+		t.Fatalf("CreateEdge: %v", err)
+	}
+	ctx := st.RenderContext("lead")
+	if !strings.Contains(ctx, "Managers: user (Alex Owner, your role: Orchestrator)") {
+		t.Fatalf("expected custom root display name in rendered context, got:\n%s", ctx)
+	}
+}
