@@ -14,6 +14,7 @@ import (
 	_ "myaaw/internal/agent/tools/cron"
 	_ "myaaw/internal/agent/tools/extramessages"
 	_ "myaaw/internal/agent/tools/filesystem"
+	_ "myaaw/internal/agent/tools/kanban"
 	_ "myaaw/internal/agent/tools/provider"
 	_ "myaaw/internal/agent/tools/python"
 	_ "myaaw/internal/agent/tools/subagent"

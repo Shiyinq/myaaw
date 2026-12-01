@@ -172,6 +172,7 @@ var defaultApprovalsAllow = []string{
 	"computer:screenshot",
 	"computer:wait",
 	"computer:list_windows",
+	"kanban",
 }
 
 // DefaultApprovals returns the shipped approval policy. A zero timeout means a

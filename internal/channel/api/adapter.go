@@ -38,8 +38,11 @@ type ChatRequest struct {
 	// empty conversation so both native and external runtimes operate in it.
 	WorkingDir string `json:"working_dir,omitempty"`
 	// Scope optionally isolates a session from the default DM/API list, e.g.
-	// "group:<group_id>" for control-plane multi-agent group chats.
+	// "group:<group_id>" or "kanban:<project_id>:<card_seq>".
 	Scope string `json:"scope,omitempty"`
+	// TriggerType optionally tags autonomous background runs (e.g. "kanban") so
+	// the agent wraps the prompt in a <trigger kind="..."> block.
+	TriggerType string `json:"trigger_type,omitempty"`
 	// RewindUserOffset rewinds the transcript before this turn. 0 keeps the
 	// transcript up to the last user message (regenerate); N keeps it up to the
 	// user message N turns earlier (edit that message with `text`).
@@ -88,6 +91,10 @@ func (a *APIAdapter) ParseIncoming(payload json.RawMessage) (*channel.IncomingMe
 	}
 
 	trigger := ""
+	switch strings.ToLower(strings.TrimSpace(req.TriggerType)) {
+	case "kanban", "cron", "heartbeat", "subagent":
+		trigger = strings.ToLower(strings.TrimSpace(req.TriggerType))
+	}
 	if req.RewindUserOffset != nil {
 		// Label the observability run so edits and regenerations are easy to find.
 		if strings.TrimSpace(req.Text) != "" {

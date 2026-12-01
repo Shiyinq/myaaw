@@ -19,6 +19,7 @@ import (
 	"myaaw/internal/provider"
 	"myaaw/internal/services/bot/events"
 	"myaaw/internal/services/bot/model"
+	"myaaw/internal/teams"
 	"myaaw/internal/workspacegit"
 	"myaaw/internal/workspaceguard"
 	"strconv"
@@ -824,6 +825,12 @@ func (r *BotServiceImpl) buildUserMessage(msg *channel.IncomingMessage, uploads 
 			builder.WriteString(text)
 		}
 		text = builder.String()
+	}
+
+	// Inject 1-hop Cockpit Team perspective when this agent participates in the
+	// Team graph (adds 0 tokens for agents outside Team).
+	if teamInfo := teams.RenderContextForAgent(agentdir.Active()); teamInfo != "" {
+		text = provider.JoinContextBlocks(teamInfo, text)
 	}
 
 	// The channel context goes in front of everything so the system prompt stays

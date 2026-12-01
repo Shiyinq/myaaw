@@ -44,6 +44,7 @@ func TestStripAttachmentBlock(t *testing.T) {
 
 func TestStripContextBlocks(t *testing.T) {
 	userinfo := "<userinfo>\nPlatform: API · 2026-11-04 14:03\n</userinfo>"
+	team := "<team>\nManagers: user\n</team>"
 	attached := "<attached>\n/tmp/a.txt\n</attached>"
 	reverted := "<reverted_changes>\nThe user reverted files changed by an earlier turn: a.txt\n</reverted_changes>"
 
@@ -54,9 +55,10 @@ func TestStripContextBlocks(t *testing.T) {
 	}{
 		{"both blocks", userinfo + "\n\n" + attached + "\n\nsummarize", "summarize"},
 		{"only userinfo", userinfo + "\n\nhello", "hello"},
+		{"only team", team + "\n\nhello", "hello"},
 		{"only attached", attached + "\n\nhello", "hello"},
 		{"only reverted", reverted + "\n\nhello", "hello"},
-		{"all blocks", reverted + "\n\n" + userinfo + "\n\n" + attached + "\n\nhello", "hello"},
+		{"all blocks", reverted + "\n\n" + userinfo + "\n\n" + team + "\n\n" + attached + "\n\nhello", "hello"},
 		{"plain text", "hello", "hello"},
 		{"unclosed userinfo is left alone", "<userinfo>\nhello", "<userinfo>\nhello"},
 		{"unclosed reverted is left alone", "<reverted_changes>\nhello", "<reverted_changes>\nhello"},
