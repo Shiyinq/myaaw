@@ -1,0 +1,358 @@
+package kanban
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"myaaw/internal/teams"
+)
+
+func newTestKanbanStore(t *testing.T, knownAgents ...string) *Store {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "controlplane.db")
+	st, err := OpenAt(dbPath)
+	if err != nil {
+		t.Fatalf("OpenAt: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	allowed := make(map[string]bool, len(knownAgents))
+	for _, a := range knownAgents {
+		allowed[a] = true
+	}
+	st.Teams().SetAgentExistsValidator(func(name string) bool { return allowed[name] })
+	st.SetWorkingDirValidator(func(_, dir string) (string, error) { return strings.TrimSpace(dir), nil })
+	return st
+}
+
+func TestDefaultGeneralProjectAndScopeRoundTrip(t *testing.T) {
+	st := newTestKanbanStore(t, "main", "lead")
+
+	projects, err := st.ListProjects()
+	if err != nil {
+		t.Fatalf("ListProjects: %v", err)
+	}
+	if len(projects) != 1 || projects[0].Name != DefaultProjectName || !projects[0].IsDefault {
+		t.Fatalf("expected seeded default General project, got %+v", projects)
+	}
+
+	// Default project cannot be deleted.
+	if err := st.DeleteProject(projects[0].ID); !errors.Is(err, ErrDefaultProjectProtected) {
+		t.Fatalf("expected ErrDefaultProjectProtected, got %v", err)
+	}
+
+	// Scope round-trip includes project_id and card_seq.
+	scope := CardScope(projects[0].ID, 42)
+	pid, seq, ok := ParseCardScope(scope)
+	if !ok || pid != projects[0].ID || seq != 42 {
+		t.Fatalf("ParseCardScope(%q) = (%q, %d, %v)", scope, pid, seq, ok)
+	}
+}
+
+func TestDelegationReviewUnblockAndOriginWorkflow(t *testing.T) {
+	st := newTestKanbanStore(t, "main", "lead", "be", "fe")
+
+	// Set up Team: user -> main -> lead -> (be, fe)
+	_, _ = st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "user", Child: "main", Label: "Main"})
+	_, _ = st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "main", Child: "lead", Label: "Tech Lead"})
+	_, _ = st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "lead", Child: "be", Label: "Backend"})
+	_, _ = st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "lead", Child: "fe", Label: "Frontend"})
+
+	// Create a project with optional working_dir.
+	proj, err := st.CreateProject(CreateProjectInput{
+		Name:       "Auth Repo",
+		WorkingDir: "/tmp/auth-repo",
+		Color:      "bleu",
+	})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+
+	// Agent main cannot bypass lead to assign directly to be.
+	if _, err := st.CreateCard("main", CreateCardInput{
+		Title:    "Skip lead",
+		Assignee: "be",
+	}); !errors.Is(err, ErrDelegationDenied) {
+		t.Fatalf("expected ErrDelegationDenied, got %v", err)
+	}
+
+	// Main delegates #1 to lead with origin_chat_ref and matching working_dir -> auto-resolves Auth Repo!
+	parent, err := st.CreateCard("main", CreateCardInput{
+		Title:       "Fix login bug across FE and BE",
+		Description: "Investigate token refresh race condition.",
+		Criteria:    "Both API and UI tests pass.",
+		Assignee:    "lead",
+		WorkingDir:  "/tmp/auth-repo",
+		OriginChat: &OriginChatRef{
+			Agent:          "main",
+			Channel:        "api",
+			ConversationID: "conv-dm-1",
+			UserID:         100,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCard parent: %v", err)
+	}
+	if parent.ProjectID != proj.ID || parent.Status != StatusTodo {
+		t.Fatalf("expected auto-resolved project %s and todo status, got %+v", proj.ID, parent)
+	}
+
+	// Lead creates subtasks #2 (be) and #3 (fe blocked by #2); inherits project_id, working_dir, origin_chat.
+	beCard, err := st.CreateCard("lead", CreateCardInput{
+		ParentID: parent.ID,
+		Title:    "Fix refresh endpoint",
+		Assignee: "be",
+	})
+	if err != nil {
+		t.Fatalf("CreateCard be: %v", err)
+	}
+	if beCard.ProjectID != proj.ID || beCard.WorkingDir != "/tmp/auth-repo" || beCard.Depth != 1 {
+		t.Fatalf("expected subtask inheritance, got %+v", beCard)
+	}
+
+	feCard, err := st.CreateCard("lead", CreateCardInput{
+		ParentID:  parent.ID,
+		Title:     "Update login UI",
+		Assignee:  "fe",
+		BlockedBy: []string{beCard.ID},
+	})
+	if err != nil {
+		t.Fatalf("CreateCard fe: %v", err)
+	}
+	if feCard.Status != StatusBlocked {
+		t.Fatalf("expected fe card with unfinished blocker to start in blocked, got %s", feCard.Status)
+	}
+
+	// Dependency cycle check: beCard cannot be blocked by feCard.
+	blockers := []string{feCard.ID}
+	if _, err := st.UpdateCard("lead", beCard.Seq, UpdateCardInput{BlockedBy: &blockers}); !errors.Is(err, ErrDependencyCycle) {
+		t.Fatalf("expected ErrDependencyCycle, got %v", err)
+	}
+
+	// BE submits result -> moves to review (NOT done directly, assignee remains be).
+	beCard, err = st.SubmitResult("be", beCard.Seq, SubmitResultInput{
+		Status:        StatusDone,
+		ResultSummary: "Fixed token lock in auth handler.",
+		Artifacts:     []string{"internal/auth/refresh.go"},
+	})
+	if err != nil {
+		t.Fatalf("SubmitResult be: %v", err)
+	}
+	if beCard.Status != StatusReview || beCard.Assignee != "be" {
+		t.Fatalf("expected review status keeping assignee=be, got status=%s assignee=%s", beCard.Status, beCard.Assignee)
+	}
+
+	// BE cannot approve its own card created by lead.
+	if _, err := st.ReviewCard("be", beCard.Seq, ReviewCardInput{Decision: ReviewApprove}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for self-approve, got %v", err)
+	}
+
+	// Lead requests changes on BE -> back to todo, revision_requested trigger queued!
+	beCard, err = st.ReviewCard("lead", beCard.Seq, ReviewCardInput{
+		Decision: ReviewRequestChanges,
+		Feedback: "Please add a regression test.",
+	})
+	if err != nil {
+		t.Fatalf("ReviewCard request_changes: %v", err)
+	}
+	if beCard.Status != StatusTodo || beCard.ReviewRounds != 1 || beCard.ReviewFeedback == "" {
+		t.Fatalf("unexpected state after request_changes: %+v", beCard)
+	}
+
+	// BE resubmits -> review; Lead approves -> done -> automatically unblocks FE to todo!
+	beCard, err = st.SubmitResult("be", beCard.Seq, SubmitResultInput{
+		Status:        StatusDone,
+		ResultSummary: "Added regression test and verified pass.",
+	})
+	if err != nil {
+		t.Fatalf("SubmitResult be #2: %v", err)
+	}
+	beCard, err = st.ReviewCard("lead", beCard.Seq, ReviewCardInput{Decision: ReviewApprove})
+	if err != nil {
+		t.Fatalf("ReviewCard approve be: %v", err)
+	}
+	if beCard.Status != StatusDone {
+		t.Fatalf("expected beCard done, got %s", beCard.Status)
+	}
+
+	feReloaded, err := st.GetCard(feCard.Seq)
+	if err != nil {
+		t.Fatalf("GetCard fe: %v", err)
+	}
+	if feReloaded.Status != StatusTodo {
+		t.Fatalf("expected feCard auto-unblocked to todo once beCard approved done, got %s", feReloaded.Status)
+	}
+
+	// FE finishes -> review -> triggers subtasks_ready_for_review for lead on parent #1!
+	feCard, err = st.SubmitResult("fe", feCard.Seq, SubmitResultInput{
+		Status:        StatusDone,
+		ResultSummary: "Updated Svelte login retry handling.",
+	})
+	if err != nil {
+		t.Fatalf("SubmitResult fe: %v", err)
+	}
+	if feCard.Status != StatusReview {
+		t.Fatalf("expected feCard review, got %s", feCard.Status)
+	}
+
+	// Approve FE, then Lead submits parent #1 -> review + origin_report queued for main!
+	if _, err := st.ReviewCard("lead", feCard.Seq, ReviewCardInput{Decision: ReviewApprove}); err != nil {
+		t.Fatalf("ReviewCard approve fe: %v", err)
+	}
+	parent, err = st.SubmitResult("lead", parent.Seq, SubmitResultInput{
+		Status:        StatusDone,
+		ResultSummary: "Both BE and FE fixes verified.",
+	})
+	if err != nil {
+		t.Fatalf("SubmitResult parent: %v", err)
+	}
+	if parent.Status != StatusReview {
+		t.Fatalf("expected parent in review for main, got %s", parent.Status)
+	}
+
+	// Verify origin_report trigger exists for main.
+	triggers, err := st.ClaimReadyTriggers(20, time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimReadyTriggers: %v", err)
+	}
+	foundOrigin := false
+	foundSubReview := false
+	for _, tr := range triggers {
+		if tr.TriggerType == TriggerOriginReport && tr.TargetActor == "main" && tr.CardSeq == parent.Seq {
+			foundOrigin = true
+		}
+		if tr.TriggerType == TriggerSubtasksReadyForReview && tr.TargetActor == "lead" && tr.CardSeq == parent.Seq {
+			foundSubReview = true
+		}
+	}
+	if !foundSubReview || !foundOrigin {
+		t.Fatalf("expected subtasks_ready_for_review and origin_report triggers, got %+v", triggers)
+	}
+
+	// Peer coordination: fe can ask be a targeted question; main cannot ask be directly.
+	if _, err := st.AddComment("fe", feCard.Seq, CreateCommentInput{
+		Kind:        CommentQuestion,
+		TargetActor: "be",
+		Body:        "Does /refresh return expires_in?",
+	}); err != nil {
+		t.Fatalf("expected peer question fe->be allowed, got %v", err)
+	}
+	if _, err := st.AddComment("main", feCard.Seq, CreateCommentInput{
+		Kind:        CommentQuestion,
+		TargetActor: "be",
+		Body:        "Direct ping",
+	}); !errors.Is(err, ErrCoordinationDenied) {
+		t.Fatalf("expected ErrCoordinationDenied for non-adjacent main->be, got %v", err)
+	}
+}
+
+func TestBlockedNeedsAttentionNotifiesOriginChat(t *testing.T) {
+	st := newTestKanbanStore(t, "main", "lead")
+	_, _ = st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "user", Child: "main", Label: "Orchestrator"})
+	_, _ = st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "main", Child: "lead", Label: "Coder"})
+
+	// Create card #1 and #2 (blocked by #1) from "main" with origin chat.
+	c1, err := st.CreateCard("main", CreateCardInput{
+		Title:    "Download photos",
+		Assignee: "lead",
+		OriginChat: &OriginChatRef{
+			Agent:          "main",
+			Channel:        "api",
+			ConversationID: "conv-origin",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCard #1: %v", err)
+	}
+	c2, err := st.CreateCard("main", CreateCardInput{
+		Title:     "Build gallery",
+		Assignee:  "lead",
+		BlockedBy: []string{c1.ID},
+		OriginChat: &OriginChatRef{
+			Agent:          "main",
+			Channel:        "api",
+			ConversationID: "conv-origin",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCard #2: %v", err)
+	}
+	if c2.Status != StatusBlocked {
+		t.Fatalf("expected #2 blocked by #1, got %s", c2.Status)
+	}
+
+	// Drain initial triggers: #2 waiting on #1 must NOT produce origin_report for main.
+	initial, err := st.ClaimReadyTriggers(20, time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimReadyTriggers initial: %v", err)
+	}
+	for _, tr := range initial {
+		if tr.TriggerType == TriggerOriginReport && tr.CardSeq == c2.Seq {
+			t.Fatalf("card waiting on dependency must not emit origin_report: %+v", tr)
+		}
+		_ = st.CompleteTrigger(tr.ID, TriggerStatusDone, "", nowUTC())
+	}
+
+	// Simulate MarkNeedsAttention on #1 (agent finished without submit_result).
+	blockedCard, err := st.MarkNeedsAttention(c1.Seq, "Done creating files but forgot tool call.", "Agent finished without calling kanban submit_result — review needed.")
+	if err != nil {
+		t.Fatalf("MarkNeedsAttention: %v", err)
+	}
+	if blockedCard.Status != StatusBlocked {
+		t.Fatalf("expected blocked status, got %s", blockedCard.Status)
+	}
+
+	triggers, err := st.ClaimReadyTriggers(20, time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimReadyTriggers after MarkNeedsAttention: %v", err)
+	}
+	found := false
+	for _, tr := range triggers {
+		if tr.TriggerType == TriggerOriginReport && tr.TargetActor == "main" && tr.CardSeq == c1.Seq {
+			found = true
+		}
+		_ = st.CompleteTrigger(tr.ID, TriggerStatusDone, "", nowUTC())
+	}
+	if !found {
+		t.Fatalf("expected origin_report trigger for main after MarkNeedsAttention, got %+v", triggers)
+	}
+
+	// Also verify explicit assignee move_status("blocked") without dependency blockers wakes main.
+	c3, err := st.CreateCard("main", CreateCardInput{
+		Title:    "Deploy gallery",
+		Assignee: "lead",
+		OriginChat: &OriginChatRef{
+			Agent:          "main",
+			Channel:        "api",
+			ConversationID: "conv-origin",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateCard #3: %v", err)
+	}
+	if drained, err := st.ClaimReadyTriggers(20, time.Minute); err == nil {
+		for _, tr := range drained {
+			_ = st.CompleteTrigger(tr.ID, TriggerStatusDone, "", nowUTC())
+		}
+	}
+	blockedStatus := StatusBlocked
+	if _, err := st.UpdateCard("lead", c3.Seq, UpdateCardInput{Status: &blockedStatus}); err != nil {
+		t.Fatalf("UpdateCard blocked: %v", err)
+	}
+	triggers, err = st.ClaimReadyTriggers(20, time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimReadyTriggers after MoveStatus blocked: %v", err)
+	}
+	found = false
+	for _, tr := range triggers {
+		if tr.TriggerType == TriggerOriginReport && tr.TargetActor == "main" && tr.CardSeq == c3.Seq {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected origin_report trigger for main after assignee moved card to blocked, got %+v", triggers)
+	}
+}

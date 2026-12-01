@@ -1,0 +1,2340 @@
+package kanban
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"myaaw/internal/agentdir"
+	"myaaw/internal/teams"
+	"myaaw/internal/workspaceguard"
+
+	"github.com/google/uuid"
+	_ "github.com/mattn/go-sqlite3"
+)
+
+// Store manages Kanban projects, cards, dependencies, comments, outbox
+// triggers, and SSE events inside controlplane.db.
+type Store struct {
+	db            *sql.DB
+	ownsDB        bool
+	teams         *teams.Store
+	mu            sync.Mutex
+	validateDirFn func(agentName, rawDir string) (string, error)
+}
+
+// NewStore wraps an existing *sql.DB (such as ControlPlaneDB.DB()) and a
+// *teams.Store sharing the same database.
+func NewStore(db *sql.DB, teamStore *teams.Store) *Store {
+	if teamStore == nil {
+		teamStore = teams.NewStore(db)
+	}
+	return &Store{
+		db:            db,
+		ownsDB:        false,
+		teams:         teamStore,
+		validateDirFn: workspaceguard.ValidateDir,
+	}
+}
+
+// SetWorkingDirValidator overrides working directory validation (ideal for tests).
+func (s *Store) SetWorkingDirValidator(fn func(agentName, rawDir string) (string, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if fn == nil {
+		s.validateDirFn = workspaceguard.ValidateDir
+	} else {
+		s.validateDirFn = fn
+	}
+}
+
+// Teams returns the underlying Team store.
+func (s *Store) Teams() *teams.Store {
+	return s.teams
+}
+
+// OpenAt opens a SQLite database at path and ensures Team + Kanban tables exist
+// (ideal for tests). Does not modify PRAGMA user_version.
+func OpenAt(path string) (*Store, error) {
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("create kanban db dir: %w", err)
+		}
+	}
+	dsn := "file:" + path + "?_busy_timeout=5000&_journal_mode=WAL&_foreign_keys=on&_synchronous=NORMAL"
+	db, err := sql.Open("sqlite3", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open kanban db: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	if err := db.Ping(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	for _, pragma := range []string{
+		`PRAGMA busy_timeout = 5000`,
+		`PRAGMA journal_mode = WAL`,
+		`PRAGMA foreign_keys = ON`,
+		`PRAGMA synchronous = NORMAL`,
+	} {
+		if _, err := db.Exec(pragma); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
+	if err := EnsureSchema(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return &Store{
+		db:            db,
+		ownsDB:        true,
+		teams:         teams.NewStore(db),
+		validateDirFn: workspaceguard.ValidateDir,
+	}, nil
+}
+
+// OpenDefault opens ~/.myaaw/controlplane/controlplane.db for cross-process
+// agent tools (native and mcp-bridge). Does not alter PRAGMA user_version.
+func OpenDefault() (*Store, error) {
+	path, err := agentdir.ControlPlaneDBPath()
+	if err != nil {
+		return nil, err
+	}
+	return OpenAt(path)
+}
+
+// Close closes the underlying *sql.DB if owned by this Store.
+func (s *Store) Close() error {
+	if s != nil && s.ownsDB && s.db != nil {
+		return s.db.Close()
+	}
+	return nil
+}
+
+// --- Projects ---
+
+// ListProjects returns all projects with per-status card counts and active assignees.
+func (s *Store) ListProjects() ([]Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rows, err := s.db.Query(`
+		SELECT id, name, description, working_dir, color, is_default, created_at, updated_at
+		FROM kanban_projects
+		ORDER BY is_default DESC, created_at ASC, id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	projects := make([]Project, 0)
+	byID := make(map[string]int)
+	for rows.Next() {
+		var (
+			p         Project
+			isDefault int
+		)
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.WorkingDir, &p.Color, &isDefault, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			return nil, err
+		}
+		p.IsDefault = isDefault != 0
+		p.CardCounts = map[string]int{}
+		p.Assignees = []string{}
+		byID[p.ID] = len(projects)
+		projects = append(projects, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(projects) == 0 {
+		return projects, nil
+	}
+
+	cRows, err := s.db.Query(`
+		SELECT project_id, status, COUNT(*)
+		FROM kanban_cards
+		GROUP BY project_id, status`)
+	if err != nil {
+		return nil, err
+	}
+	defer cRows.Close()
+	for cRows.Next() {
+		var (
+			projectID string
+			status    string
+			count     int
+		)
+		if err := cRows.Scan(&projectID, &status, &count); err != nil {
+			return nil, err
+		}
+		if idx, ok := byID[projectID]; ok {
+			projects[idx].CardCounts[status] = count
+			projects[idx].TotalCards += count
+		}
+	}
+	if err := cRows.Err(); err != nil {
+		return nil, err
+	}
+
+	aRows, err := s.db.Query(`
+		SELECT DISTINCT project_id, assignee
+		FROM kanban_cards
+		WHERE assignee != ''
+		ORDER BY project_id ASC, assignee ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer aRows.Close()
+	for aRows.Next() {
+		var projectID, assignee string
+		if err := aRows.Scan(&projectID, &assignee); err != nil {
+			return nil, err
+		}
+		if idx, ok := byID[projectID]; ok {
+			projects[idx].Assignees = append(projects[idx].Assignees, assignee)
+		}
+	}
+	return projects, aRows.Err()
+}
+
+// GetProject returns one project by UUID.
+func (s *Store) GetProject(id string) (Project, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return Project{}, ErrProjectNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return loadProjectTx(s.db, id)
+}
+
+// DefaultProject returns the default "General" project (creating it if missing).
+func (s *Store) DefaultProject() (Project, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var (
+		p         Project
+		isDefault int
+	)
+	err := s.db.QueryRow(`
+		SELECT id, name, description, working_dir, color, is_default, created_at, updated_at
+		FROM kanban_projects
+		ORDER BY is_default DESC, created_at ASC
+		LIMIT 1`,
+	).Scan(&p.ID, &p.Name, &p.Description, &p.WorkingDir, &p.Color, &isDefault, &p.CreatedAt, &p.UpdatedAt)
+	if err == nil {
+		p.IsDefault = isDefault != 0
+		return p, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Project{}, err
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Project{}, err
+	}
+	if err := SeedDefaultsTx(tx, nowUTC()); err != nil {
+		_ = tx.Rollback()
+		return Project{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Project{}, err
+	}
+
+	err = s.db.QueryRow(`
+		SELECT id, name, description, working_dir, color, is_default, created_at, updated_at
+		FROM kanban_projects
+		WHERE is_default = 1
+		LIMIT 1`,
+	).Scan(&p.ID, &p.Name, &p.Description, &p.WorkingDir, &p.Color, &isDefault, &p.CreatedAt, &p.UpdatedAt)
+	if err != nil {
+		return Project{}, err
+	}
+	p.IsDefault = isDefault != 0
+	return p, nil
+}
+
+// CreateProject inserts a new UUIDv4 Kanban project board.
+func (s *Store) CreateProject(in CreateProjectInput) (Project, error) {
+	name := truncateRunes(strings.TrimSpace(in.Name), MaxProjectNameRunes)
+	if name == "" {
+		return Project{}, fmt.Errorf("%w: project name is required", ErrInvalidInput)
+	}
+	desc := truncateRunes(strings.TrimSpace(in.Description), MaxProjectDescRunes)
+	color := normalizeProjectColor(strings.TrimSpace(in.Color))
+	cleanWD, err := s.validateWorkingDir("", in.WorkingDir)
+	if err != nil {
+		return Project{}, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Project{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	now := nowUTC()
+	p := Project{
+		ID:          uuid.NewString(),
+		Name:        name,
+		Description: desc,
+		WorkingDir:  cleanWD,
+		Color:       color,
+		IsDefault:   false,
+		CardCounts:  map[string]int{},
+		Assignees:   []string{},
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if _, err = tx.Exec(`
+		INSERT INTO kanban_projects (id, name, description, working_dir, color, is_default, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+		p.ID, p.Name, p.Description, p.WorkingDir, p.Color, p.CreatedAt, p.UpdatedAt,
+	); err != nil {
+		return Project{}, err
+	}
+	if err = appendEventTx(tx, "project.created", p.ID, 0, map[string]any{"project": p}, now); err != nil {
+		return Project{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Project{}, err
+	}
+	return p, nil
+}
+
+// UpdateProject updates editable metadata on an existing project.
+func (s *Store) UpdateProject(id string, in UpdateProjectInput) (Project, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return Project{}, ErrProjectNotFound
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Project{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	p, err := loadProjectTx(tx, id)
+	if err != nil {
+		return Project{}, err
+	}
+	if in.Name != nil {
+		name := truncateRunes(strings.TrimSpace(*in.Name), MaxProjectNameRunes)
+		if name == "" {
+			return Project{}, fmt.Errorf("%w: project name cannot be empty", ErrInvalidInput)
+		}
+		p.Name = name
+	}
+	if in.Description != nil {
+		p.Description = truncateRunes(strings.TrimSpace(*in.Description), MaxProjectDescRunes)
+	}
+	if in.WorkingDir != nil {
+		cleanWD, wdErr := s.validateWorkingDir("", *in.WorkingDir)
+		if wdErr != nil {
+			return Project{}, wdErr
+		}
+		p.WorkingDir = cleanWD
+	}
+	if in.Color != nil {
+		p.Color = normalizeProjectColor(strings.TrimSpace(*in.Color))
+	}
+	now := nowUTC()
+	p.UpdatedAt = now
+
+	if _, err = tx.Exec(`
+		UPDATE kanban_projects
+		SET name = ?, description = ?, working_dir = ?, color = ?, updated_at = ?
+		WHERE id = ?`,
+		p.Name, p.Description, p.WorkingDir, p.Color, p.UpdatedAt, p.ID,
+	); err != nil {
+		return Project{}, err
+	}
+	if err = appendEventTx(tx, "project.updated", p.ID, 0, map[string]any{"project": p}, now); err != nil {
+		return Project{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Project{}, err
+	}
+	return p, nil
+}
+
+// DeleteProject deletes a non-default project and all its cards.
+func (s *Store) DeleteProject(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ErrProjectNotFound
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	p, err := loadProjectTx(tx, id)
+	if err != nil {
+		return err
+	}
+	if p.IsDefault {
+		return ErrDefaultProjectProtected
+	}
+
+	if _, err = tx.Exec(`DELETE FROM kanban_projects WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if err = appendEventTx(tx, "project.deleted", id, 0, map[string]any{"project_id": id}, nowUTC()); err != nil {
+		return err
+	}
+	err = tx.Commit()
+	return err
+}
+
+// ResolveProjectID chooses the target project for an agent-created card:
+//  1. explicitProjectID if given,
+//  2. matching kanban_projects.working_dir if workingDir is non-empty,
+//  3. default "General" project (is_default = 1).
+func (s *Store) ResolveProjectID(explicitProjectID, workingDir string) (string, error) {
+	explicitProjectID = strings.TrimSpace(explicitProjectID)
+	if explicitProjectID != "" {
+		p, err := s.GetProject(explicitProjectID)
+		if err != nil {
+			return "", err
+		}
+		return p.ID, nil
+	}
+
+	wd := strings.TrimSpace(workingDir)
+	if wd != "" {
+		s.mu.Lock()
+		var matchedID string
+		err := s.db.QueryRow(`
+			SELECT id FROM kanban_projects
+			WHERE working_dir != '' AND working_dir = ?
+			ORDER BY is_default DESC, created_at ASC
+			LIMIT 1`, wd,
+		).Scan(&matchedID)
+		s.mu.Unlock()
+		if err == nil && matchedID != "" {
+			return matchedID, nil
+		}
+	}
+
+	def, err := s.DefaultProject()
+	if err != nil {
+		return "", err
+	}
+	return def.ID, nil
+}
+
+// --- Cards ---
+
+// ListCards returns cards matching filter ordered by updated_at DESC, seq DESC.
+func (s *Store) ListCards(filter CardFilter) ([]Card, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var (
+		conds []string
+		args  []any
+	)
+	if pid := strings.TrimSpace(filter.ProjectID); pid != "" {
+		conds = append(conds, "project_id = ?")
+		args = append(args, pid)
+	}
+	if filter.Status != "" {
+		conds = append(conds, "status = ?")
+		args = append(args, string(filter.Status))
+	}
+	if assignee := strings.TrimSpace(filter.Assignee); assignee != "" {
+		conds = append(conds, "assignee = ?")
+		args = append(args, assignee)
+	}
+	if creator := strings.TrimSpace(filter.Creator); creator != "" {
+		conds = append(conds, "creator = ?")
+		args = append(args, creator)
+	}
+	if filter.ParentSeq != nil {
+		conds = append(conds, "parent_seq = ?")
+		args = append(args, *filter.ParentSeq)
+	}
+	if q := strings.TrimSpace(filter.Search); q != "" {
+		conds = append(conds, "(title LIKE ? OR description LIKE ? OR criteria LIKE ?)")
+		pattern := "%" + q + "%"
+		args = append(args, pattern, pattern, pattern)
+	}
+
+	query := `
+		SELECT seq, project_id, parent_seq, depth, title, description, criteria,
+		       creator, assignee, status, project_ref, working_dir, origin_chat_json,
+		       result_summary, artifacts_json, review_feedback, review_rounds,
+		       execution_conv_id, execution_agent, assignment_epoch, version,
+		       created_at, updated_at
+		FROM kanban_cards`
+	if len(conds) > 0 {
+		query += " WHERE " + strings.Join(conds, " AND ")
+	}
+	query += " ORDER BY updated_at DESC, seq DESC"
+	if filter.Limit > 0 {
+		query += fmt.Sprintf(" LIMIT %d", filter.Limit)
+	}
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	cards := make([]Card, 0)
+	seqs := make([]int64, 0)
+	bySeq := make(map[int64]int)
+	for rows.Next() {
+		c, err := scanCard(rows)
+		if err != nil {
+			return nil, err
+		}
+		bySeq[c.Seq] = len(cards)
+		seqs = append(seqs, c.Seq)
+		cards = append(cards, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if len(seqs) > 0 {
+		if err := hydrateBlockedBy(s.db, cards, bySeq); err != nil {
+			return nil, err
+		}
+	}
+	return cards, nil
+}
+
+// GetCard returns one card by numeric sequence.
+func (s *Store) GetCard(seq int64) (Card, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return loadCardWithDeps(s.db, seq)
+}
+
+// GetCardDetail returns full details for a card including parent, subtasks,
+// dependents, comments, and recent triggers.
+func (s *Store) GetCardDetail(seq int64) (CardDetail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	card, err := loadCardWithDeps(s.db, seq)
+	if err != nil {
+		return CardDetail{}, err
+	}
+	detail := CardDetail{
+		Card:     card,
+		Subtasks: []Card{},
+		Blocks:   []string{},
+		Comments: []Comment{},
+		Triggers: []Trigger{},
+	}
+
+	if card.ParentSeq != nil {
+		if parent, pErr := loadCardWithDeps(s.db, *card.ParentSeq); pErr == nil {
+			detail.Parent = &parent
+		}
+	}
+
+	// Subtasks.
+	subRows, err := s.db.Query(`
+		SELECT seq, project_id, parent_seq, depth, title, description, criteria,
+		       creator, assignee, status, project_ref, working_dir, origin_chat_json,
+		       result_summary, artifacts_json, review_feedback, review_rounds,
+		       execution_conv_id, execution_agent, assignment_epoch, version,
+		       created_at, updated_at
+		FROM kanban_cards
+		WHERE parent_seq = ?
+		ORDER BY seq ASC`, seq,
+	)
+	if err != nil {
+		return CardDetail{}, err
+	}
+	defer subRows.Close()
+	subBySeq := make(map[int64]int)
+	for subRows.Next() {
+		sub, err := scanCard(subRows)
+		if err != nil {
+			return CardDetail{}, err
+		}
+		subBySeq[sub.Seq] = len(detail.Subtasks)
+		detail.Subtasks = append(detail.Subtasks, sub)
+	}
+	if err := subRows.Err(); err != nil {
+		return CardDetail{}, err
+	}
+	if len(detail.Subtasks) > 0 {
+		if err := hydrateBlockedBy(s.db, detail.Subtasks, subBySeq); err != nil {
+			return CardDetail{}, err
+		}
+	}
+
+	// Cards blocked by this card.
+	bRows, err := s.db.Query(`
+		SELECT card_seq FROM kanban_card_dependencies
+		WHERE blocked_by_seq = ?
+		ORDER BY card_seq ASC`, seq,
+	)
+	if err != nil {
+		return CardDetail{}, err
+	}
+	defer bRows.Close()
+	for bRows.Next() {
+		var depSeq int64
+		if err := bRows.Scan(&depSeq); err != nil {
+			return CardDetail{}, err
+		}
+		detail.Blocks = append(detail.Blocks, FormatCardID(depSeq))
+	}
+	if err := bRows.Err(); err != nil {
+		return CardDetail{}, err
+	}
+
+	// Comments.
+	cRows, err := s.db.Query(`
+		SELECT id, card_seq, author, target_actor, kind, body, created_at
+		FROM kanban_card_comments
+		WHERE card_seq = ?
+		ORDER BY created_at ASC, id ASC`, seq,
+	)
+	if err != nil {
+		return CardDetail{}, err
+	}
+	defer cRows.Close()
+	for cRows.Next() {
+		var cm Comment
+		if err := cRows.Scan(&cm.ID, &cm.CardSeq, &cm.Author, &cm.TargetActor, &cm.Kind, &cm.Body, &cm.CreatedAt); err != nil {
+			return CardDetail{}, err
+		}
+		cm.CardID = FormatCardID(cm.CardSeq)
+		detail.Comments = append(detail.Comments, cm)
+	}
+	if err := cRows.Err(); err != nil {
+		return CardDetail{}, err
+	}
+
+	// Recent triggers.
+	tRows, err := s.db.Query(`
+		SELECT id, project_id, card_seq, target_actor, trigger_type, dedupe_key,
+		       assignment_epoch, payload_json, status, attempts, max_attempts,
+		       next_run_at, lease_until, last_error, created_at, updated_at
+		FROM kanban_triggers
+		WHERE card_seq = ?
+		ORDER BY id DESC
+		LIMIT 20`, seq,
+	)
+	if err != nil {
+		return CardDetail{}, err
+	}
+	defer tRows.Close()
+	for tRows.Next() {
+		tr, err := scanTrigger(tRows)
+		if err != nil {
+			return CardDetail{}, err
+		}
+		detail.Triggers = append(detail.Triggers, tr)
+	}
+	if err := tRows.Err(); err != nil {
+		return CardDetail{}, err
+	}
+
+	return detail, nil
+}
+
+// CreateCard creates a new card, validates Team delegation & dependency rules,
+// and atomically enqueues an "assigned" wake-up trigger when actionable.
+func (s *Store) CreateCard(caller string, in CreateCardInput) (Card, error) {
+	caller = strings.TrimSpace(caller)
+	if caller == "" {
+		caller = teams.UserActorID
+	}
+
+	title := truncateRunes(strings.TrimSpace(in.Title), MaxCardTitleRunes)
+	if title == "" {
+		return Card{}, fmt.Errorf("%w: title is required", ErrInvalidInput)
+	}
+	description := truncateRunes(strings.TrimSpace(in.Description), MaxCardDescRunes)
+	criteria := truncateRunes(strings.TrimSpace(in.Criteria), MaxCriteriaRunes)
+	assignee := strings.TrimSpace(in.Assignee)
+	if assignee == teams.UserActorID {
+		return Card{}, fmt.Errorf("%w: user cannot be assigned as an agent worker", ErrInvalidInput)
+	}
+
+	if assignee != "" {
+		if err := s.checkDelegation(caller, assignee); err != nil {
+			return Card{}, err
+		}
+	}
+
+	var parentSeq *int64
+	if strings.TrimSpace(in.ParentID) != "" {
+		parsed, err := ParseCardID(in.ParentID)
+		if err != nil {
+			return Card{}, err
+		}
+		parentSeq = &parsed
+	}
+
+	blockedBySeqs, err := parseCardIDList(in.BlockedBy)
+	if err != nil {
+		return Card{}, err
+	}
+
+	status := in.Status
+	if status == "" {
+		if assignee != "" {
+			status = StatusTodo
+		} else {
+			status = StatusBacklog
+		}
+	}
+	if !ValidStatus(status) {
+		return Card{}, fmt.Errorf("%w: %s", ErrInvalidStatus, status)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Card{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	now := nowUTC()
+	if err = SeedDefaultsTx(tx, now); err != nil {
+		return Card{}, err
+	}
+
+	var (
+		projectID  = strings.TrimSpace(in.ProjectID)
+		workingDir = strings.TrimSpace(in.WorkingDir)
+		projectRef = strings.TrimSpace(in.ProjectRef)
+		originChat = in.OriginChat
+		depth      = 0
+	)
+
+	if parentSeq != nil {
+		parent, pErr := loadCardWithDeps(tx, *parentSeq)
+		if pErr != nil {
+			return Card{}, pErr
+		}
+		depth = parent.Depth + 1
+		if depth > MaxDelegationDepth {
+			return Card{}, fmt.Errorf("%w (limit %d)", ErrMaxDepthExceeded, MaxDelegationDepth)
+		}
+		var subCount int
+		if err = tx.QueryRow(`SELECT COUNT(*) FROM kanban_cards WHERE parent_seq = ?`, *parentSeq).Scan(&subCount); err != nil {
+			return Card{}, err
+		}
+		if subCount >= MaxSubtasksPerCard {
+			return Card{}, fmt.Errorf("%w (limit %d)", ErrMaxSubtasksExceeded, MaxSubtasksPerCard)
+		}
+		if projectID == "" {
+			projectID = parent.ProjectID
+		}
+		if workingDir == "" {
+			workingDir = parent.WorkingDir
+		}
+		if projectRef == "" {
+			projectRef = parent.ProjectRef
+		}
+		if originChat == nil {
+			originChat = parent.OriginChat
+		}
+	}
+
+	// Resolve project if still empty.
+	var project Project
+	if projectID != "" {
+		project, err = loadProjectTx(tx, projectID)
+		if err != nil {
+			return Card{}, err
+		}
+	} else {
+		project, err = resolveProjectTx(tx, workingDir)
+		if err != nil {
+			return Card{}, err
+		}
+		projectID = project.ID
+	}
+
+	if workingDir == "" {
+		workingDir = project.WorkingDir
+	}
+	if workingDir != "" {
+		cleanWD, wdErr := s.validateWorkingDir("", workingDir)
+		if wdErr != nil {
+			return Card{}, wdErr
+		}
+		workingDir = cleanWD
+	}
+	if projectRef == "" {
+		projectRef = project.Name
+	}
+
+	// Verify all blocked_by targets exist and check if any are not yet done.
+	hasUnfinishedBlocker := false
+	for _, bSeq := range blockedBySeqs {
+		bCard, bErr := loadCardBasic(tx, bSeq)
+		if bErr != nil {
+			return Card{}, fmt.Errorf("%w: blocker #%d not found", ErrInvalidInput, bSeq)
+		}
+		if bCard.Status != StatusDone {
+			hasUnfinishedBlocker = true
+		}
+	}
+	if hasUnfinishedBlocker && status == StatusTodo {
+		status = StatusBlocked
+	}
+
+	originJSON := ""
+	if originChat != nil {
+		raw, _ := json.Marshal(originChat)
+		originJSON = string(raw)
+	}
+
+	epoch := 0
+	if assignee != "" {
+		epoch = 1
+	}
+
+	var parentVal any
+	if parentSeq != nil {
+		parentVal = *parentSeq
+	}
+
+	res, err := tx.Exec(`
+		INSERT INTO kanban_cards (
+			project_id, parent_seq, depth, title, description, criteria,
+			creator, assignee, status, project_ref, working_dir, origin_chat_json,
+			result_summary, artifacts_json, review_feedback, review_rounds,
+			execution_conv_id, execution_agent, assignment_epoch, version,
+			created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', 0, '', '', ?, 1, ?, ?)`,
+		projectID, parentVal, depth, title, description, criteria,
+		caller, assignee, string(status), projectRef, workingDir, originJSON,
+		epoch, now, now,
+	)
+	if err != nil {
+		return Card{}, err
+	}
+	seq, err := res.LastInsertId()
+	if err != nil {
+		return Card{}, err
+	}
+
+	for _, bSeq := range blockedBySeqs {
+		if bSeq == seq {
+			return Card{}, ErrDependencyCycle
+		}
+		if _, err = tx.Exec(`
+			INSERT OR IGNORE INTO kanban_card_dependencies (card_seq, blocked_by_seq, created_at)
+			VALUES (?, ?, ?)`,
+			seq, bSeq, now,
+		); err != nil {
+			return Card{}, err
+		}
+	}
+
+	if status == StatusTodo && assignee != "" {
+		if err = enqueueTriggerTx(tx, projectID, seq, assignee, TriggerAssigned,
+			fmt.Sprintf("assigned:%d:e%d", seq, epoch), epoch, map[string]any{"reason": "created"}, now); err != nil {
+			return Card{}, err
+		}
+	}
+
+	card, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	if err = appendEventTx(tx, "card.created", projectID, seq, map[string]any{"card": card}, now); err != nil {
+		return Card{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Card{}, err
+	}
+	return card, nil
+}
+
+// UpdateCard mutates fields on an existing card, enforcing permissions,
+// delegation links, dependency DAG, and wake-up triggers when actionable.
+func (s *Store) UpdateCard(caller string, seq int64, in UpdateCardInput) (Card, error) {
+	caller = strings.TrimSpace(caller)
+	if caller == "" {
+		caller = teams.UserActorID
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Card{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	cur, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	if err = s.checkCanMutate(caller, cur); err != nil {
+		return Card{}, err
+	}
+
+	next := cur
+	assigneeChanged := false
+	statusChanged := false
+
+	if in.Title != nil {
+		t := truncateRunes(strings.TrimSpace(*in.Title), MaxCardTitleRunes)
+		if t == "" {
+			return Card{}, fmt.Errorf("%w: title cannot be empty", ErrInvalidInput)
+		}
+		next.Title = t
+	}
+	if in.Description != nil {
+		next.Description = truncateRunes(strings.TrimSpace(*in.Description), MaxCardDescRunes)
+	}
+	if in.Criteria != nil {
+		next.Criteria = truncateRunes(strings.TrimSpace(*in.Criteria), MaxCriteriaRunes)
+	}
+	if in.ProjectRef != nil {
+		next.ProjectRef = strings.TrimSpace(*in.ProjectRef)
+	}
+	if in.WorkingDir != nil {
+		cleanWD, wdErr := s.validateWorkingDir("", *in.WorkingDir)
+		if wdErr != nil {
+			return Card{}, wdErr
+		}
+		next.WorkingDir = cleanWD
+	}
+	if in.ResultSummary != nil {
+		next.ResultSummary = truncateRunes(strings.TrimSpace(*in.ResultSummary), MaxResultRunes)
+	}
+	if in.Artifacts != nil {
+		next.Artifacts = sanitizeArtifacts(*in.Artifacts)
+	}
+
+	if in.Assignee != nil {
+		a := strings.TrimSpace(*in.Assignee)
+		if a == teams.UserActorID {
+			return Card{}, fmt.Errorf("%w: user cannot be assigned as an agent worker", ErrInvalidInput)
+		}
+		if a != cur.Assignee {
+			if a != "" {
+				if err = s.checkDelegation(caller, a); err != nil {
+					return Card{}, err
+				}
+			}
+			next.Assignee = a
+			assigneeChanged = true
+			next.AssignmentEpoch++
+			next.ExecutionConvID = ""
+			next.ExecutionAgent = ""
+		}
+	}
+
+	if in.Status != nil {
+		if !ValidStatus(*in.Status) {
+			return Card{}, fmt.Errorf("%w: %s", ErrInvalidStatus, *in.Status)
+		}
+		if *in.Status != cur.Status {
+			next.Status = *in.Status
+			statusChanged = true
+		}
+	}
+
+	now := nowUTC()
+
+	// Update dependencies if provided, validating DAG acyclicity.
+	var nextBlockers []int64
+	if in.BlockedBy != nil {
+		nextBlockers, err = parseCardIDList(*in.BlockedBy)
+		if err != nil {
+			return Card{}, err
+		}
+		if err = validateDependencyDAGTx(tx, seq, nextBlockers); err != nil {
+			return Card{}, err
+		}
+		if _, err = tx.Exec(`DELETE FROM kanban_card_dependencies WHERE card_seq = ?`, seq); err != nil {
+			return Card{}, err
+		}
+		for _, bSeq := range nextBlockers {
+			if _, err = tx.Exec(`
+				INSERT OR IGNORE INTO kanban_card_dependencies (card_seq, blocked_by_seq, created_at)
+				VALUES (?, ?, ?)`,
+				seq, bSeq, now,
+			); err != nil {
+				return Card{}, err
+			}
+		}
+	} else {
+		nextBlockers, _ = parseCardIDList(cur.BlockedBy)
+	}
+
+	// Check unfinished blockers when moving into todo.
+	hasUnfinishedBlocker := false
+	for _, bSeq := range nextBlockers {
+		if bCard, bErr := loadCardBasic(tx, bSeq); bErr == nil && bCard.Status != StatusDone {
+			hasUnfinishedBlocker = true
+			break
+		}
+	}
+	if hasUnfinishedBlocker && next.Status == StatusTodo {
+		next.Status = StatusBlocked
+		statusChanged = next.Status != cur.Status
+	}
+
+	if assigneeChanged || (statusChanged && (next.Status == StatusBacklog || IsTerminalStatus(next.Status))) {
+		if _, err = tx.Exec(`
+			UPDATE kanban_triggers
+			SET status = ?, updated_at = ?
+			WHERE card_seq = ? AND status = ?`,
+			TriggerStatusStale, now, seq, TriggerStatusPending,
+		); err != nil {
+			return Card{}, err
+		}
+	}
+
+	next.Version++
+	next.UpdatedAt = now
+	artifactsJSON := marshalStringSlice(next.Artifacts)
+
+	if _, err = tx.Exec(`
+		UPDATE kanban_cards
+		SET title = ?, description = ?, criteria = ?, assignee = ?, status = ?,
+		    project_ref = ?, working_dir = ?, result_summary = ?, artifacts_json = ?,
+		    execution_conv_id = ?, execution_agent = ?, assignment_epoch = ?,
+		    version = ?, updated_at = ?
+		WHERE seq = ?`,
+		next.Title, next.Description, next.Criteria, next.Assignee, string(next.Status),
+		next.ProjectRef, next.WorkingDir, next.ResultSummary, artifactsJSON,
+		next.ExecutionConvID, next.ExecutionAgent, next.AssignmentEpoch,
+		next.Version, next.UpdatedAt, seq,
+	); err != nil {
+		return Card{}, err
+	}
+
+	// Enqueue wake-up trigger if card entered actionable todo state or changed assignee while active.
+	shouldWakeAssignee := false
+	if next.Assignee != "" && !hasUnfinishedBlocker {
+		if next.Status == StatusTodo && (assigneeChanged || cur.Status != StatusTodo) {
+			shouldWakeAssignee = true
+		} else if next.Status == StatusInProgress && assigneeChanged {
+			shouldWakeAssignee = true
+		}
+	}
+	if shouldWakeAssignee {
+		if next.AssignmentEpoch == 0 {
+			next.AssignmentEpoch = 1
+			_, _ = tx.Exec(`UPDATE kanban_cards SET assignment_epoch = 1 WHERE seq = ?`, seq)
+		}
+		if err = enqueueTriggerTx(tx, next.ProjectID, seq, next.Assignee, TriggerAssigned,
+			fmt.Sprintf("assigned:%d:e%d:v%d", seq, next.AssignmentEpoch, next.Version),
+			next.AssignmentEpoch, map[string]any{"reason": "updated"}, now); err != nil {
+			return Card{}, err
+		}
+	}
+
+	// If moved to done (e.g. manually dragged by user), auto-unblock dependents & notify parent.
+	if statusChanged && next.Status == StatusDone {
+		if err = unblockDependentsTx(tx, seq, now); err != nil {
+			return Card{}, err
+		}
+		if err = notifyAfterCardStateTx(tx, next, now); err != nil {
+			return Card{}, err
+		}
+	} else if statusChanged && (next.Status == StatusReview || next.Status == StatusFailed || next.Status == StatusCancelled) {
+		if err = notifyAfterCardStateTx(tx, next, now); err != nil {
+			return Card{}, err
+		}
+	} else if statusChanged && next.Status == StatusBlocked && !hasUnfinishedBlocker && caller != next.Creator {
+		if err = notifyAfterCardStateTx(tx, next, now); err != nil {
+			return Card{}, err
+		}
+	}
+
+	saved, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	if err = appendEventTx(tx, "card.updated", saved.ProjectID, seq, map[string]any{"card": saved}, now); err != nil {
+		return Card{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Card{}, err
+	}
+	return saved, nil
+}
+
+// SubmitResult records execution output and transitions the card to:
+//   - StatusReview when StatusDone is submitted on a card created by another actor,
+//   - StatusDone when self-assigned (creator == assignee) or submitted by "user",
+//   - StatusFailed when StatusFailed is submitted.
+func (s *Store) SubmitResult(caller string, seq int64, in SubmitResultInput) (Card, error) {
+	caller = strings.TrimSpace(caller)
+	if caller == "" {
+		caller = teams.UserActorID
+	}
+	if in.Status == "" {
+		in.Status = StatusDone
+	}
+	if in.Status != StatusDone && in.Status != StatusFailed {
+		return Card{}, fmt.Errorf("%w: submit_result status must be done or failed", ErrInvalidStatus)
+	}
+	summary := truncateRunes(strings.TrimSpace(in.ResultSummary), MaxResultRunes)
+	if summary == "" {
+		return Card{}, fmt.Errorf("%w: result_summary is required", ErrInvalidInput)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Card{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	cur, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	if err = s.checkCanMutate(caller, cur); err != nil {
+		return Card{}, err
+	}
+
+	targetStatus := in.Status
+	if in.Status == StatusDone && caller != teams.UserActorID && cur.Creator != "" && cur.Creator != cur.Assignee {
+		targetStatus = StatusReview
+	}
+
+	now := nowUTC()
+	next := cur
+	next.Status = targetStatus
+	next.ResultSummary = summary
+	if len(in.Artifacts) > 0 {
+		next.Artifacts = sanitizeArtifacts(in.Artifacts)
+	}
+	next.Version++
+	next.UpdatedAt = now
+
+	if _, err = tx.Exec(`
+		UPDATE kanban_cards
+		SET status = ?, result_summary = ?, artifacts_json = ?, version = ?, updated_at = ?
+		WHERE seq = ?`,
+		string(next.Status), next.ResultSummary, marshalStringSlice(next.Artifacts), next.Version, next.UpdatedAt, seq,
+	); err != nil {
+		return Card{}, err
+	}
+
+	if next.Status == StatusDone {
+		if err = unblockDependentsTx(tx, seq, now); err != nil {
+			return Card{}, err
+		}
+	}
+	if err = notifyAfterCardStateTx(tx, next, now); err != nil {
+		return Card{}, err
+	}
+
+	saved, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	if err = appendEventTx(tx, "card.updated", saved.ProjectID, seq, map[string]any{"card": saved}, now); err != nil {
+		return Card{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Card{}, err
+	}
+	return saved, nil
+}
+
+// ReviewCard lets a reviewer (creator, direct manager of assignee, or "user")
+// approve a card in review (review -> done) or request changes (review -> todo).
+func (s *Store) ReviewCard(caller string, seq int64, in ReviewCardInput) (Card, error) {
+	caller = strings.TrimSpace(caller)
+	if caller == "" {
+		caller = teams.UserActorID
+	}
+	decision := strings.ToLower(strings.TrimSpace(in.Decision))
+	if decision != ReviewApprove && decision != ReviewRequestChanges {
+		return Card{}, fmt.Errorf("%w: decision must be %q or %q", ErrInvalidInput, ReviewApprove, ReviewRequestChanges)
+	}
+	feedback := truncateRunes(strings.TrimSpace(in.Feedback), MaxFeedbackRunes)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Card{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	cur, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	if err = s.checkCanReview(caller, cur); err != nil {
+		return Card{}, err
+	}
+	if cur.Status != StatusReview && !(caller == teams.UserActorID && cur.Status == StatusInProgress) {
+		return Card{}, fmt.Errorf("%w: card #%d is in status %q, expected review", ErrInvalidStatus, seq, cur.Status)
+	}
+
+	now := nowUTC()
+	next := cur
+	next.Version++
+	next.UpdatedAt = now
+
+	switch decision {
+	case ReviewApprove:
+		next.Status = StatusDone
+		next.ReviewFeedback = ""
+		if _, err = tx.Exec(`
+			UPDATE kanban_cards
+			SET status = ?, review_feedback = '', version = ?, updated_at = ?
+			WHERE seq = ?`,
+			string(next.Status), next.Version, next.UpdatedAt, seq,
+		); err != nil {
+			return Card{}, err
+		}
+		if err = unblockDependentsTx(tx, seq, now); err != nil {
+			return Card{}, err
+		}
+		if err = notifyAfterCardStateTx(tx, next, now); err != nil {
+			return Card{}, err
+		}
+
+	case ReviewRequestChanges:
+		next.ReviewRounds++
+		next.ReviewFeedback = feedback
+		if next.ReviewRounds > MaxReviewRounds {
+			// Escalate to blocked so a human can step in instead of looping forever.
+			next.Status = StatusBlocked
+			if next.ReviewFeedback == "" {
+				next.ReviewFeedback = fmt.Sprintf("Exceeded max review rounds (%d); needs user decision.", MaxReviewRounds)
+			}
+			if _, err = tx.Exec(`
+				UPDATE kanban_cards
+				SET status = ?, review_feedback = ?, review_rounds = ?, version = ?, updated_at = ?
+				WHERE seq = ?`,
+				string(next.Status), next.ReviewFeedback, next.ReviewRounds, next.Version, next.UpdatedAt, seq,
+			); err != nil {
+				return Card{}, err
+			}
+		} else {
+			next.Status = StatusTodo
+			if _, err = tx.Exec(`
+				UPDATE kanban_cards
+				SET status = ?, review_feedback = ?, review_rounds = ?, version = ?, updated_at = ?
+				WHERE seq = ?`,
+				string(next.Status), next.ReviewFeedback, next.ReviewRounds, next.Version, next.UpdatedAt, seq,
+			); err != nil {
+				return Card{}, err
+			}
+			if next.Assignee != "" {
+				if err = enqueueTriggerTx(tx, next.ProjectID, seq, next.Assignee, TriggerRevisionRequested,
+					fmt.Sprintf("revision:%d:r%d:v%d", seq, next.ReviewRounds, next.Version),
+					next.AssignmentEpoch, map[string]any{"feedback": next.ReviewFeedback, "reviewer": caller}, now); err != nil {
+					return Card{}, err
+				}
+			}
+		}
+	}
+
+	if feedback != "" {
+		noteKind := CommentAnswer
+		if decision == ReviewRequestChanges {
+			noteKind = CommentSystem
+		}
+		_, _ = tx.Exec(`
+			INSERT INTO kanban_card_comments (id, card_seq, author, target_actor, kind, body, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			uuid.NewString(), seq, caller, next.Assignee, noteKind,
+			fmt.Sprintf("[review:%s] %s", decision, feedback), now,
+		)
+	}
+
+	saved, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	if err = appendEventTx(tx, "card.updated", saved.ProjectID, seq, map[string]any{"card": saved}, now); err != nil {
+		return Card{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Card{}, err
+	}
+	return saved, nil
+}
+
+// AddComment appends a note, targeted peer question, answer, or system message.
+func (s *Store) AddComment(caller string, seq int64, in CreateCommentInput) (Comment, error) {
+	caller = strings.TrimSpace(caller)
+	if caller == "" {
+		caller = teams.UserActorID
+	}
+	body := truncateRunes(strings.TrimSpace(in.Body), MaxCommentRunes)
+	if body == "" {
+		return Comment{}, fmt.Errorf("%w: comment body is required", ErrInvalidInput)
+	}
+	kind := strings.ToLower(strings.TrimSpace(in.Kind))
+	if kind == "" {
+		kind = CommentNote
+	}
+	switch kind {
+	case CommentNote, CommentQuestion, CommentAnswer, CommentSystem:
+	default:
+		return Comment{}, fmt.Errorf("%w: invalid comment kind %q", ErrInvalidInput, kind)
+	}
+	target := strings.TrimSpace(in.TargetActor)
+	if kind == CommentQuestion && target != "" && caller != teams.UserActorID {
+		ok, err := s.teams.CanCoordinate(caller, target)
+		if err != nil {
+			return Comment{}, err
+		}
+		if !ok {
+			return Comment{}, fmt.Errorf("%w: %s cannot ask %s", ErrCoordinationDenied, caller, target)
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Comment{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	card, err := loadCardBasic(tx, seq)
+	if err != nil {
+		return Comment{}, err
+	}
+	now := nowUTC()
+	cm := Comment{
+		ID:          uuid.NewString(),
+		CardSeq:     seq,
+		CardID:      FormatCardID(seq),
+		Author:      caller,
+		TargetActor: target,
+		Kind:        kind,
+		Body:        body,
+		CreatedAt:   now,
+	}
+	if _, err = tx.Exec(`
+		INSERT INTO kanban_card_comments (id, card_seq, author, target_actor, kind, body, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		cm.ID, cm.CardSeq, cm.Author, cm.TargetActor, cm.Kind, cm.Body, cm.CreatedAt,
+	); err != nil {
+		return Comment{}, err
+	}
+
+	if kind == CommentQuestion && target != "" && target != teams.UserActorID && target != caller {
+		if err = enqueueTriggerTx(tx, card.ProjectID, seq, target, TriggerQuestion,
+			"q:"+cm.ID, card.AssignmentEpoch, map[string]any{"comment_id": cm.ID, "author": caller, "body": body}, now); err != nil {
+			return Comment{}, err
+		}
+	}
+	if err = appendEventTx(tx, "card.commented", card.ProjectID, seq, map[string]any{"comment": cm}, now); err != nil {
+		return Comment{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Comment{}, err
+	}
+	return cm, nil
+}
+
+// DeleteCard removes a card and emits a card.deleted event.
+func (s *Store) DeleteCard(caller string, seq int64) (string, error) {
+	caller = strings.TrimSpace(caller)
+	if caller == "" {
+		caller = teams.UserActorID
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	cur, err := loadCardBasic(tx, seq)
+	if err != nil {
+		return "", err
+	}
+	if err = s.checkCanMutate(caller, cur); err != nil {
+		return "", err
+	}
+
+	if _, err = tx.Exec(`DELETE FROM kanban_cards WHERE seq = ?`, seq); err != nil {
+		return "", err
+	}
+	if err = appendEventTx(tx, "card.deleted", cur.ProjectID, seq, map[string]any{
+		"project_id": cur.ProjectID,
+		"card_seq":   seq,
+		"card_id":    FormatCardID(seq),
+	}, nowUTC()); err != nil {
+		return "", err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	return cur.ProjectID, nil
+}
+
+// ForceDispatch manually enqueues a wake-up trigger for a card (used by UI Retry/Dispatch).
+func (s *Store) ForceDispatch(caller string, seq int64) error {
+	caller = strings.TrimSpace(caller)
+	if caller == "" {
+		caller = teams.UserActorID
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	cur, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return err
+	}
+	if err = s.checkCanMutate(caller, cur); err != nil {
+		return err
+	}
+	if cur.Assignee == "" {
+		return fmt.Errorf("%w: card #%d has no assignee", ErrInvalidInput, seq)
+	}
+
+	now := nowUTC()
+	if cur.Status == StatusBacklog || cur.Status == StatusFailed || cur.Status == StatusBlocked {
+		cur.Status = StatusTodo
+		cur.Version++
+		if _, err = tx.Exec(`UPDATE kanban_cards SET status = ?, version = ?, updated_at = ? WHERE seq = ?`,
+			string(cur.Status), cur.Version, now, seq); err != nil {
+			return err
+		}
+	}
+	if cur.AssignmentEpoch == 0 {
+		cur.AssignmentEpoch = 1
+		_, _ = tx.Exec(`UPDATE kanban_cards SET assignment_epoch = 1 WHERE seq = ?`, seq)
+	}
+
+	// Cancel stale pending/failed triggers so manual retry runs immediately.
+	_, _ = tx.Exec(`UPDATE kanban_triggers SET status = ?, updated_at = ? WHERE card_seq = ? AND status IN (?, ?)`,
+		TriggerStatusStale, now, seq, TriggerStatusPending, TriggerStatusFailed)
+
+	if err = enqueueTriggerTx(tx, cur.ProjectID, seq, cur.Assignee, TriggerAssigned,
+		fmt.Sprintf("manual:%d:%s", seq, uuid.NewString()), cur.AssignmentEpoch,
+		map[string]any{"reason": "manual_dispatch"}, now); err != nil {
+		return err
+	}
+	if err = appendEventTx(tx, "card.updated", cur.ProjectID, seq, map[string]any{"card": cur}, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// --- Dispatcher & Outbox Helpers ---
+
+// DataVersion reads SQLite's O(1) PRAGMA data_version integer, which changes
+// whenever another OS process commits a transaction to controlplane.db.
+func (s *Store) DataVersion() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var v int64
+	err := s.db.QueryRow(`PRAGMA data_version`).Scan(&v)
+	return v, err
+}
+
+// LatestEventSeq returns the highest event seq currently stored (0 if empty).
+func (s *Store) LatestEventSeq() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var seq int64
+	err := s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM kanban_events`).Scan(&seq)
+	return seq, err
+}
+
+// PollEventsSince returns up to limit events with seq > lastSeq in ascending order.
+func (s *Store) PollEventsSince(lastSeq int64, limit int) ([]Event, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rows, err := s.db.Query(`
+		SELECT seq, kind, project_id, card_seq, payload_json, created_at
+		FROM kanban_events
+		WHERE seq > ?
+		ORDER BY seq ASC
+		LIMIT ?`, lastSeq, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	events := make([]Event, 0)
+	for rows.Next() {
+		var ev Event
+		if err := rows.Scan(&ev.Seq, &ev.Kind, &ev.ProjectID, &ev.CardSeq, &ev.PayloadJSON, &ev.CreatedAt); err != nil {
+			return nil, err
+		}
+		if ev.CardSeq > 0 {
+			ev.CardID = FormatCardID(ev.CardSeq)
+		}
+		events = append(events, ev)
+	}
+	return events, rows.Err()
+}
+
+// EmitTeamUpdated records a team.updated event in kanban_events for SSE fan-out.
+func (s *Store) EmitTeamUpdated() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := nowUTC()
+	_, err := s.db.Exec(`
+		INSERT INTO kanban_events (kind, project_id, card_seq, payload_json, created_at)
+		VALUES ('team.updated', '', 0, '{}', ?)`, now)
+	return err
+}
+
+// ReclaimExpiredLeases resets any triggers left in "running" state after a
+// crash or restart back to "pending".
+func (s *Store) ReclaimExpiredLeases() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := nowUTC()
+	_, err := s.db.Exec(`
+		UPDATE kanban_triggers
+		SET status = ?, lease_until = '', updated_at = ?
+		WHERE status = ? AND (lease_until = '' OR lease_until <= ?)`,
+		TriggerStatusPending, now, TriggerStatusRunning, now,
+	)
+	return err
+}
+
+// ClaimReadyTriggers atomically leases up to limit due pending triggers.
+func (s *Store) ClaimReadyTriggers(limit int, leaseDuration time.Duration) ([]Trigger, error) {
+	if limit <= 0 {
+		limit = 8
+	}
+	if leaseDuration <= 0 {
+		leaseDuration = 5 * time.Minute
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	nowTime := time.Now().UTC()
+	now := nowTime.Format(time.RFC3339)
+	leaseUntil := nowTime.Add(leaseDuration).Format(time.RFC3339)
+
+	rows, err := tx.Query(`
+		SELECT id, project_id, card_seq, target_actor, trigger_type, dedupe_key,
+		       assignment_epoch, payload_json, status, attempts, max_attempts,
+		       next_run_at, lease_until, last_error, created_at, updated_at
+		FROM kanban_triggers
+		WHERE status = ? AND next_run_at <= ?
+		ORDER BY id ASC
+		LIMIT ?`, TriggerStatusPending, now, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	claimed := make([]Trigger, 0)
+	for rows.Next() {
+		tr, scanErr := scanTrigger(rows)
+		if scanErr != nil {
+			rows.Close()
+			return nil, scanErr
+		}
+		claimed = append(claimed, tr)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(claimed) == 0 {
+		_ = tx.Rollback()
+		return nil, nil
+	}
+
+	for i := range claimed {
+		claimed[i].Status = TriggerStatusRunning
+		claimed[i].Attempts++
+		claimed[i].LeaseUntil = leaseUntil
+		claimed[i].UpdatedAt = now
+		if _, err = tx.Exec(`
+			UPDATE kanban_triggers
+			SET status = ?, attempts = ?, lease_until = ?, updated_at = ?
+			WHERE id = ?`,
+			TriggerStatusRunning, claimed[i].Attempts, leaseUntil, now, claimed[i].ID,
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return claimed, nil
+}
+
+// CompleteTrigger updates a leased trigger's status (done, pending with backoff,
+// stale, failed, or cancelled).
+func (s *Store) CompleteTrigger(id int64, status, lastError, nextRunAt string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := nowUTC()
+	if nextRunAt == "" {
+		nextRunAt = now
+	}
+	_, err := s.db.Exec(`
+		UPDATE kanban_triggers
+		SET status = ?, last_error = ?, next_run_at = ?, lease_until = '', updated_at = ?
+		WHERE id = ?`,
+		status, truncateRunes(strings.TrimSpace(lastError), 500), nextRunAt, now, id,
+	)
+	return err
+}
+
+// MarkCardInProgress transitions a card from todo -> in_progress (when starting
+// execution) and optionally records execution_agent + execution_conv_id.
+func (s *Store) MarkCardInProgress(seq int64, executionAgent, executionConvID string) (Card, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Card{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	cur, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	now := nowUTC()
+	changed := false
+	if cur.Status == StatusTodo {
+		cur.Status = StatusInProgress
+		changed = true
+	}
+	if executionAgent != "" && executionConvID != "" && (cur.ExecutionAgent != executionAgent || cur.ExecutionConvID != executionConvID) {
+		cur.ExecutionAgent = executionAgent
+		cur.ExecutionConvID = executionConvID
+		changed = true
+	}
+	if changed {
+		cur.Version++
+		cur.UpdatedAt = now
+		if _, err = tx.Exec(`
+			UPDATE kanban_cards
+			SET status = ?, execution_agent = ?, execution_conv_id = ?, version = ?, updated_at = ?
+			WHERE seq = ?`,
+			string(cur.Status), cur.ExecutionAgent, cur.ExecutionConvID, cur.Version, cur.UpdatedAt, seq,
+		); err != nil {
+			return Card{}, err
+		}
+		if err = appendEventTx(tx, "card.updated", cur.ProjectID, seq, map[string]any{"card": cur}, now); err != nil {
+			return Card{}, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return Card{}, err
+	}
+	return cur, nil
+}
+
+// SaveExecutionConversation persists the agent's internal Kanban conversation ID.
+func (s *Store) SaveExecutionConversation(seq int64, agentName, convID string) error {
+	if strings.TrimSpace(agentName) == "" || strings.TrimSpace(convID) == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec(`
+		UPDATE kanban_cards
+		SET execution_agent = ?, execution_conv_id = ?, updated_at = ?
+		WHERE seq = ?`,
+		strings.TrimSpace(agentName), strings.TrimSpace(convID), nowUTC(), seq,
+	)
+	return err
+}
+
+// HasActiveSubtasks reports whether card seq still has any child cards in
+// backlog, todo, in_progress, or blocked.
+func (s *Store) HasActiveSubtasks(seq int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var count int
+	err := s.db.QueryRow(`
+		SELECT COUNT(*) FROM kanban_cards
+		WHERE parent_seq = ? AND status IN ('backlog', 'todo', 'in_progress', 'blocked')`,
+		seq,
+	).Scan(&count)
+	return count > 0, err
+}
+
+// MarkNeedsAttention moves a stuck in_progress card (whose agent finished
+// without calling submit_result even after nudge) to blocked with the assistant's
+// last text captured in result_summary.
+func (s *Store) MarkNeedsAttention(seq int64, summary, note string) (Card, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Card{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	cur, err := loadCardWithDeps(tx, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	now := nowUTC()
+	cur.Status = StatusBlocked
+	if strings.TrimSpace(summary) != "" && cur.ResultSummary == "" {
+		cur.ResultSummary = truncateRunes(strings.TrimSpace(summary), MaxResultRunes)
+	}
+	cur.ReviewFeedback = truncateRunes(strings.TrimSpace(note), MaxFeedbackRunes)
+	cur.Version++
+	cur.UpdatedAt = now
+	if _, err = tx.Exec(`
+		UPDATE kanban_cards
+		SET status = ?, result_summary = ?, review_feedback = ?, version = ?, updated_at = ?
+		WHERE seq = ?`,
+		string(cur.Status), cur.ResultSummary, cur.ReviewFeedback, cur.Version, cur.UpdatedAt, seq,
+	); err != nil {
+		return Card{}, err
+	}
+	if err = notifyAfterCardStateTx(tx, cur, now); err != nil {
+		return Card{}, err
+	}
+	if err = appendEventTx(tx, "card.updated", cur.ProjectID, seq, map[string]any{"card": cur}, now); err != nil {
+		return Card{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Card{}, err
+	}
+	return cur, nil
+}
+
+// --- Internal Helpers ---
+
+func (s *Store) checkDelegation(caller, assignee string) error {
+	if caller == teams.UserActorID || caller == assignee {
+		return nil
+	}
+	allowed, directReports, err := s.teams.CanAssign(caller, assignee)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		if len(directReports) == 0 {
+			return fmt.Errorf("%w: agent %q has no direct reports in Team and cannot assign to %q", ErrDelegationDenied, caller, assignee)
+		}
+		return fmt.Errorf("%w: agent %q cannot assign to %q (allowed direct reports: %s)", ErrDelegationDenied, caller, assignee, strings.Join(directReports, ", "))
+	}
+	return nil
+}
+
+func (s *Store) checkCanMutate(caller string, card Card) error {
+	if caller == teams.UserActorID || caller == card.Assignee || caller == card.Creator {
+		return nil
+	}
+	if card.Assignee != "" {
+		managers, err := s.teams.DirectManagers(card.Assignee)
+		if err == nil {
+			for _, m := range managers {
+				if m == caller {
+					return nil
+				}
+			}
+		}
+	}
+	return fmt.Errorf("%w: caller %q is not assignee, creator, or manager of card #%d", ErrForbidden, caller, card.Seq)
+}
+
+func (s *Store) checkCanReview(caller string, card Card) error {
+	if caller == teams.UserActorID || caller == card.Creator {
+		return nil
+	}
+	if card.Assignee != "" && caller != card.Assignee {
+		managers, err := s.teams.DirectManagers(card.Assignee)
+		if err == nil {
+			for _, m := range managers {
+				if m == caller {
+					return nil
+				}
+			}
+		}
+	}
+	return fmt.Errorf("%w: caller %q is not allowed to review card #%d", ErrForbidden, caller, card.Seq)
+}
+
+func (s *Store) validateWorkingDir(agentName, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	fn := s.validateDirFn
+	if fn == nil {
+		fn = workspaceguard.ValidateDir
+	}
+	clean, err := fn(agentName, trimmed)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidWorkingDir, err)
+	}
+	return clean, nil
+}
+
+func unblockDependentsTx(tx *sql.Tx, doneSeq int64, now string) error {
+	rows, err := tx.Query(`SELECT card_seq FROM kanban_card_dependencies WHERE blocked_by_seq = ?`, doneSeq)
+	if err != nil {
+		return err
+	}
+	var dependentSeqs []int64
+	for rows.Next() {
+		var depSeq int64
+		if err := rows.Scan(&depSeq); err != nil {
+			rows.Close()
+			return err
+		}
+		dependentSeqs = append(dependentSeqs, depSeq)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, depSeq := range dependentSeqs {
+		dep, err := loadCardWithDeps(tx, depSeq)
+		if err != nil || dep.Status != StatusBlocked {
+			continue
+		}
+		var remaining int
+		if err := tx.QueryRow(`
+			SELECT COUNT(*)
+			FROM kanban_card_dependencies d
+			JOIN kanban_cards c ON c.seq = d.blocked_by_seq
+			WHERE d.card_seq = ? AND c.status != 'done'`,
+			depSeq,
+		).Scan(&remaining); err != nil {
+			return err
+		}
+		if remaining > 0 {
+			continue
+		}
+		dep.Status = StatusTodo
+		dep.Version++
+		dep.UpdatedAt = now
+		if _, err := tx.Exec(`UPDATE kanban_cards SET status = ?, version = ?, updated_at = ? WHERE seq = ?`,
+			string(dep.Status), dep.Version, now, depSeq); err != nil {
+			return err
+		}
+		if dep.Assignee != "" {
+			if err := enqueueTriggerTx(tx, dep.ProjectID, depSeq, dep.Assignee, TriggerUnblocked,
+				fmt.Sprintf("unblocked:%d:v%d", depSeq, dep.Version), dep.AssignmentEpoch,
+				map[string]any{"unblocked_by": FormatCardID(doneSeq)}, now); err != nil {
+				return err
+			}
+		}
+		if err := appendEventTx(tx, "card.updated", dep.ProjectID, depSeq, map[string]any{"card": dep}, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// hasOpenDependenciesTx reports whether card seq still depends on at least one
+// blocker card that is not done.
+func hasOpenDependenciesTx(tx *sql.Tx, seq int64) (bool, error) {
+	var open int
+	if err := tx.QueryRow(`
+		SELECT COUNT(*)
+		FROM kanban_card_dependencies d
+		JOIN kanban_cards c ON c.seq = d.blocked_by_seq
+		WHERE d.card_seq = ? AND c.status != 'done'`,
+		seq,
+	).Scan(&open); err != nil {
+		return false, err
+	}
+	return open > 0, nil
+}
+
+// notifyAfterCardStateTx enqueues parent/creator/origin-chat triggers when a
+// card reaches review, done, failed, cancelled, or blocked without open
+// dependency blockers (needs attention).
+func notifyAfterCardStateTx(tx *sql.Tx, card Card, now string) error {
+	needsAttentionBlocked := false
+	if card.Status == StatusBlocked {
+		hasOpen, err := hasOpenDependenciesTx(tx, card.Seq)
+		if err != nil {
+			return err
+		}
+		if hasOpen {
+			// Card is intentionally waiting on unfinished dependency cards;
+			// auto-unblock will wake its assignee once those finish.
+			return nil
+		}
+		needsAttentionBlocked = true
+	}
+
+	if card.ParentSeq != nil {
+		parent, err := loadCardBasic(tx, *card.ParentSeq)
+		if err != nil {
+			return nil
+		}
+		target := parent.Assignee
+		if target == "" {
+			target = parent.Creator
+		}
+		if target == "" || target == teams.UserActorID {
+			return nil
+		}
+
+		if card.Status == StatusFailed || needsAttentionBlocked {
+			return enqueueTriggerTx(tx, parent.ProjectID, parent.Seq, target, TriggerSubtaskFailed,
+				fmt.Sprintf("subfail:%d:%d:v%d", parent.Seq, card.Seq, card.Version),
+				parent.AssignmentEpoch, map[string]any{
+					"subtask_id": FormatCardID(card.Seq),
+					"status":     string(card.Status),
+				}, now)
+		}
+
+		// Wake parent once all active subtasks have reached review/done/failed/cancelled.
+		var activeCount int
+		if err := tx.QueryRow(`
+			SELECT COUNT(*) FROM kanban_cards
+			WHERE parent_seq = ? AND status IN ('backlog', 'todo', 'in_progress', 'blocked')`,
+			parent.Seq,
+		).Scan(&activeCount); err != nil {
+			return err
+		}
+		if activeCount == 0 {
+			var maxChildVer int
+			_ = tx.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM kanban_cards WHERE parent_seq = ?`, parent.Seq).Scan(&maxChildVer)
+			return enqueueTriggerTx(tx, parent.ProjectID, parent.Seq, target, TriggerSubtasksReadyForReview,
+				fmt.Sprintf("subreview:%d:v%d", parent.Seq, maxChildVer),
+				parent.AssignmentEpoch, map[string]any{
+					"last_subtask_id": FormatCardID(card.Seq),
+				}, now)
+		}
+		return nil
+	}
+
+	// Top-level card (no parent).
+	if card.Creator != "" && card.Creator != teams.UserActorID {
+		if card.Status == StatusReview || card.Status == StatusFailed || needsAttentionBlocked {
+			// When creator is also the origin chat's front-door agent, send one
+			// unified origin_report trigger so it reviews, approves, or escalates
+			// blockers in the user's original conversation in a single turn.
+			if card.OriginChat != nil && card.OriginChat.Agent == card.Creator {
+				return enqueueTriggerTx(tx, card.ProjectID, card.Seq, card.Creator, TriggerOriginReport,
+					fmt.Sprintf("origin:%d:v%d", card.Seq, card.Version),
+					card.AssignmentEpoch, map[string]any{"status": string(card.Status)}, now)
+			}
+			return enqueueTriggerTx(tx, card.ProjectID, card.Seq, card.Creator, TriggerCardReadyForReview,
+				fmt.Sprintf("review:%d:v%d", card.Seq, card.Version),
+				card.AssignmentEpoch, map[string]any{"status": string(card.Status)}, now)
+		}
+	}
+
+	// Top-level card reached terminal done (or stuck blocked) with an origin chat owned by an agent.
+	if (card.Status == StatusDone || needsAttentionBlocked) && card.OriginChat != nil && card.OriginChat.Agent != "" && card.Creator == teams.UserActorID {
+		return enqueueTriggerTx(tx, card.ProjectID, card.Seq, card.OriginChat.Agent, TriggerOriginReport,
+			fmt.Sprintf("origin:%d:%s:v%d", card.Seq, card.Status, card.Version),
+			card.AssignmentEpoch, map[string]any{"status": string(card.Status)}, now)
+	}
+	return nil
+}
+
+func validateDependencyDAGTx(q sqlQueryer, cardSeq int64, blockers []int64) error {
+	for _, b := range blockers {
+		if b == cardSeq {
+			return ErrDependencyCycle
+		}
+		if _, err := loadCardBasic(q, b); err != nil {
+			return fmt.Errorf("%w: blocker #%d not found", ErrInvalidInput, b)
+		}
+	}
+	if len(blockers) == 0 {
+		return nil
+	}
+	rows, err := q.Query(`SELECT card_seq, blocked_by_seq FROM kanban_card_dependencies`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	adj := make(map[int64][]int64)
+	for rows.Next() {
+		var c, b int64
+		if err := rows.Scan(&c, &b); err != nil {
+			return err
+		}
+		if c == cardSeq {
+			continue
+		}
+		adj[c] = append(adj[c], b)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	adj[cardSeq] = append([]int64(nil), blockers...)
+
+	// Cycle exists iff cardSeq is reachable following blocked_by edges from any blocker.
+	visited := make(map[int64]bool)
+	stack := append([]int64(nil), blockers...)
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if cur == cardSeq {
+			return ErrDependencyCycle
+		}
+		if visited[cur] {
+			continue
+		}
+		visited[cur] = true
+		stack = append(stack, adj[cur]...)
+	}
+	return nil
+}
+
+func enqueueTriggerTx(tx *sql.Tx, projectID string, cardSeq int64, targetActor, triggerType, dedupeKey string, epoch int, payload map[string]any, now string) error {
+	targetActor = strings.TrimSpace(targetActor)
+	if targetActor == "" || targetActor == teams.UserActorID {
+		return nil
+	}
+	payloadJSON := "{}"
+	if payload != nil {
+		if raw, err := json.Marshal(payload); err == nil {
+			payloadJSON = string(raw)
+		}
+	}
+	_, err := tx.Exec(`
+		INSERT OR IGNORE INTO kanban_triggers (
+			project_id, card_seq, target_actor, trigger_type, dedupe_key,
+			assignment_epoch, payload_json, status, attempts, max_attempts,
+			next_run_at, lease_until, last_error, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, '', '', ?, ?)`,
+		projectID, cardSeq, targetActor, triggerType, dedupeKey,
+		epoch, payloadJSON, TriggerStatusPending, DefaultMaxAttempts,
+		now, now, now,
+	)
+	return err
+}
+
+func appendEventTx(tx *sql.Tx, kind, projectID string, cardSeq int64, payload any, now string) error {
+	payloadJSON := "{}"
+	if payload != nil {
+		if raw, err := json.Marshal(payload); err == nil {
+			payloadJSON = string(raw)
+		}
+	}
+	_, err := tx.Exec(`
+		INSERT INTO kanban_events (kind, project_id, card_seq, payload_json, created_at)
+		VALUES (?, ?, ?, ?, ?)`,
+		kind, projectID, cardSeq, payloadJSON, now,
+	)
+	return err
+}
+
+type sqlQueryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+func loadProjectTx(q sqlQueryer, id string) (Project, error) {
+	var (
+		p         Project
+		isDefault int
+	)
+	err := q.QueryRow(`
+		SELECT id, name, description, working_dir, color, is_default, created_at, updated_at
+		FROM kanban_projects
+		WHERE id = ?`, id,
+	).Scan(&p.ID, &p.Name, &p.Description, &p.WorkingDir, &p.Color, &isDefault, &p.CreatedAt, &p.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Project{}, ErrProjectNotFound
+	}
+	if err != nil {
+		return Project{}, err
+	}
+	p.IsDefault = isDefault != 0
+	return p, nil
+}
+
+func resolveProjectTx(q sqlQueryer, workingDir string) (Project, error) {
+	if wd := strings.TrimSpace(workingDir); wd != "" {
+		var (
+			p         Project
+			isDefault int
+		)
+		err := q.QueryRow(`
+			SELECT id, name, description, working_dir, color, is_default, created_at, updated_at
+			FROM kanban_projects
+			WHERE working_dir != '' AND working_dir = ?
+			ORDER BY is_default DESC, created_at ASC
+			LIMIT 1`, wd,
+		).Scan(&p.ID, &p.Name, &p.Description, &p.WorkingDir, &p.Color, &isDefault, &p.CreatedAt, &p.UpdatedAt)
+		if err == nil {
+			p.IsDefault = isDefault != 0
+			return p, nil
+		}
+	}
+	var (
+		p         Project
+		isDefault int
+	)
+	err := q.QueryRow(`
+		SELECT id, name, description, working_dir, color, is_default, created_at, updated_at
+		FROM kanban_projects
+		ORDER BY is_default DESC, created_at ASC
+		LIMIT 1`,
+	).Scan(&p.ID, &p.Name, &p.Description, &p.WorkingDir, &p.Color, &isDefault, &p.CreatedAt, &p.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Project{}, ErrProjectNotFound
+	}
+	if err != nil {
+		return Project{}, err
+	}
+	p.IsDefault = isDefault != 0
+	return p, nil
+}
+
+func loadCardBasic(q sqlQueryer, seq int64) (Card, error) {
+	row := q.QueryRow(`
+		SELECT seq, project_id, parent_seq, depth, title, description, criteria,
+		       creator, assignee, status, project_ref, working_dir, origin_chat_json,
+		       result_summary, artifacts_json, review_feedback, review_rounds,
+		       execution_conv_id, execution_agent, assignment_epoch, version,
+		       created_at, updated_at
+		FROM kanban_cards
+		WHERE seq = ?`, seq,
+	)
+	c, err := scanCard(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Card{}, ErrCardNotFound
+	}
+	return c, err
+}
+
+func loadCardWithDeps(q sqlQueryer, seq int64) (Card, error) {
+	c, err := loadCardBasic(q, seq)
+	if err != nil {
+		return Card{}, err
+	}
+	rows, err := q.Query(`
+		SELECT blocked_by_seq FROM kanban_card_dependencies
+		WHERE card_seq = ?
+		ORDER BY blocked_by_seq ASC`, seq,
+	)
+	if err != nil {
+		return Card{}, err
+	}
+	defer rows.Close()
+	c.BlockedBy = []string{}
+	for rows.Next() {
+		var bSeq int64
+		if err := rows.Scan(&bSeq); err != nil {
+			return Card{}, err
+		}
+		c.BlockedBy = append(c.BlockedBy, FormatCardID(bSeq))
+	}
+	return c, rows.Err()
+}
+
+func hydrateBlockedBy(q sqlQueryer, cards []Card, bySeq map[int64]int) error {
+	rows, err := q.Query(`SELECT card_seq, blocked_by_seq FROM kanban_card_dependencies ORDER BY card_seq ASC, blocked_by_seq ASC`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cSeq, bSeq int64
+		if err := rows.Scan(&cSeq, &bSeq); err != nil {
+			return err
+		}
+		if idx, ok := bySeq[cSeq]; ok {
+			cards[idx].BlockedBy = append(cards[idx].BlockedBy, FormatCardID(bSeq))
+		}
+	}
+	return rows.Err()
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanCard(r rowScanner) (Card, error) {
+	var (
+		c             Card
+		parentSeq     sql.NullInt64
+		statusStr     string
+		originJSON    string
+		artifactsJSON string
+	)
+	if err := r.Scan(
+		&c.Seq, &c.ProjectID, &parentSeq, &c.Depth, &c.Title, &c.Description, &c.Criteria,
+		&c.Creator, &c.Assignee, &statusStr, &c.ProjectRef, &c.WorkingDir, &originJSON,
+		&c.ResultSummary, &artifactsJSON, &c.ReviewFeedback, &c.ReviewRounds,
+		&c.ExecutionConvID, &c.ExecutionAgent, &c.AssignmentEpoch, &c.Version,
+		&c.CreatedAt, &c.UpdatedAt,
+	); err != nil {
+		return Card{}, err
+	}
+	c.ID = FormatCardID(c.Seq)
+	c.Status = Status(statusStr)
+	if parentSeq.Valid && parentSeq.Int64 > 0 {
+		v := parentSeq.Int64
+		c.ParentSeq = &v
+		c.ParentID = FormatCardID(v)
+	}
+	if strings.TrimSpace(originJSON) != "" {
+		var origin OriginChatRef
+		if json.Unmarshal([]byte(originJSON), &origin) == nil && origin.Agent != "" {
+			c.OriginChat = &origin
+		}
+	}
+	c.Artifacts = []string{}
+	if strings.TrimSpace(artifactsJSON) != "" {
+		var arts []string
+		if json.Unmarshal([]byte(artifactsJSON), &arts) == nil && arts != nil {
+			c.Artifacts = arts
+		}
+	}
+	c.BlockedBy = []string{}
+	return c, nil
+}
+
+func scanTrigger(r rowScanner) (Trigger, error) {
+	var tr Trigger
+	if err := r.Scan(
+		&tr.ID, &tr.ProjectID, &tr.CardSeq, &tr.TargetActor, &tr.TriggerType, &tr.DedupeKey,
+		&tr.AssignmentEpoch, &tr.PayloadJSON, &tr.Status, &tr.Attempts, &tr.MaxAttempts,
+		&tr.NextRunAt, &tr.LeaseUntil, &tr.LastError, &tr.CreatedAt, &tr.UpdatedAt,
+	); err != nil {
+		return Trigger{}, err
+	}
+	tr.CardID = FormatCardID(tr.CardSeq)
+	return tr, nil
+}
+
+func parseCardIDList(items []string) ([]int64, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	seen := make(map[int64]bool, len(items))
+	out := make([]int64, 0, len(items))
+	for _, raw := range items {
+		seq, err := ParseCardID(raw)
+		if err != nil {
+			return nil, err
+		}
+		if !seen[seq] {
+			seen[seq] = true
+			out = append(out, seq)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
+
+func sanitizeArtifacts(items []string) []string {
+	out := make([]string, 0, len(items))
+	seen := make(map[string]bool, len(items))
+	for _, raw := range items {
+		s := strings.TrimSpace(raw)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+		if len(out) >= MaxArtifacts {
+			break
+		}
+	}
+	return out
+}
+
+func marshalStringSlice(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return "[]"
+	}
+	return string(raw)
+}
+
+func rollbackOnErr(tx *sql.Tx, errp *error) {
+	if errp != nil && *errp != nil {
+		_ = tx.Rollback()
+	}
+}
+
+func nowUTC() string {
+	return time.Now().UTC().Format(time.RFC3339)
+}
+
+func truncateRunes(s string, max int) string {
+	if max <= 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	var b strings.Builder
+	count := 0
+	for _, r := range s {
+		if count >= max {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return strings.TrimSpace(b.String())
+}
