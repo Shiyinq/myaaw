@@ -1,0 +1,83 @@
+import { client } from './client';
+
+export interface ApiTeamNode {
+	id: string;
+	x: number;
+	y: number;
+	instructions?: string;
+	updated_at?: string;
+}
+
+export interface ApiTeamEdge {
+	id: string;
+	parent: string;
+	child: string;
+	label: string;
+	hint?: string;
+	created_at?: string;
+	updated_at?: string;
+}
+
+export interface ApiTeamGraph {
+	diagram_id: string;
+	nodes: ApiTeamNode[];
+	edges: ApiTeamEdge[];
+}
+
+export interface ApiTeamNodePatch {
+	x?: number;
+	y?: number;
+	instructions?: string;
+}
+
+export interface ApiTeamLayoutItem {
+	id: string;
+	x: number;
+	y: number;
+}
+
+export interface ApiCreateTeamEdgeRequest {
+	parent: string;
+	child: string;
+	label?: string;
+	hint?: string;
+}
+
+export interface ApiUpdateTeamEdgeRequest {
+	parent?: string;
+	child?: string;
+	label?: string;
+	hint?: string;
+}
+
+export const teamsApi = {
+	get: () => client<ApiTeamGraph>('/cockpit/teams'),
+	upsertNode: (nodeId: string, patch: ApiTeamNodePatch) =>
+		client<ApiTeamNode>(`/cockpit/teams/nodes/${encodeURIComponent(nodeId)}`, {
+			method: 'PUT',
+			body: patch
+		}),
+	removeNode: (nodeId: string) =>
+		client<{ ok: boolean }>(`/cockpit/teams/nodes/${encodeURIComponent(nodeId)}`, {
+			method: 'DELETE'
+		}),
+	saveLayout: (nodes: ApiTeamLayoutItem[]) =>
+		client<{ ok: boolean }>('/cockpit/teams/layout', {
+			method: 'PATCH',
+			body: { nodes }
+		}),
+	createEdge: (payload: ApiCreateTeamEdgeRequest) =>
+		client<ApiTeamEdge>('/cockpit/teams/edges', {
+			method: 'POST',
+			body: payload
+		}),
+	updateEdge: (edgeId: string, payload: ApiUpdateTeamEdgeRequest) =>
+		client<ApiTeamEdge>(`/cockpit/teams/edges/${encodeURIComponent(edgeId)}`, {
+			method: 'PATCH',
+			body: payload
+		}),
+	removeEdge: (edgeId: string) =>
+		client<{ ok: boolean }>(`/cockpit/teams/edges/${encodeURIComponent(edgeId)}`, {
+			method: 'DELETE'
+		})
+};

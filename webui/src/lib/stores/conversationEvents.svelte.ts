@@ -10,7 +10,9 @@ import { agentSelection } from '$lib/stores/selectedAgent.svelte';
 import { conversationHistory } from '$lib/stores/conversationHistory.svelte';
 import { conversationsStore } from '$lib/stores/conversations.svelte';
 import { groupsStore } from '$lib/stores/groups.svelte';
+import { kanbanStore } from '$lib/stores/kanban.svelte';
 import { preferences } from '$lib/stores/preferences.svelte';
+import { teamsStore } from '$lib/stores/teams.svelte';
 import { unreadChats } from '$lib/stores/unreadChats.svelte';
 import type { GroupMessage, GroupRunState } from '$lib/types';
 
@@ -140,6 +142,14 @@ function connectAll(agents: string[], key: string) {
 							}
 						}
 					}
+					return;
+				}
+				if (sse.event === 'teams.updated') {
+					void teamsStore.refresh();
+					return;
+				}
+				if (sse.event === 'kanban.updated') {
+					kanbanStore.handleSSE(sse.data);
 					return;
 				}
 				if (sse.event === 'approval.required') {

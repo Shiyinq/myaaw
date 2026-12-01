@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Info, Keyboard, LogOut, Settings2 } from 'lucide-svelte';
+	import { Info, Keyboard, LogOut, Network, Settings2 } from 'lucide-svelte';
 	import { serverStore } from '$lib/stores/server.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { Button } from '$lib/components/ui/button';
@@ -117,6 +117,10 @@
 			</span>
 		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
+		<DropdownMenu.Item onclick={() => goto('/app/cockpit')}>
+			<Network class="mr-2 h-4 w-4" />
+			{t('myaaw.cockpit.title')}
+		</DropdownMenu.Item>
 		<DropdownMenu.Item onclick={() => goto('/app/settings')}>
 			<Settings2 class="mr-2 h-4 w-4" />
 			{t('myaaw.nav.settings')}

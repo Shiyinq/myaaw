@@ -22,6 +22,7 @@ export interface PendingApproval {
 	conversationId: string;
 	scope?: string;
 	groupId?: string;
+	kanbanCardId?: string;
 	agentColor?: string;
 	toolName: string;
 	action?: string;
@@ -54,6 +55,13 @@ function groupIdFromScope(scope?: string): string | undefined {
 	if (!scope || !scope.startsWith('group:')) return undefined;
 	const id = scope.slice('group:'.length).trim();
 	return id || undefined;
+}
+
+function kanbanCardIdFromScope(scope?: string): string | undefined {
+	if (!scope || !scope.startsWith('kanban:')) return undefined;
+	const parts = scope.split(':');
+	const seq = parts[2]?.trim();
+	return seq ? `#${seq}` : undefined;
 }
 
 let events = $state<Record<string, PendingApproval>>({});
@@ -98,7 +106,8 @@ function required(connectionAgent: string, data: ApprovalEvent) {
 	const conversationId = data?.conversation_id || '';
 	const scope = data?.scope || (data?.group_id ? `group:${data.group_id}` : undefined);
 	const groupId = data?.group_id || groupIdFromScope(scope);
-	if (!approvalId || !agent || (!conversationId && !groupId)) return;
+	const kanbanCardId = kanbanCardIdFromScope(scope);
+	if (!approvalId || !agent || (!conversationId && !groupId && !kanbanCardId)) return;
 
 	const existing = events[approvalId];
 	const entry: PendingApproval = {
@@ -107,6 +116,7 @@ function required(connectionAgent: string, data: ApprovalEvent) {
 		conversationId: conversationId || existing?.conversationId || '',
 		scope: scope || existing?.scope,
 		groupId: groupId || existing?.groupId,
+		kanbanCardId: kanbanCardId || existing?.kanbanCardId,
 		agentColor: data.agent_color || existing?.agentColor,
 		toolName: data.tool_name || existing?.toolName || 'tool',
 		action: data.action || existing?.action,
@@ -117,7 +127,7 @@ function required(connectionAgent: string, data: ApprovalEvent) {
 	};
 	events = { ...events, [approvalId]: entry };
 	if (!existing) {
-		alertIfAway(entry, groupId ? false : undefined);
+		alertIfAway(entry, groupId || kanbanCardId ? false : undefined);
 	}
 }
 
@@ -194,7 +204,9 @@ export const approvalQueue = {
 		const merged = new Map<string, PendingApproval>();
 		for (const entry of fromRuns(agent)) merged.set(entry.approvalId, entry);
 		for (const entry of Object.values(events)) {
-			if (entry.agent === agent && !entry.groupId) merged.set(entry.approvalId, entry);
+			if (entry.agent === agent && !entry.groupId) {
+				merged.set(entry.approvalId, entry);
+			}
 		}
 		return [...merged.values()];
 	},

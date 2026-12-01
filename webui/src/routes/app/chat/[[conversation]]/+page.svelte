@@ -110,6 +110,7 @@
 		Gauge,
 		Globe,
 		HeartPulse,
+		PanelsTopLeft,
 		History,
 		LayoutGrid,
 		ListEnd,
@@ -255,9 +256,13 @@
 	// The classic shell already carries the chat list and a new-chat action, so the
 	// page hides its own copies and never opens the duplicate history panel.
 	let shellMode = $derived(preferences.value.shellMode);
-	let classicMode = $derived(shellMode === 'classic');
-	let focusMode = $derived(shellMode === 'focus');
-	let botsMode = $derived(shellMode === 'bots');
+	let isCockpitChat = $derived(
+		page.url.pathname === '/app/cockpit/chat' || page.url.pathname.startsWith('/app/cockpit/chat/')
+	);
+	let chatBase = $derived(isCockpitChat ? '/app/cockpit/chat' : '/app/chat');
+	let classicMode = $derived(!isCockpitChat && shellMode === 'classic');
+	let focusMode = $derived(!isCockpitChat && shellMode === 'focus');
+	let botsMode = $derived(isCockpitChat || shellMode === 'bots');
 	// In focus and bots modes a context file replaces the transcript column until it closes.
 	let focusContextPath = $state('');
 	// The right sidebar state is stored under one key per URL entity (chat or group
@@ -691,6 +696,7 @@
 			.replace(/<selections\b[^>]*>[\s\S]*?<\/selections>\s*/gi, '')
 			.replace(/<selections\b[\s\S]*$/i, '')
 			.replace(/<userinfo>[\s\S]*?<\/userinfo>\s*/gi, '')
+			.replace(/<team>[\s\S]*?<\/team>\s*/gi, '')
 			.replace(/<attached>[\s\S]*?<\/attached>\s*/gi, '')
 			.replace(/<reverted_changes>[\s\S]*?<\/reverted_changes>\s*/gi, '')
 			.replace(/<trigger\b[^>]*>[\s\S]*?<\/trigger>\s*/gi, '')
@@ -2031,8 +2037,8 @@
 		error = '';
 		stopTitlePolling();
 		topBarTitle.clear();
-		if (page.url.pathname !== '/app/chat') {
-			void goto('/app/chat', { replaceState: true, noScroll: true });
+		if (page.url.pathname !== chatBase) {
+			void goto(chatBase, { replaceState: true, noScroll: true });
 		}
 	});
 
@@ -2061,7 +2067,7 @@
 					gitBranch: targetBranch || undefined
 				});
 				showProjectSidebar();
-				void goto('/app/chat', { replaceState: true, noScroll: true });
+				void goto(chatBase, { replaceState: true, noScroll: true });
 				return;
 			}
 			pendingFolder = page.url.searchParams.get('folder') ?? '';
@@ -2074,19 +2080,19 @@
 			// Drop the flag so a refresh keeps the empty composer instead of
 			// clearing it again.
 			const suffix = pendingFolder ? `?folder=${encodeURIComponent(pendingFolder)}` : '';
-			void goto(`/app/chat${suffix}`, { replaceState: true, noScroll: true });
+			void goto(`${chatBase}${suffix}`, { replaceState: true, noScroll: true });
 			return;
 		}
 
-		// The sidebar links to /app/chat, so restore the last opened conversation
-		// instead of dropping the user into a brand new chat. In Bots mode also fall
-		// back to the bot's previewed latest conversation (e.g. on a fresh browser/incognito).
+		// The sidebar links to /app/chat (or /app/cockpit/chat), so restore the last
+		// opened conversation instead of dropping the user into a brand new chat.
+		// In Bots / Cockpit mode also fall back to the bot's previewed latest conversation.
 		if (!currentConversation && !explicitNewChat) {
 			const last =
 				lastConversationFor(currentAgent) ||
 				(botsMode ? (botPreviews.get(currentAgent)?.conversationId ?? '') : '');
 			if (last) {
-				void goto(`/app/chat/${last}`, { replaceState: true, noScroll: true });
+				void goto(`${chatBase}/${last}`, { replaceState: true, noScroll: true });
 				return;
 			}
 		}
@@ -2354,7 +2360,7 @@
 				} else {
 					conversationHistory.refresh();
 				}
-				void goto(`/app/chat/${id}`, { replaceState: true, noScroll: true });
+				void goto(`${chatBase}/${id}`, { replaceState: true, noScroll: true });
 			},
 			onDone: (run: ChatRun) => {
 				const currentAgent = agent ?? '';
@@ -3467,8 +3473,8 @@
 
 	async function newChat() {
 		resetChat({ preserveProject: Boolean(project.workingDir) });
-		if (page.url.pathname !== '/app/chat') {
-			await goto('/app/chat');
+		if (page.url.pathname !== chatBase) {
+			await goto(chatBase);
 		}
 		// A fresh chat exists to be typed into; focus once the route has settled.
 		await focusComposer();
@@ -3492,8 +3498,8 @@
 		} else {
 			showProjectSidebar();
 		}
-		if (page.url.pathname !== '/app/chat') {
-			await goto('/app/chat');
+		if (page.url.pathname !== chatBase) {
+			await goto(chatBase);
 		}
 		await focusComposer();
 	}
@@ -3624,7 +3630,7 @@
 		if (browser && window.innerWidth < 1024) {
 			closeSidePanel();
 		}
-		if (id !== conversationId) void goto(`/app/chat/${id}`);
+		if (id !== conversationId) void goto(`${chatBase}/${id}`);
 	}
 
 	/** Opens a conversation picked from the right Bot Info / History sidebar, swapping in-place to the Project panel for project chats. */
@@ -3648,7 +3654,7 @@
 			// instead of collapsing while the transcript loads.
 			historyOpen = true;
 		}
-		void goto(`/app/chat/${id}`);
+		void goto(`${chatBase}/${id}`);
 	}
 
 	/** Toggles the Project view inside the unified right sidebar (or opens the folder picker when none is attached). */
@@ -3694,7 +3700,7 @@
 			rememberConversation(created.id);
 			project.bumpRefresh();
 			toastStore.success(t('myaaw.workspace.attached'));
-			await goto(`/app/chat/${created.id}`, { replaceState: true, noScroll: true });
+			await goto(`${chatBase}/${created.id}`, { replaceState: true, noScroll: true });
 		}
 		// Open the Project view inside the unified right sidebar.
 		showProjectSidebar();
@@ -3839,7 +3845,7 @@
 		projectsRefreshSeq += 1;
 		if (id !== conversationId) return;
 		resetChat();
-		void goto('/app/chat');
+		void goto(chatBase);
 	}
 
 	function onHistoryRenamed(id: string, title: string) {
@@ -3881,15 +3887,16 @@
 	function withoutContext(text: string): string {
 		return text
 			.replace(/<userinfo>[\s\S]*?<\/userinfo>\s*/g, '')
+			.replace(/<team>[\s\S]*?<\/team>\s*/g, '')
 			.replace(/<attached>[\s\S]*?<\/attached>\s*/g, '')
 			.replace(/<reverted_changes>[\s\S]*?<\/reverted_changes>\s*/g, '')
 			.trim();
 	}
 
-	type TriggerKind = 'cron' | 'heartbeat' | 'subagent';
+	type TriggerKind = 'cron' | 'heartbeat' | 'subagent' | 'kanban';
 
 	/**
-	 * Cron, heartbeat, and sub-agent turns travel inside a model-only block:
+	 * Cron, heartbeat, sub-agent, and kanban turns travel inside a model-only block:
 	 *
 	 *   <trigger kind="cron">…rules… the prompt…</trigger>
 	 *
@@ -3906,7 +3913,7 @@
 		const cleaned = withoutContext(raw);
 		const parsed = parseAskPrompt(cleaned);
 		const block = parsed.text.match(
-			/^\s*<trigger\b[^>]*\bkind="(cron|heartbeat|subagent)"[^>]*>[\s\S]*?<\/trigger>\s*/i
+			/^\s*<trigger\b[^>]*\bkind="(cron|heartbeat|subagent|kanban)"[^>]*>[\s\S]*?<\/trigger>\s*/i
 		);
 		if (block) {
 			// The whole block is model-only, so the badge is the message.
@@ -3936,7 +3943,10 @@
 	}
 
 	function triggerIcon(trigger: TriggerKind) {
-		return trigger === 'cron' ? CalendarClock : trigger === 'heartbeat' ? HeartPulse : Bot;
+		if (trigger === 'cron') return CalendarClock;
+		if (trigger === 'heartbeat') return HeartPulse;
+		if (trigger === 'kanban') return PanelsTopLeft;
+		return Bot;
 	}
 
 	function messageImages(message: Message): string[] {
@@ -6970,7 +6980,7 @@
 							bind:tab={focusPanelTab}
 							onOpen={openConversationFromSidebar}
 							onNewInFolder={(folderId) =>
-								void goto(`/app/chat?new=1&folder=${encodeURIComponent(folderId)}`)}
+								void goto(`${chatBase}?new=1&folder=${encodeURIComponent(folderId)}`)}
 							onNewInProject={(proj) => void startNewChatInProject(proj)}
 							onAttachProject={() => {
 								if (!project.workingDir) project.dialogOpen = true;
@@ -6992,7 +7002,7 @@
 							bind:tab={focusPanelTab}
 							onOpen={openConversationFromSidebar}
 							onNewInFolder={(folderId) =>
-								void goto(`/app/chat?new=1&folder=${encodeURIComponent(folderId)}`)}
+								void goto(`${chatBase}?new=1&folder=${encodeURIComponent(folderId)}`)}
 							onNewInProject={(proj) => void startNewChatInProject(proj)}
 							onAttachProject={() => {
 								if (!project.workingDir) project.dialogOpen = true;
@@ -7060,7 +7070,7 @@
 									activeId={conversationId}
 									onOpen={openConversationFromSidebar}
 									onNewInFolder={(folderId) =>
-										void goto(`/app/chat?new=1&folder=${encodeURIComponent(folderId)}`)}
+										void goto(`${chatBase}?new=1&folder=${encodeURIComponent(folderId)}`)}
 									onDeleted={onHistoryDeleted}
 									onRenamed={onHistoryRenamed}
 									bind:searchInput={searchBox}

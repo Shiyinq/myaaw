@@ -29,6 +29,7 @@
 		Archive,
 		Bot,
 		SquareTerminal,
+		Network,
 		RotateCw,
 		PanelLeft,
 		Puzzle,
@@ -59,6 +60,7 @@
 	import ClassicSidebar from '$lib/components/classic/ClassicSidebar.svelte';
 	import StudioSidebar from '$lib/components/studio/StudioSidebar.svelte';
 	import BotsSidebar from '$lib/components/bots/BotsSidebar.svelte';
+	import CockpitSidebar from '$lib/components/cockpit/CockpitSidebar.svelte';
 	import BotsAgentPicker from '$lib/components/bots/BotsAgentPicker.svelte';
 	import FocusRail from '$lib/components/focus/FocusRail.svelte';
 	import FocusTabBar from '$lib/components/focus/FocusTabBar.svelte';
@@ -101,7 +103,16 @@
 	// a Focus-style inspector panel on the right of the chat screen.
 	let shellMode = $derived(preferences.value.shellMode);
 	let classicMode = $derived(shellMode === 'classic');
-	let focusMode = $derived(shellMode === 'focus');
+	let isTeams = $derived(page.url.pathname === '/app/cockpit/teams');
+	let isKanban = $derived(
+		page.url.pathname === '/app/cockpit/kanban' ||
+			page.url.pathname.startsWith('/app/cockpit/kanban/')
+	);
+	let isCockpitFullBleed = $derived(isTeams || isKanban);
+	let isCockpit = $derived(
+		page.url.pathname === '/app/cockpit' || page.url.pathname.startsWith('/app/cockpit/')
+	);
+	let focusMode = $derived(shellMode === 'focus' && !isCockpit);
 	let botsMode = $derived(shellMode === 'bots');
 	let compactSidebar = $derived(sidebar.collapsed && wide);
 	let activeConversation = $derived(page.params.conversation ?? '');
@@ -343,6 +354,12 @@
 					label: 'myaaw.nav.contacts',
 					description: 'myaaw.contacts.subtitle',
 					icon: Bot
+				},
+				{
+					href: '/app/cockpit',
+					label: 'myaaw.cockpit.title',
+					description: 'myaaw.cockpit.subtitle',
+					icon: Network
 				},
 				{
 					href: '/app/artifacts',
@@ -703,7 +720,10 @@
 					flatNav[0])
 	);
 	let isChat = $derived(
-		page.url.pathname === '/app/chat' || page.url.pathname.startsWith('/app/chat/')
+		page.url.pathname === '/app/chat' ||
+			page.url.pathname.startsWith('/app/chat/') ||
+			page.url.pathname === '/app/cockpit/chat' ||
+			page.url.pathname.startsWith('/app/cockpit/chat/')
 	);
 	let isGroupChat = $derived(page.url.pathname.startsWith('/app/groups/'));
 	let activeGroup = $derived(
@@ -745,6 +765,8 @@
 		isChat ||
 			isGroupChat ||
 			hasSplitSidebar ||
+			page.url.pathname.startsWith('/app/cockpit/teams') ||
+			page.url.pathname.startsWith('/app/cockpit/kanban') ||
 			page.url.pathname.startsWith('/app/dashboard') ||
 			page.url.pathname.startsWith('/app/terminal') ||
 			page.url.pathname.startsWith('/app/observability')
@@ -802,7 +824,7 @@
 <div
 	class={[
 		'h-dvh bg-background page-clear transition-[padding] duration-200',
-		focusMode || compactSidebar ? 'md:pl-14' : botsMode ? 'md:pl-72' : 'md:pl-60'
+		focusMode || compactSidebar ? 'md:pl-14' : isCockpit || botsMode ? 'md:pl-72' : 'md:pl-60'
 	]}
 >
 	{#if focusMode}
@@ -822,13 +844,21 @@
 		<aside
 			inert={!wide && !drawerOpen}
 			class={[
-				'fixed inset-y-0 left-0 z-50 flex w-full flex-col border-r bg-card shadow-xl frost-drawer transition-transform duration-200 md:z-40 md:translate-x-0 md:shadow-none md:transition-[width]',
+				'fixed inset-y-0 left-0 z-50 flex flex-col border-r bg-card shadow-xl frost-drawer transition-transform duration-200 md:z-40 md:translate-x-0 md:shadow-none md:transition-[width]',
 				drawerOpen ? 'translate-x-0' : '-translate-x-full',
-				compactSidebar ? 'md:w-14' : botsMode ? 'md:w-72' : 'md:w-60'
+				'w-full',
+				compactSidebar ? 'md:w-14' : isCockpit || botsMode ? 'md:w-72' : 'md:w-60'
 			]}
 		>
 			<!-- Each shell owns its sidebar; the drawer frame above stays shared. -->
-			{#if classicMode}
+			{#if isCockpit}
+				<CockpitSidebar
+					compact={compactSidebar}
+					{isTeams}
+					{isKanban}
+					onClose={() => (drawerOpen = false)}
+				/>
+			{:else if classicMode}
 				<ClassicSidebar
 					compact={compactSidebar}
 					activeId={activeConversation}
@@ -849,7 +879,19 @@
 	{/if}
 
 	<div class="relative flex h-dvh flex-col">
+		{#if isCockpitFullBleed}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				class="absolute top-2 left-2 z-40 rounded-full bg-card shadow-sm md:hidden"
+				onclick={() => (drawerOpen = true)}
+				aria-label={t('myaaw.sidebar.open')}
+			>
+				<Bloub mood="attentif" size={28} eager color={agentSelection.color} />
+			</Button>
+		{/if}
 		<header
+			class:hidden={isCockpitFullBleed}
 			class={focusMode && isChat
 				? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
 				: hasSplitSidebar || isChat || isGroupChat
@@ -909,13 +951,14 @@
 							: dmTitle === undefined
 								? undefined
 								: dmTitle ||
-									(botsMode && (agentSelection.current?.name || agentSelection.selected)) ||
+									((botsMode || isCockpit) &&
+										(agentSelection.current?.name || agentSelection.selected)) ||
 									t(current.label)}
 						<h1
 							class="pointer-events-auto w-fit max-w-full truncate text-base font-medium tracking-tight text-foreground"
 							title={isGroupChat
 								? activeGroup?.description || title
-								: dmTitle || (botsMode ? title : t(current.description))}
+								: dmTitle || (botsMode || isCockpit ? title : t(current.description))}
 						>
 							{title}
 						</h1>

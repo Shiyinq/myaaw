@@ -1,0 +1,507 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { ArrowRight, FileText, Link2, Plus, Sparkles, Trash2, Wrench, X } from 'lucide-svelte';
+	import TeamsAgentInfo from './TeamsAgentInfo.svelte';
+	import TeamsAvatar from './TeamsAvatar.svelte';
+	import { useTranslation } from '$lib/i18n/useTranslation';
+	import { agentSelection } from '$lib/stores/selectedAgent.svelte';
+	import { teamsStore } from '$lib/stores/teams.svelte';
+
+	type InspectorTab = 'relations' | 'context' | 'tools' | 'skills';
+
+	const { t } = useTranslation();
+
+	let activeTab = $state<InspectorTab>('relations');
+	let targetId = $state('');
+	let relationLabel = $state('');
+	let relationHint = $state('');
+	let formError = $state('');
+
+	const selectedNode = $derived(teamsStore.selectedNode);
+	const selectedEdge = $derived(teamsStore.selectedEdge);
+	const selectedAgentName = $derived(selectedNode ? teamsStore.agentNameOf(selectedNode.id) : null);
+	const selectedAgentInfo = $derived(
+		selectedAgentName
+			? agentSelection.agents.find((entry) => entry.name === selectedAgentName)
+			: undefined
+	);
+	const selectedSummary = $derived(
+		selectedAgentName ? teamsStore.getAgentCapabilities(selectedAgentName) : undefined
+	);
+
+	const inbound = $derived(
+		selectedNode ? teamsStore.edges.filter((edge) => edge.child === selectedNode.id) : []
+	);
+	const outbound = $derived(
+		selectedNode ? teamsStore.edges.filter((edge) => edge.parent === selectedNode.id) : []
+	);
+	const targets = $derived(
+		selectedNode
+			? teamsStore.nodes.filter((entry) => teamsStore.canConnect(selectedNode.id, entry.id).ok)
+			: []
+	);
+
+	const edgeParentNode = $derived(selectedEdge ? teamsStore.node(selectedEdge.parent) : undefined);
+	const edgeChildNode = $derived(selectedEdge ? teamsStore.node(selectedEdge.child) : undefined);
+
+	const tabs: { id: InspectorTab; labelKey: string; icon: typeof Link2 }[] = [
+		{ id: 'relations', labelKey: 'myaaw.teams.relations_tab', icon: Link2 },
+		{ id: 'context', labelKey: 'myaaw.nav.context', icon: FileText },
+		{ id: 'tools', labelKey: 'myaaw.nav.tools', icon: Wrench },
+		{ id: 'skills', labelKey: 'myaaw.teams.skills_tab', icon: Sparkles }
+	];
+
+	const activeTabIndex = $derived(
+		Math.max(
+			0,
+			tabs.findIndex((entry) => entry.id === activeTab)
+		)
+	);
+
+	// Reset local form inputs and return to Links when switching selected node.
+	$effect(() => {
+		const id = teamsStore.selectedNodeId;
+		void id;
+		untrack(() => {
+			activeTab = 'relations';
+			targetId = '';
+			relationLabel = '';
+			relationHint = '';
+			formError = '';
+		});
+	});
+
+	function nodeDisplayName(id: string): string {
+		const entry = teamsStore.node(id);
+		if (!entry) return id;
+		return entry.kind === 'user' ? t('myaaw.teams.root_you') : entry.name;
+	}
+
+	function commitName(id: string, value: string) {
+		const result = teamsStore.renameNode(id, value);
+		if (!result.ok && result.errorKey) formError = t(result.errorKey);
+		else formError = '';
+	}
+
+	function addRelation() {
+		if (!selectedNode) return;
+		const target = targetId || targets[0]?.id;
+		if (!target) {
+			formError = t('myaaw.teams.no_available_targets');
+			return;
+		}
+		const result = teamsStore.addEdge(selectedNode.id, target, relationLabel, relationHint);
+		if (!result.ok && result.errorKey) {
+			formError = t(result.errorKey);
+			return;
+		}
+		formError = '';
+		targetId = '';
+		relationLabel = '';
+		relationHint = '';
+	}
+</script>
+
+<div class="flex h-full min-h-0 flex-col">
+	<!-- Sticky header -->
+	<div class="flex shrink-0 items-center justify-between gap-2 px-4 pt-3 pb-1">
+		<h2 class="truncate text-sm font-semibold text-foreground">
+			{#if selectedEdge}
+				{t('myaaw.teams.edge_details')}
+			{:else if selectedNode}
+				{t('myaaw.teams.node_details')}
+			{:else}
+				{t('myaaw.teams.details')}
+			{/if}
+		</h2>
+		<button
+			type="button"
+			aria-label={t('common.close')}
+			title={t('common.close')}
+			class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+			onclick={() => teamsStore.clearSelection()}
+		>
+			<X class="size-4" />
+		</button>
+	</div>
+
+	<!-- Scrollable content -->
+	<div class="min-h-0 flex-1 overflow-y-auto p-4">
+		{#if selectedEdge}
+			<div class="space-y-4">
+				<!-- Visual parent -> child path -->
+				<div class="flex items-center gap-2 rounded-xl border bg-muted/30 p-3">
+					{#if edgeParentNode}
+						<button
+							type="button"
+							class="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-muted"
+							onclick={() => teamsStore.selectNode(edgeParentNode.id)}
+						>
+							<TeamsAvatar node={edgeParentNode} size={26} />
+							<span class="min-w-0 truncate text-xs font-semibold text-foreground">
+								{nodeDisplayName(edgeParentNode.id)}
+							</span>
+						</button>
+					{/if}
+					<ArrowRight class="size-4 shrink-0 text-muted-foreground" />
+					{#if edgeChildNode}
+						<button
+							type="button"
+							class="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-muted"
+							onclick={() => teamsStore.selectNode(edgeChildNode.id)}
+						>
+							<TeamsAvatar node={edgeChildNode} size={26} />
+							<span class="min-w-0 truncate text-xs font-semibold text-foreground">
+								{nodeDisplayName(edgeChildNode.id)}
+							</span>
+						</button>
+					{/if}
+				</div>
+
+				<label class="block space-y-1.5">
+					<span class="text-xs font-medium text-foreground">
+						{t('myaaw.teams.relation_label')}
+					</span>
+					<input
+						class="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/30"
+						value={selectedEdge.label}
+						placeholder={t('myaaw.teams.label_placeholder')}
+						oninput={(event) => teamsStore.setEdgeLabel(selectedEdge.id, event.currentTarget.value)}
+						onchange={() => teamsStore.save()}
+					/>
+				</label>
+
+				<label class="block space-y-1.5">
+					<span class="text-xs font-medium text-foreground">
+						{t('myaaw.teams.routing_hint')}
+					</span>
+					<textarea
+						rows="3"
+						class="w-full resize-y rounded-md border bg-background px-2.5 py-1.5 text-xs leading-relaxed outline-none focus:ring-2 focus:ring-primary/30"
+						value={selectedEdge.hint ?? ''}
+						placeholder={t('myaaw.teams.hint_placeholder')}
+						oninput={(event) => teamsStore.setEdgeHint(selectedEdge.id, event.currentTarget.value)}
+						onchange={() => teamsStore.save()}
+					></textarea>
+					<p class="text-[11px] leading-relaxed text-muted-foreground">
+						{t('myaaw.teams.hint_help')}
+					</p>
+				</label>
+
+				<div class="border-t pt-3">
+					<button
+						type="button"
+						class="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-destructive/30 px-3 py-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
+						onclick={() => teamsStore.removeEdge(selectedEdge.id)}
+					>
+						<Trash2 class="size-3.5" />
+						{t('myaaw.teams.disconnect')}
+					</button>
+				</div>
+			</div>
+		{:else if selectedNode}
+			<div class="space-y-4">
+				<!-- Node hero -->
+				<div class="flex flex-col items-center gap-1.5 text-center">
+					<TeamsAvatar node={selectedNode} size={56} />
+					{#if selectedNode.kind === 'user' || selectedAgentName}
+						<p class="max-w-full truncate text-base font-semibold text-foreground">
+							{nodeDisplayName(selectedNode.id)}
+						</p>
+					{:else}
+						<input
+							aria-label={t('myaaw.agent.label')}
+							class="w-full rounded-md bg-transparent px-2 py-0.5 text-center text-base font-semibold outline-none hover:bg-muted focus:ring-2 focus:ring-primary/30"
+							value={selectedNode.name}
+							onchange={(event) => commitName(selectedNode.id, event.currentTarget.value)}
+							onkeydown={(event) => {
+								if (event.key === 'Enter') event.currentTarget.blur();
+							}}
+						/>
+					{/if}
+
+					{#if selectedAgentInfo}
+						{@const heroModel =
+							selectedSummary?.model ||
+							(selectedAgentInfo.runtime_type && selectedAgentInfo.runtime_type !== 'myaaw'
+								? selectedAgentInfo.runtime_preset || selectedAgentInfo.runtime_type
+								: '')}
+						{#if heroModel}
+							<p
+								class="max-w-full truncate rounded-full bg-muted px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground"
+								title={heroModel}
+							>
+								{heroModel}
+							</p>
+						{/if}
+						<div
+							class="flex flex-wrap items-center justify-center gap-2 text-[11px] text-muted-foreground"
+						>
+							<span class="inline-flex items-center gap-1.5">
+								<span
+									aria-hidden="true"
+									class={[
+										'size-2 rounded-full',
+										selectedAgentInfo.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+									]}
+								></span>
+								{t(selectedAgentInfo.running ? 'myaaw.agent.running' : 'myaaw.agent.stopped')}
+							</span>
+							{#if selectedSummary?.loaded}
+								<span aria-hidden="true" class="text-border">·</span>
+								<span>{t('myaaw.teams.tools_count', { count: selectedSummary.toolsCount })}</span>
+								<span aria-hidden="true" class="text-border">·</span>
+								<span>{t('myaaw.teams.skills_count', { count: selectedSummary.skillsCount })}</span>
+							{/if}
+						</div>
+					{:else if selectedNode.kind === 'user'}
+						<p class="text-[11px] text-muted-foreground">{t('myaaw.teams.role_root')}</p>
+					{:else}
+						<p class="text-[11px] text-muted-foreground">{t('myaaw.teams.role_sample')}</p>
+					{/if}
+				</div>
+
+				{#snippet relations()}
+					<div class="space-y-4">
+						{#if selectedNode.kind !== 'user'}
+							<label class="block space-y-1.5">
+								<span class="text-xs font-medium text-foreground">
+									{t('myaaw.teams.node_instructions')}
+								</span>
+								<textarea
+									rows="3"
+									class="w-full resize-y rounded-md border bg-background px-2.5 py-1.5 text-xs leading-relaxed outline-none focus:ring-2 focus:ring-primary/30"
+									value={selectedNode.instructions ?? ''}
+									placeholder={t('myaaw.teams.instructions_placeholder')}
+									oninput={(event) =>
+										teamsStore.setNodeInstructions(selectedNode.id, event.currentTarget.value)}
+									onchange={() => teamsStore.save()}
+								></textarea>
+								<p class="text-[11px] leading-relaxed text-muted-foreground">
+									{t('myaaw.teams.instructions_help')}
+								</p>
+							</label>
+						{/if}
+
+						{#if selectedNode.kind !== 'user'}
+							<div class="space-y-1.5">
+								<p class="text-xs font-medium text-muted-foreground">
+									{t('myaaw.teams.managers_count', { count: inbound.length })}
+								</p>
+								{#if inbound.length === 0}
+									<p
+										class="rounded-lg border border-dashed px-3 py-2 text-[11px] text-muted-foreground"
+									>
+										{t('myaaw.teams.no_managers')}
+									</p>
+								{:else}
+									{#each inbound as edge (edge.id)}
+										<div class="space-y-1.5 rounded-lg border bg-background/60 p-2.5">
+											<div class="flex items-center justify-between gap-2">
+												<button
+													type="button"
+													class="min-w-0 truncate text-left text-xs font-medium text-foreground hover:text-primary hover:underline"
+													onclick={() => teamsStore.selectNode(edge.parent)}
+												>
+													{nodeDisplayName(edge.parent)}
+												</button>
+												<button
+													type="button"
+													class="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+													aria-label={t('myaaw.teams.remove_relation')}
+													title={t('myaaw.teams.remove_relation')}
+													onclick={() => teamsStore.removeEdge(edge.id)}
+												>
+													<Trash2 class="size-3.5" />
+												</button>
+											</div>
+											<input
+												class="w-full rounded border bg-background px-2 py-1 text-[11px] outline-none focus:ring-1 focus:ring-primary/40"
+												value={edge.label}
+												placeholder={t('myaaw.teams.relation_label')}
+												oninput={(event) =>
+													teamsStore.setEdgeLabel(edge.id, event.currentTarget.value)}
+												onchange={() => teamsStore.save()}
+											/>
+											<input
+												class="w-full rounded border bg-background px-2 py-1 text-[11px] text-muted-foreground outline-none focus:text-foreground focus:ring-1 focus:ring-primary/40"
+												value={edge.hint ?? ''}
+												placeholder={t('myaaw.teams.hint_short_placeholder')}
+												oninput={(event) =>
+													teamsStore.setEdgeHint(edge.id, event.currentTarget.value)}
+												onchange={() => teamsStore.save()}
+											/>
+										</div>
+									{/each}
+								{/if}
+							</div>
+						{/if}
+
+						<div class="space-y-1.5">
+							<p class="text-xs font-medium text-muted-foreground">
+								{t('myaaw.teams.reports_count', { count: outbound.length })}
+							</p>
+							{#if outbound.length === 0}
+								<p
+									class="rounded-lg border border-dashed px-3 py-2 text-[11px] text-muted-foreground"
+								>
+									{t('myaaw.teams.no_reports')}
+								</p>
+							{:else}
+								{#each outbound as edge (edge.id)}
+									<div class="space-y-1.5 rounded-lg border bg-background/60 p-2.5">
+										<div class="flex items-center justify-between gap-2">
+											<button
+												type="button"
+												class="min-w-0 truncate text-left text-xs font-medium text-foreground hover:text-primary hover:underline"
+												onclick={() => teamsStore.selectNode(edge.child)}
+											>
+												{nodeDisplayName(edge.child)}
+											</button>
+											<button
+												type="button"
+												class="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+												aria-label={t('myaaw.teams.remove_relation')}
+												title={t('myaaw.teams.remove_relation')}
+												onclick={() => teamsStore.removeEdge(edge.id)}
+											>
+												<Trash2 class="size-3.5" />
+											</button>
+										</div>
+										<input
+											class="w-full rounded border bg-background px-2 py-1 text-[11px] outline-none focus:ring-1 focus:ring-primary/40"
+											value={edge.label}
+											placeholder={t('myaaw.teams.relation_label')}
+											oninput={(event) =>
+												teamsStore.setEdgeLabel(edge.id, event.currentTarget.value)}
+											onchange={() => teamsStore.save()}
+										/>
+										<input
+											class="w-full rounded border bg-background px-2 py-1 text-[11px] text-muted-foreground outline-none focus:text-foreground focus:ring-1 focus:ring-primary/40"
+											value={edge.hint ?? ''}
+											placeholder={t('myaaw.teams.hint_short_placeholder')}
+											oninput={(event) =>
+												teamsStore.setEdgeHint(edge.id, event.currentTarget.value)}
+											onchange={() => teamsStore.save()}
+										/>
+									</div>
+								{/each}
+							{/if}
+						</div>
+
+						<!-- Add direct report form -->
+						<div class="space-y-2 rounded-lg border bg-muted/30 p-3">
+							<p class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+								<Link2 class="size-3.5 text-muted-foreground" />
+								{t('myaaw.teams.add_relation')}
+							</p>
+							{#if targets.length === 0}
+								<p class="text-[11px] text-muted-foreground">
+									{t('myaaw.teams.no_available_targets')}
+								</p>
+							{:else}
+								<select
+									aria-label={t('myaaw.teams.select_report')}
+									class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+									bind:value={targetId}
+								>
+									<option value="" disabled>{t('myaaw.teams.select_report')}</option>
+									{#each targets as target (target.id)}
+										<option value={target.id}>{nodeDisplayName(target.id)}</option>
+									{/each}
+								</select>
+								<input
+									class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+									placeholder={t('myaaw.teams.label_optional')}
+									bind:value={relationLabel}
+								/>
+								<input
+									class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+									placeholder={t('myaaw.teams.hint_short_placeholder')}
+									bind:value={relationHint}
+								/>
+								{#if formError}
+									<p class="text-[11px] text-destructive">{formError}</p>
+								{/if}
+								<button
+									type="button"
+									class="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+									onclick={addRelation}
+								>
+									<Plus class="size-3.5" />
+									{t('myaaw.teams.connect')}
+								</button>
+							{/if}
+						</div>
+
+						{#if selectedNode.kind !== 'user'}
+							<div class="border-t pt-3">
+								<button
+									type="button"
+									class="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-destructive/30 px-3 py-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10"
+									onclick={() => teamsStore.removeNode(selectedNode.id)}
+								>
+									<Trash2 class="size-3.5" />
+									{t('myaaw.teams.remove_from_diagram')}
+								</button>
+							</div>
+						{/if}
+					</div>
+				{/snippet}
+
+				{#if selectedAgentName}
+					<div
+						role="tablist"
+						aria-label={t('myaaw.teams.capabilities')}
+						class="relative grid grid-cols-4 rounded-lg border bg-muted/40 p-0.5"
+					>
+						<span
+							aria-hidden="true"
+							class="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc((100%-0.25rem)/4)] rounded-md bg-primary transition-transform duration-200 ease-out will-change-transform"
+							style:transform={`translateX(${activeTabIndex * 100}%)`}
+						></span>
+						{#each tabs as tabItem (tabItem.id)}
+							{@const selected = activeTab === tabItem.id}
+							<button
+								type="button"
+								role="tab"
+								aria-selected={selected}
+								class={[
+									'relative z-10 flex min-w-0 items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[11px] font-medium select-none transition-colors duration-150',
+									selected
+										? 'text-primary-foreground'
+										: 'text-muted-foreground hover:text-foreground'
+								]}
+								onclick={() => (activeTab = tabItem.id)}
+							>
+								<tabItem.icon class="size-3 shrink-0" />
+								<span class="truncate">{t(tabItem.labelKey)}</span>
+							</button>
+						{/each}
+					</div>
+
+					{#if activeTab === 'relations'}
+						{@render relations()}
+					{:else}
+						{#key `${selectedAgentName}:${activeTab}`}
+							<TeamsAgentInfo agent={selectedAgentName} view={activeTab} />
+						{/key}
+					{/if}
+				{:else}
+					{#if selectedNode.kind === 'agent'}
+						<p
+							class="rounded-lg border border-dashed bg-muted/20 px-3 py-2 text-xs leading-relaxed text-muted-foreground"
+						>
+							{t('myaaw.teams.demo_agent')}
+						</p>
+					{/if}
+					{@render relations()}
+				{/if}
+			</div>
+		{:else}
+			<p class="mt-2 text-xs leading-relaxed text-muted-foreground">
+				{t('myaaw.teams.empty_selection_hint')}
+			</p>
+		{/if}
+	</div>
+</div>
