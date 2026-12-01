@@ -62,6 +62,20 @@ func TestAPIEventsStreamsPublishedTurns(t *testing.T) {
 			t.Fatalf("data line %q missing %q", dataLine, want)
 		}
 	}
+
+	// Live activity transitions also stream over /api/events.
+	endAct := events.DefaultActivity().Begin("api", "kanban:proj", "kanban")
+	defer endAct()
+	if err := readUntil(reader, "event: agent.activity", 2*time.Second); err != nil {
+		t.Fatalf("agent.activity begin event: %v", err)
+	}
+	actData, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("agent.activity data line: %v", err)
+	}
+	if !strings.Contains(actData, `"busy":true`) || !strings.Contains(actData, `"trigger":"kanban"`) {
+		t.Fatalf("agent.activity data %q missing busy/trigger", actData)
+	}
 }
 
 func readUntil(reader *bufio.Reader, marker string, timeout time.Duration) error {

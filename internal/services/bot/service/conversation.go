@@ -164,6 +164,9 @@ func (r *BotServiceImpl) runConversation(
 	unlock := r.lockConversation(msg)
 	defer unlock()
 
+	endActivity := events.DefaultActivity().Begin(msg.Channel, msg.Scope, msg.TriggerType)
+	defer endActivity()
+
 	// The turn owns a cancelable context so a /stop or !stop delivered by another
 	// webhook request can reach it.
 	ctx, cancel := context.WithCancelCause(ctx)

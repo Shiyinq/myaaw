@@ -8,6 +8,7 @@ package events
 
 import (
 	"sync"
+	"time"
 
 	"myaaw/internal/channel/api"
 	"myaaw/internal/provider"
@@ -83,3 +84,116 @@ var defaultBroker = newBroker()
 // Default is the process-wide broker shared by the bot service (publisher) and
 // the SSE handler (subscriber).
 func Default() *Broker { return defaultBroker }
+
+// ActivityEvent reports whether this agent process is currently executing one
+// or more turns across any channel (chat, Kanban, group, Telegram, Discord, cron).
+type ActivityEvent struct {
+	ActiveRuns int    `json:"active_runs"`
+	Busy       bool   `json:"busy"`
+	Channel    string `json:"channel,omitempty"`
+	Scope      string `json:"scope,omitempty"`
+	Trigger    string `json:"trigger,omitempty"`
+	At         string `json:"at"`
+}
+
+// ActivityBroker tracks live in-flight turns in this agent process and fans out
+// state transitions to SSE subscribers without blocking callers.
+type ActivityBroker struct {
+	mu          sync.Mutex
+	activeRuns  int
+	lastChannel string
+	lastScope   string
+	lastTrigger string
+	next        int
+	subs        map[int]chan ActivityEvent
+}
+
+func newActivityBroker() *ActivityBroker {
+	return &ActivityBroker{subs: make(map[int]chan ActivityEvent)}
+}
+
+// Snapshot returns the current live activity state for newly connected SSE clients.
+func (b *ActivityBroker) Snapshot() ActivityEvent {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.snapshotLocked()
+}
+
+func (b *ActivityBroker) snapshotLocked() ActivityEvent {
+	ev := ActivityEvent{
+		ActiveRuns: b.activeRuns,
+		Busy:       b.activeRuns > 0,
+		At:         time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if b.activeRuns > 0 {
+		ev.Channel = b.lastChannel
+		ev.Scope = b.lastScope
+		ev.Trigger = b.lastTrigger
+	}
+	return ev
+}
+
+// Subscribe registers an SSE subscriber for live activity transitions.
+func (b *ActivityBroker) Subscribe() (<-chan ActivityEvent, func()) {
+	b.mu.Lock()
+	id := b.next
+	b.next++
+	ch := make(chan ActivityEvent, 16)
+	b.subs[id] = ch
+	b.mu.Unlock()
+
+	cancel := func() {
+		b.mu.Lock()
+		if existing, ok := b.subs[id]; ok {
+			delete(b.subs, id)
+			close(existing)
+		}
+		b.mu.Unlock()
+	}
+	return ch, cancel
+}
+
+// Begin marks one turn as active and returns an idempotent completion callback.
+func (b *ActivityBroker) Begin(channelName, scope, trigger string) func() {
+	b.mu.Lock()
+	b.activeRuns++
+	b.lastChannel = channelName
+	b.lastScope = scope
+	b.lastTrigger = trigger
+	ev := b.snapshotLocked()
+	b.broadcastLocked(ev)
+	b.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			b.mu.Lock()
+			if b.activeRuns > 0 {
+				b.activeRuns--
+			}
+			if b.activeRuns == 0 {
+				b.lastChannel = ""
+				b.lastScope = ""
+				b.lastTrigger = ""
+			}
+			doneEv := b.snapshotLocked()
+			b.broadcastLocked(doneEv)
+			b.mu.Unlock()
+		})
+	}
+}
+
+func (b *ActivityBroker) broadcastLocked(ev ActivityEvent) {
+	for _, ch := range b.subs {
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+}
+
+var defaultActivity = newActivityBroker()
+
+// DefaultActivity is the process-wide activity tracker shared by the bot
+// service and the SSE handler.
+func DefaultActivity() *ActivityBroker { return defaultActivity }

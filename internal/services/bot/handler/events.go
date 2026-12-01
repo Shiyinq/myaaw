@@ -27,7 +27,7 @@ const eventKeepAlive = 20 * time.Second
 //
 // APIEvents
 // @Summary		Conversation events
-// @Description	A `conversation.updated` event is emitted when a cron, heartbeat, or sub-agent turn lands. The payload names the conversation; read it for the transcript. A `HEARTBEAT_OK` turn is not stored, so it emits nothing.
+// @Description	Server-Sent Events emitting `agent.activity` (initial snapshot and live turn start/finish transitions), `conversation.updated` when a cron/heartbeat/sub-agent turn lands, and `approval.required`/`approval.resolved` for gated tool calls. A `HEARTBEAT_OK` turn is not stored, so it emits no `conversation.updated`.
 // @Tags			API
 // @Produce		text/event-stream
 // @Success		200
@@ -45,6 +45,8 @@ func (s *BotHandlerImpl) APIEvents(c fiber.Ctx) error {
 		defer cancel()
 		approvalsCh, cancelApprovals := approvals.DefaultBroker().Subscribe()
 		defer cancelApprovals()
+		activityCh, cancelActivity := events.DefaultActivity().Subscribe()
+		defer cancelActivity()
 
 		// An opening comment flushes the headers immediately.
 		if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
@@ -52,6 +54,20 @@ func (s *BotHandlerImpl) APIEvents(c fiber.Ctx) error {
 		}
 		if err := w.Flush(); err != nil {
 			return
+		}
+
+		// Immediately publish the agent's current busy/idle state so newly
+		// connected clients (e.g. Cockpit Teams) sync without polling.
+		if snapData, err := json.Marshal(struct {
+			Agent string `json:"agent"`
+			events.ActivityEvent
+		}{Agent: agentName, ActivityEvent: events.DefaultActivity().Snapshot()}); err == nil {
+			if _, err := fmt.Fprintf(w, "event: agent.activity\ndata: %s\n\n", snapData); err != nil {
+				return
+			}
+			if err := w.Flush(); err != nil {
+				return
+			}
 		}
 
 		keepAlive := time.NewTicker(eventKeepAlive)
@@ -96,6 +112,25 @@ func (s *BotHandlerImpl) APIEvents(c fiber.Ctx) error {
 					continue
 				}
 				if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, data); err != nil {
+					return
+				}
+				if err := w.Flush(); err != nil {
+					return
+				}
+			case act, ok := <-activityCh:
+				if !ok {
+					return
+				}
+				payload := struct {
+					Agent string `json:"agent"`
+					events.ActivityEvent
+				}{Agent: agentName, ActivityEvent: act}
+
+				data, err := json.Marshal(payload)
+				if err != nil {
+					continue
+				}
+				if _, err := fmt.Fprintf(w, "event: agent.activity\ndata: %s\n\n", data); err != nil {
 					return
 				}
 				if err := w.Flush(); err != nil {
