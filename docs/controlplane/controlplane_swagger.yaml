@@ -4621,6 +4621,10 @@ definitions:
     type: object
   teams.Node:
     properties:
+      description:
+        type: string
+      display_name:
+        type: string
       id:
         type: string
       instructions:
@@ -4634,6 +4638,10 @@ definitions:
     type: object
   teams.NodePatch:
     properties:
+      description:
+        type: string
+      display_name:
+        type: string
       instructions:
         type: string
       x:
@@ -11026,7 +11034,7 @@ paths:
         name: nodeId
         required: true
         type: string
-      - description: Node patch (position and/or instructions)
+      - description: Node patch (display_name, description, position, and/or instructions)
         in: body
         name: request
         schema:
@@ -11053,8 +11061,9 @@ paths:
       - Cockpit
   /events:
     get:
-      description: Server-Sent Events multiplexing `conversation.updated`, `approval.required`,
-        and `approval.resolved` across multiple agents over one connection.
+      description: Server-Sent Events multiplexing `conversation.updated`, `agent.activity`,
+        `approval.required`, and `approval.resolved` across multiple agents over one
+        connection.
       parameters:
       - description: Comma-separated agent names (defaults to all running agents)
         in: query

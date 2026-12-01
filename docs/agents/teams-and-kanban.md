@@ -19,7 +19,7 @@ Myaaw offers four multi-agent collaboration mechanisms. Pick the one that matche
 
 ## 2. Architecture
 
-Teams & Kanban preserves Myaaw's core isolation invariant (**one process = one isolated agent**, see [Multi-Agent Guide](multi-agent.md)). Agents never read another agent's private database or `~/.myaaw/agents/<other>/` directory. All Team topology, Kanban cards, dependencies, comments, trigger queues, and SSE event logs live in the Control Plane's SQLite database (`~/.myaaw/controlplane/controlplane.db`, schema v8), which is automatically included in `myaaw backup`.
+Teams & Kanban preserves Myaaw's core isolation invariant (**one process = one isolated agent**, see [Multi-Agent Guide](multi-agent.md)). Agents never read another agent's private database or `~/.myaaw/agents/<other>/` directory. All Team topology, Kanban cards, dependencies, comments, trigger queues, and SSE event logs live in the Control Plane's SQLite database (`~/.myaaw/controlplane/controlplane.db`, schema v9), which is automatically included in `myaaw backup`.
 
 ```mermaid
 flowchart LR

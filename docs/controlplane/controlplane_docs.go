@@ -9811,7 +9811,7 @@ const docTemplatecontrolplane = `{
                         "required": true
                     },
                     {
-                        "description": "Node patch (position and/or instructions)",
+                        "description": "Node patch (display_name, description, position, and/or instructions)",
                         "name": "request",
                         "in": "body",
                         "schema": {
@@ -9894,7 +9894,7 @@ const docTemplatecontrolplane = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Server-Sent Events multiplexing ` + "`" + `conversation.updated` + "`" + `, ` + "`" + `approval.required` + "`" + `, and ` + "`" + `approval.resolved` + "`" + ` across multiple agents over one connection.",
+                "description": "Server-Sent Events multiplexing ` + "`" + `conversation.updated` + "`" + `, ` + "`" + `agent.activity` + "`" + `, ` + "`" + `approval.required` + "`" + `, and ` + "`" + `approval.resolved` + "`" + ` across multiple agents over one connection.",
                 "produces": [
                     "text/event-stream"
                 ],
@@ -18595,6 +18595,12 @@ const docTemplatecontrolplane = `{
         "teams.Node": {
             "type": "object",
             "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -18615,6 +18621,12 @@ const docTemplatecontrolplane = `{
         "teams.NodePatch": {
             "type": "object",
             "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
                 "instructions": {
                     "type": "string"
                 },

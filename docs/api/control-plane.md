@@ -385,6 +385,16 @@ the 200-character preview and `args` the full raw JSON. Answer with
 `POST /agents/:name/approvals/:id/decision`; the endpoint works for requests
 raised by a sub-agent even after the originating chat stream closed.
 
+Each running agent also emits `agent.activity` immediately upon connecting (as
+an initial snapshot) and whenever any turn starts or finishes across chat,
+Kanban, group, Telegram, Discord, or cron — powering live working/idle status
+indicators (e.g. on the Cockpit Teams diagram):
+
+```text
+event: agent.activity
+data: {"agent":"myfriend","active_runs":1,"busy":true,"channel":"api","scope":"kanban:proj-1:12","trigger":"kanban","at":"2026-11-06T18:03:00.120Z"}
+```
+
 `EventSource` cannot send a POST body, so use `fetch` with `ReadableStream`:
 
 ```js
@@ -1975,14 +1985,14 @@ curl -X PATCH http://localhost:9000/settings \
 
 ## 26. Cockpit (Teams & Kanban)
 
-Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v8). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v9). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
 
 ### Team endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/cockpit/teams` | return the active Team graph (`nodes` and `edges`) |
-| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`x`, `y`, `instructions`) |
+| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`display_name`, `description`, `x`, `y`, `instructions`) |
 | `DELETE` | `/cockpit/teams/nodes/:nodeId` | remove an agent node and its incident edges (root `user` cannot be deleted) |
 | `PATCH` | `/cockpit/teams/layout` | persist `{nodes: [{id, x, y}]}` canvas coordinates in bulk |
 | `POST` | `/cockpit/teams/edges` | create a directed delegation edge `{parent, child, label?, hint?}` (DAG-validated) |
@@ -2009,6 +2019,6 @@ Cockpit manages the single Team delegation DAG (`default-team`) and multi-projec
 
 ### Real-time SSE & Shared Workspace
 
-- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes and `kanban.updated` whenever projects, cards, comments, or live `card.run_state` (running status, offline backoff, and `pending_approvals`) change.
+- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes, `kanban.updated` whenever projects, cards, comments, or live `card.run_state` (running status, offline backoff, and `pending_approvals`) change, and `agent.activity` whenever any agent starts or finishes a turn (`busy`, `active_runs`, `channel`, `scope`, `trigger`).
 - **Working directory fallback:** when a Kanban project/card does not configure an explicit `working_dir`, the dispatcher lazily creates and attaches `~/.myaaw/shared/kanban/<project_id>` as the card conversation's `working_dir` (preserving each agent's own `home/workspace/`).
 - **Conversations visibility:** isolated Kanban card sessions use `scope: "kanban:<project_id>:<seq>"` and appear in the agent's conversation list alongside Telegram/Discord scopes so users can inspect full transcripts and resolve pending approvals from either Cockpit or Chat.
