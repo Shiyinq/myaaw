@@ -1,0 +1,148 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import { ChevronDown, ChevronRight, Search, ShieldAlert } from 'lucide-svelte';
+	import { useTranslation } from '$lib/i18n/useTranslation';
+	import { kanbanStore } from '$lib/stores/kanban.svelte';
+
+	let {
+		bounded = false,
+		showAllLink = true,
+		onClose
+	}: {
+		/** When true (inside KanbanSidebar), caps height so board status & assignees stay visible. */
+		bounded?: boolean;
+		showAllLink?: boolean;
+		onClose: () => void;
+	} = $props();
+
+	const { t } = useTranslation();
+
+	let collapsed = $state(false);
+	let query = $state('');
+
+	const colorDots: Record<string, string> = {
+		violet: 'bg-violet-500',
+		bleu: 'bg-blue-500',
+		vert: 'bg-emerald-500',
+		ambre: 'bg-amber-500',
+		rose: 'bg-rose-500',
+		turquoise: 'bg-teal-500'
+	};
+
+	const onKanbanBoard = $derived(page.url.pathname.startsWith('/app/cockpit/kanban/'));
+	const showSearch = $derived(kanbanStore.projects.length > 6);
+
+	const visibleProjects = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+		const list = kanbanStore.projects
+			.map((project) => ({
+				project,
+				active: onKanbanBoard && kanbanStore.activeProjectId === project.id,
+				count: kanbanStore.cardsForProject(project.id).length || project.totalCards,
+				pendingCount: kanbanStore.pendingApprovalsForProject(project.id).length
+			}))
+			.filter((entry) => !q || entry.project.name.toLowerCase().includes(q));
+
+		list.sort((a, b) => {
+			if (b.pendingCount !== a.pendingCount) return b.pendingCount - a.pendingCount;
+			if (a.active !== b.active) return a.active ? -1 : 1;
+			if (a.project.isDefault !== b.project.isDefault) return a.project.isDefault ? -1 : 1;
+			return a.project.name.localeCompare(b.project.name);
+		});
+		return list;
+	});
+</script>
+
+<div
+	class={[
+		'flex flex-col p-3',
+		bounded ? 'shrink-0 border-b' : 'min-h-0 flex-1 overflow-hidden',
+		collapsed ? 'pb-2' : 'space-y-1.5'
+	]}
+>
+	<div class="flex shrink-0 items-center justify-between gap-2 px-1">
+		<button
+			type="button"
+			class="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-foreground transition-colors hover:text-primary"
+			aria-expanded={!collapsed}
+			onclick={() => (collapsed = !collapsed)}
+		>
+			{#if collapsed}
+				<ChevronRight class="size-3.5 shrink-0" />
+			{:else}
+				<ChevronDown class="size-3.5 shrink-0" />
+			{/if}
+			<span class="truncate">{t('myaaw.kanban.projects_heading')}</span>
+			{#if collapsed && kanbanStore.projects.length > 0}
+				<span
+					class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums"
+				>
+					{kanbanStore.projects.length}
+				</span>
+			{/if}
+		</button>
+		{#if showAllLink}
+			<a
+				href="/app/cockpit/kanban"
+				class="shrink-0 text-[11px] font-medium text-primary hover:underline"
+				onclick={onClose}
+			>
+				{t('myaaw.kanban.all_projects')}
+			</a>
+		{/if}
+	</div>
+
+	{#if !collapsed}
+		{#if showSearch}
+			<div class="relative shrink-0 px-0.5">
+				<Search
+					class="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-foreground"
+				/>
+				<input
+					type="search"
+					bind:value={query}
+					placeholder={t('myaaw.kanban.projects_heading') + '…'}
+					class="h-7 w-full rounded-md border bg-background pr-2 pl-7 text-[11px] outline-none focus:ring-2 focus:ring-primary/30"
+				/>
+			</div>
+		{/if}
+
+		<ul class={['space-y-0.5 overflow-y-auto', bounded ? 'max-h-40' : 'min-h-0 flex-1']}>
+			{#each visibleProjects as entry (entry.project.id)}
+				<li>
+					<a
+						href={`/app/cockpit/kanban/${encodeURIComponent(entry.project.id)}`}
+						class={[
+							'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+							entry.active
+								? 'bg-accent font-medium text-accent-foreground'
+								: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+						]}
+						onclick={onClose}
+					>
+						<span
+							class={[
+								'size-2 shrink-0 rounded-full',
+								colorDots[entry.project.color] ?? 'bg-primary'
+							]}
+						></span>
+						<span class="min-w-0 flex-1 truncate">{entry.project.name}</span>
+						{#if entry.pendingCount > 0}
+							<span
+								class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 tabular-nums dark:text-amber-300"
+							>
+								<ShieldAlert class="size-2.5" />
+								{entry.pendingCount}
+							</span>
+						{/if}
+						<span
+							class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums"
+						>
+							{entry.count}
+						</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+</div>

@@ -178,6 +178,7 @@
 			"active_work_section": "Active & blocked cards",
 			"no_active_work": "No in-progress or blocked cards right now.",
 			"delegation_section": "Direct team leads",
+			"main_agents": "Main agents",
 			"open_map": "Edit map",
 			"no_root_leads": "Connect agents from You in Teams to define entry leads.",
 			"agents_section": "Agent roster"

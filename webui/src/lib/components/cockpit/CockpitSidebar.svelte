@@ -2,10 +2,19 @@
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { DoorOpen, LayoutDashboard, Network, PanelsTopLeft, ShieldAlert } from 'lucide-svelte';
+	import {
+		ChevronDown,
+		ChevronRight,
+		DoorOpen,
+		LayoutDashboard,
+		Network,
+		PanelsTopLeft,
+		ShieldAlert
+	} from 'lucide-svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
+	import KanbanProjectsList from '$lib/components/kanban/KanbanProjectsList.svelte';
 	import KanbanSidebar from '$lib/components/kanban/KanbanSidebar.svelte';
 	import TeamsSidebar from '$lib/components/teams/TeamsSidebar.svelte';
 	import { colorOf } from '$lib/bloub';
@@ -26,6 +35,8 @@
 	}: { compact?: boolean; isTeams: boolean; isKanban?: boolean; onClose: () => void } = $props();
 
 	const { t } = useTranslation();
+
+	let mainAgentsCollapsed = $state(false);
 
 	const items = [
 		{ href: '/app/cockpit', label: 'myaaw.cockpit.overview', icon: LayoutDashboard },
@@ -74,6 +85,13 @@
 		}
 		return list;
 	});
+
+	const rootAgentsApprovalTotal = $derived(
+		rootAgents.reduce((sum, a) => sum + approvalQueue.list(a.name).length, 0)
+	);
+	const rootAgentsUnreadTotal = $derived(
+		rootAgents.reduce((sum, a) => sum + unreadChats.count(a.name), 0)
+	);
 
 	function readLastConversation(name: string): string {
 		if (typeof localStorage === 'undefined') return '';
@@ -207,59 +225,139 @@
 				{/if}
 			</a>
 		{/each}
+	</nav>
+</div>
 
-		{#if rootAgents.length > 0}
-			<div class={['pt-1', contentCompact ? 'space-y-1' : 'space-y-0.5']}>
-				{#each rootAgents as agent (agent.name)}
-					{@const active = isCockpitChat && agentSelection.selected === agent.name}
-					{@const pendingApprovals = approvalQueue.list(agent.name).length}
-					{@const unread = unreadChats.count(agent.name)}
-					{@const compactTotal = pendingApprovals + unread}
-					<button
-						type="button"
-						onclick={() => openRootAgentChat(agent.name)}
-						title={agent.label ? `${agent.name} · ${agent.label}` : agent.name}
-						aria-label={agent.name}
-						aria-current={active ? 'page' : undefined}
-						class={[
-							'flex w-full items-center rounded-md text-left text-sm transition-colors',
-							contentCompact ? 'relative h-9 justify-center' : 'gap-2 px-2.5 py-1.5',
-							active
-								? 'bg-accent font-medium text-accent-foreground'
-								: unread > 0 || pendingApprovals > 0
-									? 'font-medium text-foreground hover:bg-muted'
-									: 'text-muted-foreground hover:bg-muted hover:text-foreground'
-						]}
-					>
-						<span class="relative inline-flex shrink-0 items-center justify-center">
-							<Bloub mood="attentif" size={contentCompact ? 22 : 18} tight color={agent.color} />
-							{#if contentCompact}
-								<RuntimeBadge
-									runtimeType={agent.runtimeType}
-									runtimePreset={agent.runtimePreset}
-									class="-top-1 -left-1"
-								/>
-							{/if}
-							<span
-								aria-hidden="true"
-								class={[
-									'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card',
-									agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
-								]}
-							></span>
+{#if rootAgents.length > 0}
+	{#if contentCompact}
+		<div class="shrink-0 space-y-1 border-b px-2 py-2">
+			{#each rootAgents as agent (agent.name)}
+				{@const active = isCockpitChat && agentSelection.selected === agent.name}
+				{@const pendingApprovals = approvalQueue.list(agent.name).length}
+				{@const unread = unreadChats.count(agent.name)}
+				{@const compactTotal = pendingApprovals + unread}
+				<button
+					type="button"
+					onclick={() => openRootAgentChat(agent.name)}
+					title={agent.label ? `${agent.name} · ${agent.label}` : agent.name}
+					aria-label={agent.name}
+					aria-current={active ? 'page' : undefined}
+					class={[
+						'relative flex h-9 w-full items-center justify-center rounded-md text-left text-sm transition-colors',
+						active
+							? 'bg-accent font-medium text-accent-foreground'
+							: unread > 0 || pendingApprovals > 0
+								? 'font-medium text-foreground hover:bg-muted'
+								: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+					]}
+				>
+					<span class="relative inline-flex shrink-0 items-center justify-center">
+						<Bloub mood="attentif" size={22} tight color={agent.color} />
+						<RuntimeBadge
+							runtimeType={agent.runtimeType}
+							runtimePreset={agent.runtimePreset}
+							class="-top-1 -left-1"
+						/>
+						<span
+							aria-hidden="true"
+							class={[
+								'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card',
+								agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+							]}
+						></span>
+					</span>
+					{#if compactTotal > 0}
+						<span
+							class={[
+								'absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold tabular-nums',
+								pendingApprovals > 0
+									? 'bg-amber-500 text-white'
+									: 'bg-primary text-primary-foreground'
+							]}
+						>
+							{compactTotal > 99 ? '99+' : compactTotal}
 						</span>
-						{#if contentCompact && compactTotal > 0}
+					{/if}
+				</button>
+			{/each}
+		</div>
+	{:else}
+		<div class={['shrink-0 border-b p-3', mainAgentsCollapsed ? 'pb-2' : 'space-y-1.5']}>
+			<div class="flex shrink-0 items-center justify-between gap-2 px-1">
+				<button
+					type="button"
+					class="inline-flex min-w-0 items-center gap-1 text-xs font-semibold text-foreground transition-colors hover:text-primary"
+					aria-expanded={!mainAgentsCollapsed}
+					onclick={() => (mainAgentsCollapsed = !mainAgentsCollapsed)}
+				>
+					{#if mainAgentsCollapsed}
+						<ChevronRight class="size-3.5 shrink-0" />
+					{:else}
+						<ChevronDown class="size-3.5 shrink-0" />
+					{/if}
+					<span class="truncate">{t('myaaw.cockpit.main_agents')}</span>
+					{#if mainAgentsCollapsed}
+						<span
+							class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums"
+						>
+							{rootAgents.length}
+						</span>
+					{/if}
+				</button>
+				{#if mainAgentsCollapsed && (rootAgentsApprovalTotal > 0 || rootAgentsUnreadTotal > 0)}
+					<span class="flex shrink-0 items-center gap-1">
+						{#if rootAgentsApprovalTotal > 0}
 							<span
-								class={[
-									'absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold tabular-nums',
-									pendingApprovals > 0
-										? 'bg-amber-500 text-white'
-										: 'bg-primary text-primary-foreground'
-								]}
+								title={t('myaaw.chat.need_approval')}
+								class="inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full bg-amber-500 px-1 text-[10px] leading-none font-semibold text-white tabular-nums"
 							>
-								{compactTotal > 99 ? '99+' : compactTotal}
+								<ShieldAlert class="h-2.5 w-2.5 shrink-0" />
+								{rootAgentsApprovalTotal > 9 ? '9+' : rootAgentsApprovalTotal}
 							</span>
-						{:else if !contentCompact}
+						{/if}
+						{#if rootAgentsUnreadTotal > 0}
+							<span
+								aria-label={t('myaaw.chat.unread')}
+								class="grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-none font-semibold text-primary-foreground tabular-nums"
+							>
+								{rootAgentsUnreadTotal > 99 ? '99+' : rootAgentsUnreadTotal}
+							</span>
+						{/if}
+					</span>
+				{/if}
+			</div>
+
+			{#if !mainAgentsCollapsed}
+				<div class="max-h-40 space-y-0.5 overflow-y-auto">
+					{#each rootAgents as agent (agent.name)}
+						{@const active = isCockpitChat && agentSelection.selected === agent.name}
+						{@const pendingApprovals = approvalQueue.list(agent.name).length}
+						{@const unread = unreadChats.count(agent.name)}
+						<button
+							type="button"
+							onclick={() => openRootAgentChat(agent.name)}
+							title={agent.label ? `${agent.name} · ${agent.label}` : agent.name}
+							aria-label={agent.name}
+							aria-current={active ? 'page' : undefined}
+							class={[
+								'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+								active
+									? 'bg-accent font-medium text-accent-foreground'
+									: unread > 0 || pendingApprovals > 0
+										? 'font-medium text-foreground hover:bg-muted'
+										: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+							]}
+						>
+							<span class="relative inline-flex shrink-0 items-center justify-center">
+								<Bloub mood="attentif" size={18} tight color={agent.color} />
+								<span
+									aria-hidden="true"
+									class={[
+										'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card',
+										agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+									]}
+								></span>
+							</span>
 							<span class="min-w-0 flex-1 truncate">{agent.name}</span>
 							{#if pendingApprovals > 0 || unread > 0}
 								<span class="flex shrink-0 items-center gap-1">
@@ -288,13 +386,13 @@
 									{agent.label}
 								</span>
 							{/if}
-						{/if}
-					</button>
-				{/each}
-			</div>
-		{/if}
-	</nav>
-</div>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		</div>
+	{/if}
+{/if}
 
 {#if contentCompact}
 	{#if isTeams}
@@ -346,35 +444,41 @@
 				</li>
 			{/each}
 		</ul>
-	{:else if isKanban}
+	{:else}
 		<ul class="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 py-2.5">
 			{#each kanbanStore.projects as project (project.id)}
-				{@const active = kanbanStore.activeProjectId === project.id}
+				{@const active = isKanban && kanbanStore.activeProjectId === project.id}
+				{@const pendingCount = kanbanStore.pendingApprovalsForProject(project.id).length}
 				<li>
 					<a
 						href={`/app/cockpit/kanban/${encodeURIComponent(project.id)}`}
 						title={project.name}
 						aria-label={project.name}
 						class={[
-							'mx-auto flex size-9 items-center justify-center rounded-lg transition-colors',
+							'relative mx-auto flex size-9 items-center justify-center rounded-lg transition-colors',
 							active ? 'bg-accent' : 'hover:bg-muted'
 						]}
 					>
 						<span class={['size-2.5 rounded-full', colorDots[project.color] ?? 'bg-primary']}
 						></span>
+						{#if pendingCount > 0}
+							<span
+								class="absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[8px] font-bold text-white tabular-nums"
+							>
+								{pendingCount}
+							</span>
+						{/if}
 					</a>
 				</li>
 			{/each}
 		</ul>
-	{:else}
-		<div class="flex-1"></div>
 	{/if}
 {:else if isTeams}
 	<TeamsSidebar {onClose} />
 {:else if isKanban}
 	<KanbanSidebar {onClose} />
 {:else}
-	<div class="flex-1"></div>
+	<KanbanProjectsList {onClose} />
 {/if}
 
 <!-- Bottom shortcut back to /app root (borderless footer matching SidebarAccount) -->
