@@ -28,6 +28,7 @@ type Handler struct {
 	runtimes      *service.RuntimeManageService
 	workspace     *service.WorkspaceService
 	git           *service.GitService
+	cockpit       *service.CockpitService
 }
 
 func New(
@@ -80,6 +81,11 @@ func New(
 // SetRuntimeManager attaches the global external runtime management service.
 func (h *Handler) SetRuntimeManager(mgr *service.RuntimeManageService) {
 	h.runtimes = mgr
+}
+
+// SetCockpit attaches the Cockpit Teams & Kanban service.
+func (h *Handler) SetCockpit(cockpit *service.CockpitService) {
+	h.cockpit = cockpit
 }
 
 // Health reports whether the control plane is accepting requests.

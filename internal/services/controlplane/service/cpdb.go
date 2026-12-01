@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"myaaw/internal/agentdir"
+	"myaaw/internal/kanban"
+	"myaaw/internal/teams"
 
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const controlPlaneSchemaVersion = 7
+const controlPlaneSchemaVersion = 8
 
 var controlPlaneSchemaV1 = []string{
 	`CREATE TABLE IF NOT EXISTS auth_account (
@@ -183,6 +186,10 @@ func (c *ControlPlaneDB) migrate() error {
 				return fmt.Errorf("apply controlplane schema: %w", err)
 			}
 		}
+		if err := applyCockpitSchemaV8(tx); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
 	} else {
 		if version < 2 {
 			if _, err := tx.Exec(`ALTER TABLE group_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -251,6 +258,12 @@ func (c *ControlPlaneDB) migrate() error {
 				return fmt.Errorf("apply controlplane schema v7: %w", err)
 			}
 		}
+		if version < 8 {
+			if err := applyCockpitSchemaV8(tx); err != nil {
+				_ = tx.Rollback()
+				return err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit controlplane schema: %w", err)
@@ -258,6 +271,27 @@ func (c *ControlPlaneDB) migrate() error {
 
 	if _, err := c.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, controlPlaneSchemaVersion)); err != nil {
 		return fmt.Errorf("set controlplane schema version: %w", err)
+	}
+	return nil
+}
+
+func applyCockpitSchemaV8(tx *sql.Tx) error {
+	for _, stmt := range teams.SchemaStatements() {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("apply controlplane schema v8 (teams): %w", err)
+		}
+	}
+	for _, stmt := range kanban.SchemaStatements() {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("apply controlplane schema v8 (kanban): %w", err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if err := teams.SeedDefaultsTx(tx, now); err != nil {
+		return fmt.Errorf("apply controlplane schema v8 (seed teams): %w", err)
+	}
+	if err := kanban.SeedDefaultsTx(tx, now); err != nil {
+		return fmt.Errorf("apply controlplane schema v8 (seed kanban): %w", err)
 	}
 	return nil
 }
