@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
 	import {
 		ArrowRight,
+		ExternalLink,
 		FileText,
 		Link2,
+		MessageSquare,
 		Plus,
 		ShieldAlert,
 		Sparkles,
@@ -15,6 +18,7 @@
 	import TeamsAvatar from './TeamsAvatar.svelte';
 	import { resolveAgentActivity } from './activity';
 	import { useTranslation } from '$lib/i18n/useTranslation';
+	import { kanbanStore } from '$lib/stores/kanban.svelte';
 	import { agentSelection } from '$lib/stores/selectedAgent.svelte';
 	import { teamsStore } from '$lib/stores/teams.svelte';
 
@@ -91,6 +95,27 @@
 		return entry.kind === 'user'
 			? entry.displayName?.trim() || t('myaaw.teams.root_you')
 			: entry.name;
+	}
+
+	function openAgentChat(agentName: string, conversationId?: string) {
+		agentSelection.select(agentName);
+		if (conversationId) {
+			void goto(`/app/cockpit/chat/${encodeURIComponent(conversationId)}`);
+		} else {
+			void goto('/app/cockpit/chat');
+		}
+	}
+
+	function openActiveKanbanCard(projectId: string | undefined, cardId: string | undefined) {
+		if (!cardId) return;
+		const targetProject =
+			projectId || kanbanStore.byId(cardId)?.projectId || kanbanStore.projects[0]?.id;
+		kanbanStore.selectCard(cardId);
+		if (targetProject) {
+			void goto(`/app/cockpit/kanban/${encodeURIComponent(targetProject)}`);
+		} else {
+			void goto('/app/cockpit/kanban');
+		}
 	}
 
 	function commitName(id: string, value: string) {
@@ -291,13 +316,62 @@
 								<span>{t('myaaw.teams.skills_count', { count: selectedSummary.skillsCount })}</span>
 							{/if}
 						</div>
-						{#if selectedActivity?.cardSeq && selectedActivity.cardTitle}
-							<p
-								class="max-w-full truncate rounded-md border border-blue-500/30 bg-blue-500/5 px-2 py-0.5 text-[11px] text-blue-700 dark:text-blue-300"
-								title={`#${selectedActivity.cardSeq} · ${selectedActivity.cardTitle}`}
+						{#if selectedActivity && selectedActivity.activeCards.length > 0}
+							<div class="mt-1 w-full space-y-1 text-left">
+								{#each selectedActivity.activeCards as item (item.cardId)}
+									{@const label =
+										item.cardSeq && item.cardTitle
+											? `#${item.cardSeq} · ${item.cardTitle}`
+											: item.cardId}
+									<div
+										class={[
+											'flex items-center gap-1 rounded-md border px-2 py-1 text-[11px]',
+											item.approvalCount > 0
+												? 'border-amber-500/40 bg-amber-500/8 text-amber-800 dark:text-amber-300'
+												: 'border-blue-500/30 bg-blue-500/5 text-blue-700 dark:text-blue-300'
+										]}
+									>
+										<button
+											type="button"
+											class="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:underline"
+											title={t('myaaw.teams.open_active_card')}
+											onclick={() => openActiveKanbanCard(item.projectId, item.cardId)}
+										>
+											{#if item.approvalCount > 0}
+												<ShieldAlert class="size-3 shrink-0" />
+											{:else}
+												<span class="size-1.5 shrink-0 rounded-full bg-blue-500"></span>
+											{/if}
+											<span class="truncate">{label}</span>
+										</button>
+										{#if item.conversationId && selectedAgentName}
+											<button
+												type="button"
+												class="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors hover:bg-background/80"
+												title={item.running
+													? t('myaaw.kanban.live_session')
+													: t('myaaw.kanban.open_session')}
+												aria-label={item.running
+													? t('myaaw.kanban.live_session')
+													: t('myaaw.kanban.open_session')}
+												onclick={() => openAgentChat(selectedAgentName, item.conversationId)}
+											>
+												<ExternalLink class="size-3 shrink-0" />
+											</button>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						{/if}
+						{#if selectedAgentName}
+							<button
+								type="button"
+								class="mt-1 inline-flex h-7 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted"
+								onclick={() => openAgentChat(selectedAgentName)}
 							>
-								#{selectedActivity.cardSeq} · {selectedActivity.cardTitle}
-							</p>
+								<MessageSquare class="size-3.5 text-muted-foreground" />
+								<span>{t('myaaw.teams.open_chat')}</span>
+							</button>
 						{/if}
 					{:else if selectedNode.kind === 'user'}
 						<p class="text-[11px] text-muted-foreground">{t('myaaw.teams.role_root')}</p>

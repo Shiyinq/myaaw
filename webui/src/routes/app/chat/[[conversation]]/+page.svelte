@@ -2043,6 +2043,14 @@
 	});
 
 	$effect(() => {
+		const pathname = page.url.pathname;
+		const onChatRoute =
+			pathname === '/app/chat' ||
+			pathname.startsWith('/app/chat/') ||
+			pathname === '/app/cockpit/chat' ||
+			pathname.startsWith('/app/cockpit/chat/');
+		if (!onChatRoute) return;
+
 		const currentAgent = agentSelection.selected;
 		const currentConversation = page.params.conversation ?? '';
 		if (!currentAgent) return;

@@ -7,32 +7,44 @@ import { agentSelection } from '$lib/stores/selectedAgent.svelte';
 
 export type AgentWorkStatus = 'working' | 'approval' | 'idle' | 'stopped';
 
+export type ActiveKanbanCardRun = {
+	projectId?: string;
+	cardId: string;
+	cardSeq?: number;
+	cardTitle?: string;
+	/** UI actor id of the card creator ('user' or 'agent:<name>'). */
+	cardCreator?: string;
+	conversationId?: string;
+	running: boolean;
+	approvalCount: number;
+};
+
 export type AgentActivity = {
 	status: AgentWorkStatus;
 	source?: 'kanban' | 'chat' | 'group' | 'approval';
+	projectId?: string;
 	cardId?: string;
 	cardSeq?: number;
 	cardTitle?: string;
 	/** UI actor id of the card creator ('user' or 'agent:<name>') when running a Kanban card. */
 	cardCreator?: string;
+	/** All active Kanban cards currently running or awaiting approval on this agent. */
+	activeCards: ActiveKanbanCardRun[];
 	approvalCount: number;
 };
 
 /**
  * Resolves an agent's live work status from all real-time control-plane stores:
- * Kanban autonomous runs, pending tool approvals, active DM/Cockpit chat runs,
- * and active Group chat turns.
+ * Kanban autonomous runs (including parallel cards), pending tool approvals,
+ * active DM/Cockpit chat runs, active Group chat turns, and live bot SSE activity.
  */
 export function resolveAgentActivity(agentName: string): AgentActivity {
 	const info = agentSelection.agents.find((entry) => entry.name === agentName);
 	if (!info?.running) {
-		return { status: 'stopped', approvalCount: 0 };
+		return { status: 'stopped', activeCards: [], approvalCount: 0 };
 	}
 
-	let activeCardId: string | undefined;
-	let activeCardSeq: number | undefined;
-	let activeCardTitle: string | undefined;
-	let activeCardCreator: string | undefined;
+	const activeCards: ActiveKanbanCardRun[] = [];
 	let kanbanApprovalCount = 0;
 
 	for (const [cardId, state] of Object.entries(kanbanStore.runStates)) {
@@ -40,57 +52,80 @@ export function resolveAgentActivity(agentName: string): AgentActivity {
 		const matchingPending = (state.pending_approvals ?? []).filter(
 			(item) => item.agent === agentName
 		);
-		if (matchingPending.length > 0) {
-			kanbanApprovalCount += matchingPending.length;
-			if (!activeCardId) {
-				const card = kanbanStore.byId(cardId);
-				activeCardId = cardId;
-				activeCardSeq = card?.seq;
-				activeCardTitle = card?.title;
-				activeCardCreator = card?.creator;
-			}
-		}
-		if (state.running && state.agent === agentName && !activeCardId) {
-			const card = kanbanStore.byId(cardId);
-			activeCardId = cardId;
-			activeCardSeq = card?.seq;
-			activeCardTitle = card?.title;
-			activeCardCreator = card?.creator;
-		}
+		const isRunningHere = Boolean(state.running && state.agent === agentName);
+		if (!isRunningHere && matchingPending.length === 0) continue;
+
+		kanbanApprovalCount += matchingPending.length;
+		const card = kanbanStore.byId(cardId);
+		const executionOwnedByAgent = Boolean(
+			card &&
+			(card.executionAgent === agentName ||
+				(!card.executionAgent && card.assignee === `agent:${agentName}`))
+		);
+		const convId =
+			state.conversation_id ||
+			matchingPending.find((item) => item.conversation_id)?.conversation_id ||
+			(executionOwnedByAgent ? card?.executionConvId : undefined) ||
+			undefined;
+
+		activeCards.push({
+			projectId: card?.projectId || matchingPending[0]?.project_id,
+			cardId,
+			cardSeq: card?.seq,
+			cardTitle: card?.title,
+			cardCreator: card?.creator,
+			conversationId: convId,
+			running: isRunningHere,
+			approvalCount: matchingPending.length
+		});
 	}
 
+	// Prioritize cards awaiting approval, then oldest card sequence first for stable order.
+	activeCards.sort(
+		(a, b) =>
+			b.approvalCount - a.approvalCount ||
+			(a.cardSeq ?? Number.MAX_SAFE_INTEGER) - (b.cardSeq ?? Number.MAX_SAFE_INTEGER) ||
+			a.cardId.localeCompare(b.cardId)
+	);
+
+	const primary = activeCards[0];
 	const queueApprovals = approvalQueue.list(agentName).length;
 	const approvalCount = Math.max(queueApprovals, kanbanApprovalCount);
+
 	if (approvalCount > 0) {
 		return {
 			status: 'approval',
 			source: 'approval',
-			cardId: activeCardId,
-			cardSeq: activeCardSeq,
-			cardTitle: activeCardTitle,
-			cardCreator: activeCardCreator,
+			projectId: primary?.projectId,
+			cardId: primary?.cardId,
+			cardSeq: primary?.cardSeq,
+			cardTitle: primary?.cardTitle,
+			cardCreator: primary?.cardCreator,
+			activeCards,
 			approvalCount
 		};
 	}
 
-	if (activeCardId) {
+	if (activeCards.length > 0) {
 		return {
 			status: 'working',
 			source: 'kanban',
-			cardId: activeCardId,
-			cardSeq: activeCardSeq,
-			cardTitle: activeCardTitle,
-			cardCreator: activeCardCreator,
+			projectId: primary?.projectId,
+			cardId: primary?.cardId,
+			cardSeq: primary?.cardSeq,
+			cardTitle: primary?.cardTitle,
+			cardCreator: primary?.cardCreator,
+			activeCards,
 			approvalCount: 0
 		};
 	}
 
 	if (chatRuns.all().some((run) => run.streaming && run.agent === agentName)) {
-		return { status: 'working', source: 'chat', approvalCount: 0 };
+		return { status: 'working', source: 'chat', activeCards: [], approvalCount: 0 };
 	}
 
 	if (groupsStore.groups.some((group) => group.running && group.current_agent === agentName)) {
-		return { status: 'working', source: 'group', approvalCount: 0 };
+		return { status: 'working', source: 'group', activeCards: [], approvalCount: 0 };
 	}
 
 	const live = agentActivity.get(agentName);
@@ -101,8 +136,8 @@ export function resolveAgentActivity(agentName: string): AgentActivity {
 				: live.scope.startsWith('group:')
 					? 'group'
 					: 'chat';
-		return { status: 'working', source, approvalCount: 0 };
+		return { status: 'working', source, activeCards: [], approvalCount: 0 };
 	}
 
-	return { status: 'idle', approvalCount: 0 };
+	return { status: 'idle', activeCards: [], approvalCount: 0 };
 }

@@ -53,6 +53,8 @@ export type KanbanCard = {
 	artifacts: string[];
 	reviewFeedback: string;
 	reviewRounds: number;
+	executionConvId: string;
+	executionAgent: string;
 	createdAt: string;
 	updatedAt: string;
 };
@@ -154,6 +156,8 @@ function mapCard(c: ApiKanbanCard): KanbanCard {
 		artifacts: c.artifacts ?? [],
 		reviewFeedback: c.review_feedback ?? '',
 		reviewRounds: c.review_rounds ?? 0,
+		executionConvId: c.execution_conv_id ?? '',
+		executionAgent: c.execution_agent ?? '',
 		createdAt: c.created_at,
 		updatedAt: c.updated_at
 	};
@@ -262,14 +266,25 @@ async function fetchProjectBoard(projectId: string): Promise<void> {
 		} else {
 			projects = [...projects, mapped];
 		}
+		const mappedCards = (board.cards ?? []).map(mapCard);
+		const previousProjectCardIds = new Set(
+			(cardsByProject[projectId] ?? []).map((entry) => entry.id)
+		);
+		for (const entry of mappedCards) previousProjectCardIds.add(entry.id);
 		cardsByProject = {
 			...cardsByProject,
-			[projectId]: (board.cards ?? []).map(mapCard)
+			[projectId]: mappedCards
 		};
-		runStates = {
-			...runStates,
-			...(board.run_states ?? {})
-		};
+		const nextRunStates: Record<string, ApiCardRunState> = {};
+		for (const [id, state] of Object.entries(runStates)) {
+			if (!previousProjectCardIds.has(id)) {
+				nextRunStates[id] = state;
+			}
+		}
+		for (const [id, state] of Object.entries(board.run_states ?? {})) {
+			nextRunStates[id] = state;
+		}
+		runStates = nextRunStates;
 	} catch (err) {
 		console.warn('[kanban] failed to load project board:', err);
 	}
@@ -282,8 +297,21 @@ async function fetchCardDetail(cardId: string): Promise<void> {
 		const card = mapCard(detail.card);
 		upsertCardLocal(card);
 		commentsByCard = { ...commentsByCard, [card.id]: detail.comments ?? [] };
-		if (detail.run_state) {
-			runStates = { ...runStates, [card.id]: detail.run_state };
+		const rs = detail.run_state;
+		const hasActiveState = Boolean(
+			rs &&
+			(rs.running ||
+				rs.queued ||
+				rs.waiting_offline ||
+				rs.last_error ||
+				(rs.pending_approvals && rs.pending_approvals.length > 0))
+		);
+		if (hasActiveState && rs) {
+			runStates = { ...runStates, [card.id]: rs };
+		} else if (card.id in runStates) {
+			const next = { ...runStates };
+			delete next[card.id];
+			runStates = next;
 		}
 	} catch (err) {
 		console.warn('[kanban] failed to load card detail:', err);

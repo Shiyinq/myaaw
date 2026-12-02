@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
 	import {
 		AlertTriangle,
 		Check,
 		CheckCircle2,
 		ChevronDown,
+		Clock,
 		CornerDownRight,
+		ExternalLink,
 		Eye,
 		GitBranch,
 		Loader2,
@@ -37,6 +40,7 @@
 		type KanbanCardPendingApproval,
 		type KanbanStatus
 	} from '$lib/stores/kanban.svelte';
+	import { agentSelection } from '$lib/stores/selectedAgent.svelte';
 	import type { ApprovalDecision } from '$lib/types';
 
 	const { t } = useTranslation();
@@ -62,6 +66,55 @@
 	const comments = $derived(card ? kanbanStore.commentsOf(card.id) : []);
 	const runState = $derived(card ? kanbanStore.runStateOf(card.id) : undefined);
 	const pendingApprovals = $derived(runState?.pending_approvals ?? []);
+	const isReviewRun = $derived(
+		Boolean(
+			runState?.running &&
+			(runState.trigger_type === 'origin_report' ||
+				runState.trigger_type === 'card_ready_for_review')
+		)
+	);
+	const assigneeAgentName = $derived.by(() => {
+		const raw = card?.assignee ?? '';
+		if (!raw || raw === 'user') return '';
+		return raw.startsWith('agent:') ? raw.slice('agent:'.length) : raw;
+	});
+	// Keep (agent, conversationId) paired atomically so a reviewer's live runState
+	// is never combined with the assignee's stored executionConvId.
+	const sessionTarget = $derived.by(() => {
+		if (runState?.running && runState.agent && runState.conversation_id) {
+			return {
+				agent: runState.agent,
+				convId: runState.conversation_id,
+				live: true
+			};
+		}
+		const pendingWithConv = pendingApprovals.find((item) => item.agent && item.conversation_id);
+		if (pendingWithConv?.conversation_id) {
+			return {
+				agent: pendingWithConv.agent,
+				convId: pendingWithConv.conversation_id,
+				live: true
+			};
+		}
+		const execAgent = card?.executionAgent || assigneeAgentName;
+		if (card?.executionConvId && execAgent) {
+			return {
+				agent: execAgent,
+				convId: card.executionConvId,
+				live: Boolean(runState?.running && runState.agent === execAgent)
+			};
+		}
+		return null;
+	});
+	const sessionAgent = $derived(sessionTarget?.agent || runState?.agent || assigneeAgentName);
+
+	function openExecutionSession() {
+		const target = sessionTarget;
+		if (!target) return;
+		agentSelection.select(target.agent);
+		kanbanStore.clearSelection();
+		void goto(`/app/cockpit/chat/${encodeURIComponent(target.convId)}`);
+	}
 	const assignees = $derived.by(() => {
 		const list = listActors(false);
 		if (card?.assignee && !list.some((actor) => actor.id === card.assignee)) {
@@ -224,8 +277,31 @@
 							class="inline-flex items-center gap-1 rounded-full bg-blue-500/12 px-2.5 py-0.5 text-[11px] font-medium text-blue-600 dark:text-blue-400"
 						>
 							<Loader2 class="size-3 animate-spin" />
-							{runState.agent} · {t('myaaw.kanban.agent_running')}
+							{runState.agent} · {isReviewRun
+								? t('myaaw.kanban.agent_reviewing')
+								: t('myaaw.kanban.agent_running')}
 						</span>
+					{:else if runState?.queued}
+						<span
+							class="inline-flex items-center gap-1 rounded-full bg-indigo-500/12 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300"
+						>
+							<Clock class="size-3" />
+							{t('myaaw.kanban.queued_badge')}
+						</span>
+					{/if}
+					{#if sessionTarget}
+						<button
+							type="button"
+							class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/8 px-2.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15"
+							onclick={openExecutionSession}
+						>
+							<ExternalLink class="size-3 shrink-0" />
+							<span>
+								{sessionTarget.live
+									? t('myaaw.kanban.live_session')
+									: t('myaaw.kanban.open_session')}
+							</span>
+						</button>
 					{/if}
 					{#if parentCard}
 						<button
@@ -275,6 +351,53 @@
 									onDecide={(decision) => void handleToolApproval(approval, decision)}
 								/>
 							{/each}
+						</div>
+					{/if}
+
+					<!-- Queued parallel-cap notice -->
+					{#if runState?.queued && runState.agent}
+						<div
+							class="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-800 dark:text-indigo-300"
+						>
+							<Clock class="size-4 shrink-0" />
+							<span>{t('myaaw.kanban.queued_banner', { name: runState.agent })}</span>
+						</div>
+					{/if}
+
+					<!-- Execution error / retry notice -->
+					{#if !runState?.running && !runState?.waiting_offline && runState?.last_error}
+						<div
+							class="flex flex-wrap items-start justify-between gap-2.5 rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-xs"
+						>
+							<div class="min-w-0 flex-1 space-y-0.5">
+								<div class="flex flex-wrap items-center gap-1.5 font-semibold text-destructive">
+									<AlertTriangle class="size-3.5 shrink-0" />
+									<span>
+										{t('myaaw.kanban.run_error_banner', {
+											name: runState.agent || sessionAgent || t('myaaw.agent.label')
+										})}
+									</span>
+									{#if runState.retry_count && runState.max_retries}
+										<span
+											class="rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium tabular-nums"
+										>
+											{t('myaaw.kanban.retry_attempt_meta', {
+												attempt: runState.retry_count,
+												max: runState.max_retries
+											})}
+										</span>
+									{/if}
+								</div>
+								<p class="break-words text-muted-foreground">{runState.last_error}</p>
+							</div>
+							<button
+								type="button"
+								class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-destructive/40 bg-background px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
+								onclick={() => void kanbanStore.dispatchCard(card.id)}
+							>
+								<RotateCcw class="size-3" />
+								{t('myaaw.kanban.retry_now_action')}
+							</button>
 						</div>
 					{/if}
 

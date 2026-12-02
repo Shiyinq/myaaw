@@ -265,7 +265,22 @@ export const conversationHistory = {
 	/** Marks a history list view as mounted so non-Classic layouts lazy-load on demand. */
 	acquire() {
 		untrack(() => {
+			const wasIdle = consumers === 0;
 			consumers += 1;
+			const agent = agentSelection.selected;
+			if (
+				wasIdle &&
+				agent &&
+				isAuthenticated.value &&
+				key === `${agent}:${query}` &&
+				(recents.loaded || results.loaded)
+			) {
+				// Schedule outside the calling $effect so refresh() never registers
+				// reactive dependencies or triggers an update-depth loop on mount.
+				queueMicrotask(() => {
+					if (consumers > 0) refresh();
+				});
+			}
 		});
 		return () => {
 			untrack(() => {

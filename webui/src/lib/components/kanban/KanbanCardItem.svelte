@@ -2,6 +2,7 @@
 	import {
 		AlertTriangle,
 		CheckCircle2,
+		Clock,
 		CornerDownRight,
 		GitBranch,
 		Loader2,
@@ -24,6 +25,24 @@
 	const doneSubtasks = $derived(subtasks.filter((entry) => entry.status === 'done').length);
 	const runState = $derived(kanbanStore.runStateOf(card.id));
 	const pendingApprovals = $derived(runState?.pending_approvals ?? []);
+	const runningBadgeLabel = $derived.by(() => {
+		if (!runState?.running) return '';
+		const isReview =
+			runState.trigger_type === 'origin_report' ||
+			runState.trigger_type === 'card_ready_for_review';
+		if (isReview) {
+			return runState.agent
+				? `${runState.agent} · ${t('myaaw.kanban.agent_reviewing')}`
+				: t('myaaw.kanban.agent_reviewing');
+		}
+		const assigneeAgent = card.assignee.startsWith('agent:')
+			? card.assignee.slice('agent:'.length)
+			: card.assignee;
+		if (runState.agent && assigneeAgent && runState.agent !== assigneeAgent) {
+			return `${runState.agent} · ${t('myaaw.kanban.agent_running')}`;
+		}
+		return t('myaaw.kanban.agent_running');
+	});
 	const openBlockers = $derived(
 		card.blockedBy.filter((blockerId) => {
 			const blocker = kanbanStore.byId(blockerId);
@@ -80,7 +99,14 @@
 				class="ml-auto inline-flex items-center gap-1 rounded-full bg-blue-500/12 px-2 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400"
 			>
 				<Loader2 class="size-2.5 animate-spin" />
-				{t('myaaw.kanban.agent_running')}
+				{runningBadgeLabel}
+			</span>
+		{:else if runState?.queued}
+			<span
+				class="ml-auto inline-flex items-center gap-1 rounded-full bg-indigo-500/12 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300"
+			>
+				<Clock class="size-2.5" />
+				{t('myaaw.kanban.queued_badge')}
 			</span>
 		{:else if runState?.waiting_offline}
 			<span
@@ -88,6 +114,16 @@
 			>
 				<WifiOff class="size-2.5" />
 				{t('myaaw.kanban.agent_offline_badge')}
+			</span>
+		{:else if runState?.last_error}
+			<span
+				title={runState.last_error}
+				class="ml-auto inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[10px] font-medium text-destructive"
+			>
+				<AlertTriangle class="size-2.5" />
+				{runState.next_retry_at
+					? t('myaaw.kanban.retrying_badge')
+					: t('myaaw.kanban.run_error_badge')}
 			</span>
 		{:else if card.projectRef}
 			<span

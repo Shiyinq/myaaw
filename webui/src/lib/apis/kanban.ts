@@ -90,10 +90,15 @@ export interface ApiCardPendingApproval {
 
 export interface ApiCardRunState {
 	running: boolean;
+	queued?: boolean;
 	agent?: string;
+	conversation_id?: string;
 	trigger_type?: string;
 	request_id?: string;
 	waiting_offline?: boolean;
+	retry_count?: number;
+	max_retries?: number;
+	next_retry_at?: string;
 	last_error?: string;
 	pending_approvals?: ApiCardPendingApproval[];
 }

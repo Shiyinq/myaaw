@@ -382,10 +382,14 @@
 		if (!childAgent) return null;
 		const act = resolveAgentActivity(childAgent);
 		if (act.status !== 'working' && act.status !== 'approval') return null;
-		if (act.source === 'kanban' || act.cardCreator) {
-			if (act.cardCreator) {
-				return act.cardCreator === parentId ? act.status : null;
-			}
+		if (act.activeCards.length > 0) {
+			const matching = act.activeCards.filter(
+				(item) => !item.cardCreator || item.cardCreator === parentId
+			);
+			if (matching.length === 0) return null;
+			return matching.some((item) => item.approvalCount > 0) ? 'approval' : 'working';
+		}
+		if (act.source === 'kanban') {
 			return act.status;
 		}
 		if (act.source === 'chat') {
@@ -395,6 +399,13 @@
 	}
 
 	function activityTooltip(act: AgentActivity): string {
+		if (act.activeCards.length > 1) {
+			return act.activeCards
+				.map((item) =>
+					item.cardSeq && item.cardTitle ? `#${item.cardSeq} · ${item.cardTitle}` : item.cardId
+				)
+				.join('\n');
+		}
 		if (act.cardSeq && act.cardTitle) return `#${act.cardSeq} · ${act.cardTitle}`;
 		if (act.status === 'working') return t('myaaw.teams.status_working');
 		if (act.status === 'approval') return t('myaaw.teams.status_approval');
@@ -745,7 +756,11 @@
 								></span>
 								<span class="relative inline-flex size-1.5 rounded-full bg-blue-500"></span>
 							</span>
-							<span>{t('myaaw.teams.status_working')}</span>
+							<span>
+								{t('myaaw.teams.status_working')}{#if activity.activeCards.length > 1}
+									· {activity.activeCards.length}
+								{/if}
+							</span>
 						{:else if activity.status === 'approval'}
 							<ShieldAlert class="size-2.5 shrink-0 text-amber-600 dark:text-amber-400" />
 							<span>{t('myaaw.teams.status_approval')}</span>
