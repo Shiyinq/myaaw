@@ -10,7 +10,7 @@ Myaaw offers four multi-agent collaboration mechanisms. Pick the one that matche
 
 | Mechanism | Who orchestrates | Execution model | Visibility to user | Best for |
 | :--- | :--- | :--- | :--- | :--- |
-| **Teams & Kanban** (`cockpit`) | Control Plane (`CockpitService` + Kanban Dispatcher) + agents via built-in `kanban` tool | Asynchronous & parallel across agents **and per agent** (up to 4 concurrent cards per agent by default); agentic ordering/self-blocking + dependency DAG + review gate + origin-chat reporting | Cockpit Overview, Teams graph (`Working · N` + per-card live session links), Kanban board/inspector (1-click live transcript, queue/retry banners), plus full transcripts in Chat History (`Kanban #<seq>`) | End-to-end delegated engineering/research workflows: break down tasks, run independent cards in parallel, let agents self-block conflicting edits, enforce review before done, unblock downstream cards automatically |
+| **Teams & Kanban** (`cockpit`) | Control Plane (`CockpitService` + Kanban Dispatcher) + agents via built-in `kanban` tool | Asynchronous & parallel across agents **and per agent** (configurable team default of 8 concurrent cards + per-agent overrides); agentic ordering/self-blocking + dependency DAG + review gate + origin-chat reporting | Cockpit Overview, Teams graph (`Working · N` + per-card live session links + concurrency settings), Kanban board/inspector (collapsible/auto-minimizing empty columns, 1-click live transcript, queue/retry banners), plus full transcripts in Chat History (`Kanban #<seq>`) | End-to-end delegated engineering/research workflows: break down tasks, run independent cards in parallel, let agents self-block conflicting edits, enforce review before done, unblock downstream cards automatically |
 | **Group Chat** (`groups`) | Control Plane (`GroupService`) | Sequential turn-based discussion in one shared room via `@mentions` | Shared multi-speaker chat room (`/app/groups/:id`) | Brainstorming, design debates, multi-perspective reviews where you want to watch and steer every reply |
 | **A2A / Contacts** (`a2a_contact`) | Calling agent over HTTP (A2A v1.0) | Direct request/response to a local or remote agent | Tool call inside a 1-on-1 chat | Point-to-point handoff across local or remote hosts without a board or shared room |
 | **Subagents** (`subagent`) | Parent agent spawns an internal worker run | Background child run inside the same agent | `<trigger kind="subagent">` completion notice | Splitting short background subtasks within a single agent's own identity and tools |
@@ -19,7 +19,7 @@ Myaaw offers four multi-agent collaboration mechanisms. Pick the one that matche
 
 ## 2. Architecture
 
-Teams & Kanban preserves Myaaw's core isolation invariant (**one process = one isolated agent**, see [Multi-Agent Guide](multi-agent.md)). Agents never read another agent's private database or `~/.myaaw/agents/<other>/` directory. All Team topology, Kanban cards, dependencies, comments, trigger queues, and SSE event logs live in the Control Plane's SQLite database (`~/.myaaw/controlplane/controlplane.db`, schema v9), which is automatically included in `myaaw backup`.
+Teams & Kanban preserves Myaaw's core isolation invariant (**one process = one isolated agent**, see [Multi-Agent Guide](multi-agent.md)). Agents never read another agent's private database or `~/.myaaw/agents/<other>/` directory. All Team topology, Kanban cards, dependencies, comments, trigger queues, and SSE event logs live in the Control Plane's SQLite database (`~/.myaaw/controlplane/controlplane.db`, schema v10), which is automatically included in `myaaw backup`.
 
 ```mermaid
 flowchart LR
@@ -75,9 +75,11 @@ flowchart TD
 - **Root node (`user`)**: Always exists and cannot be deleted or targeted as a child. Agents connected directly from `user` are the team's entry leads and automatically appear under **Kanban** in the Cockpit sidebar (`/app/cockpit/chat`).
 - **Directed Acyclic Graph (DAG)**: Multi-tier hierarchies and shared specialists (an agent reporting to multiple leads) are allowed, while self-loops and cycles are rejected server-side.
 - **Metadata**:
-  - **Edge `label` (Nickname / Role)**: Shown on the diagram and injected into the agent's `<team>` block (e.g., `Orchestrator`, `Coder`).
-  - **Edge `hint` (Delegation hint)**: Optional routing note shown to the parent agent so it knows *when* to delegate to that child (applies to `agent → agent` edges).
-  - **Node `instructions`**: Optional role-specific guidance layered on top of the agent's own `SOUL.md` and `AGENTS.md`.
+  - **Root profile (`display_name` & `description`)**: Optional custom display name (max `20` chars) and subtitle (max `160` chars) shown on the Root `user` card.
+  - **Edge `label` (Nickname / Role)**: Shown on the diagram and injected into the agent's `<team>` block (e.g., `Orchestrator`, `Coder`; max `20` chars).
+  - **Edge `hint` (Delegation hint)**: Optional routing note shown to the parent agent so it knows *when* to delegate to that child (applies to `agent → agent` edges; max `280` chars).
+  - **Node `instructions`**: Optional role-specific guidance layered on top of the agent's own `SOUL.md` and `AGENTS.md` (max `2000` chars).
+  - **Parallel card limits**: Team-wide `default_max_concurrent_cards` (stored on `team_diagrams`, default **`8`**, range `1–50`, editable on the Root node in Teams Inspector) plus optional per-agent `max_concurrent_cards` overrides on `team_nodes` (`0` = follow team default, `1–50` = custom cap, e.g. `1` for `computer_use` or strict rate-limit agents). Changes take effect immediately without restarting the Control Plane or agent daemons.
 
 ### 1-Hop `<team>` Context Injection
 
@@ -167,9 +169,9 @@ sequenceDiagram
 
 ### Dispatcher Guardrails & Agentic Parallelism
 
-- **Parallel by default per agent (up to 4 concurrent cards, serial per individual card)**:
-  - Distinct agents (`researcher`, `coder`) run simultaneously, **and** a single agent can execute up to **4 cards concurrently** in isolated conversations (`scope: kanban:<project_id>:<seq>`). Only triggers targeting the exact same card are serialized via a per-card lock (`cardLocks`).
-  - If an agent exceeds the 4-card safety cap, extra cards wait in a visible **`Queued`** state (`run_state.queued: true`) until a slot frees up.
+- **Parallel by default per agent (configurable global default `8` + per-agent overrides, serial per individual card)**:
+  - Distinct agents (`researcher`, `coder`) run simultaneously, **and** a single agent executes multiple cards concurrently in isolated conversations (`scope: kanban:<project_id>:<seq>`) up to its effective limit (`team_nodes.max_concurrent_cards` if `> 0`, otherwise `team_diagrams.default_max_concurrent_cards`, defaulting to **`8`**). Only triggers targeting the exact same card are serialized via a per-card lock (`cardLocks`).
+  - If an agent exceeds its concurrent cap, extra cards wait in a visible **`Queued`** state (`run_state.queued: true`) until a slot frees up — and raising either the global team default or that agent's override wakes queued cards immediately in real time.
 - **Agentic ordering & conflict avoidance (`blocked_by` + self-blocking)**:
   - **Manager / Lead decides upfront**: When delegating dependent work (or cards that edit overlapping files in the same repository), the manager sets `blocked_by` on `create_card` so downstream cards start in `blocked` and auto-unblock when their prerequisites reach `done`. Independent cards without `blocked_by` run in parallel automatically.
   - **Worker decides at runtime**: When the dispatcher wakes an agent for a work trigger (`assigned`, `unblocked`, `revision_requested`), it injects a list of all other `in_progress` cards currently assigned to that same agent (including each card's `working_dir`) along with a `Parallelism check:` instruction. If the new card edits conflicting files or depends on a sibling in-flight card, the worker immediately calls `kanban(action="move_status", status="blocked", blocked_by=[...])` to wait safely until that sibling reaches `done`; otherwise it proceeds in parallel.
@@ -245,8 +247,9 @@ Agents connected directly under Root (`You`) in the Team graph appear automatica
 
 | Endpoint | Description |
 | :--- | :--- |
-| `GET /cockpit/teams` | Read the active Team diagram (`default-team`) |
-| `PUT /cockpit/teams/nodes/:nodeId`, `DELETE /cockpit/teams/nodes/:nodeId` | Upsert node position/instructions or remove an agent from the Team |
+| `GET /cockpit/teams` | Read the active Team diagram (`default-team`), including `default_max_concurrent_cards` |
+| `PATCH /cockpit/teams/settings` | Update team-wide settings (`default_max_concurrent_cards`, `1–50`, default `8`) |
+| `PUT /cockpit/teams/nodes/:nodeId`, `DELETE /cockpit/teams/nodes/:nodeId` | Upsert node profile/position/instructions/`max_concurrent_cards` (`0` = inherit team default) or remove an agent from the Team |
 | `PATCH /cockpit/teams/layout` | Bulk-save canvas coordinates for Team nodes |
 | `POST /cockpit/teams/edges`, `PATCH /cockpit/teams/edges/:edgeId`, `DELETE /cockpit/teams/edges/:edgeId` | Create, edit (`label`, `hint`), or delete delegation links |
 | `GET /cockpit/kanban/projects`, `POST /cockpit/kanban/projects` | List or create Kanban projects (optional `working_dir`) |

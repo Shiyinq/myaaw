@@ -62,7 +62,7 @@ For architecture, lifecycle diagrams, dispatcher guardrails, and Cockpit UI deta
 
 ### Delegate a Card (Parallel by Default)
 
-Independent cards assigned to the same agent run in parallel (up to 4 concurrent cards per agent):
+Independent cards assigned to the same agent run in parallel (up to the team default of 8 concurrent cards or the agent's per-node override in Cockpit Teams):
 
 ```json
 {

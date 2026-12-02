@@ -1985,18 +1985,19 @@ curl -X PATCH http://localhost:9000/settings \
 
 ## 26. Cockpit (Teams & Kanban)
 
-Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v9). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v10). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
 
 ### Team endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/cockpit/teams` | return the active Team graph (`nodes` and `edges`) |
-| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`display_name`, `description`, `x`, `y`, `instructions`) |
+| `GET` | `/cockpit/teams` | return the active Team graph (`diagram_id`, `default_max_concurrent_cards`, `nodes`, and `edges`) |
+| `PATCH` | `/cockpit/teams/settings` | update team-wide settings (`default_max_concurrent_cards`, `1–50`, default `8`) — takes effect live without restart |
+| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`display_name` max 20 chars, `description` max 160 chars, `x`, `y`, `instructions` max 2000 chars, `max_concurrent_cards` where `0` follows team default or `1–50`) |
 | `DELETE` | `/cockpit/teams/nodes/:nodeId` | remove an agent node and its incident edges (root `user` cannot be deleted) |
 | `PATCH` | `/cockpit/teams/layout` | persist `{nodes: [{id, x, y}]}` canvas coordinates in bulk |
-| `POST` | `/cockpit/teams/edges` | create a directed delegation edge `{parent, child, label?, hint?}` (DAG-validated) |
-| `PATCH` | `/cockpit/teams/edges/:edgeId` | update an edge's `label` or `hint` |
+| `POST` | `/cockpit/teams/edges` | create a directed delegation edge `{parent, child, label?, hint?}` (DAG-validated; `label` max 20 chars, `hint` max 280 chars) |
+| `PATCH` | `/cockpit/teams/edges/:edgeId` | update an edge's `label` (max 20 chars) or `hint` (max 280 chars) |
 | `DELETE` | `/cockpit/teams/edges/:edgeId` | remove a delegation edge |
 
 ### Kanban endpoints
@@ -2020,7 +2021,7 @@ Cockpit manages the single Team delegation DAG (`default-team`) and multi-projec
 ### Real-time SSE, Parallel Execution & Shared Workspace
 
 - **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes, `kanban.updated` whenever projects, cards, comments, or live `card.run_state` change, and `agent.activity` whenever any agent starts or finishes a turn (`busy`, `active_runs`, `channel`, `scope`, `trigger`).
-- **Live `CardRunState` (`run_states[cardId]` / `run_state`):** tracks `running`, `queued` (waiting behind the per-agent safety cap of 4 concurrent cards), `agent`, `conversation_id` (populated immediately once the agent emits `event: conversation`), `trigger_type` (`assigned`, `unblocked`, `revision_requested`, `question`, `card_ready_for_review`, `origin_report`), `request_id`, `waiting_offline`, `retry_count`, `max_retries`, `next_retry_at`, `last_error`, and `pending_approvals`.
-- **Parallel per-agent execution:** up to 4 cards per agent run concurrently in isolated sessions (`scope: "kanban:<project_id>:<seq>"`), while triggers for the same card are serialized. Active triggers renew their SQLite lease via heartbeat and expire superseded pending triggers when a card moves to `review` or `done`.
+- **Live `CardRunState` (`run_states[cardId]` / `run_state`):** tracks `running`, `queued` (waiting behind the agent's effective parallel card cap), `agent`, `conversation_id` (populated immediately once the agent emits `event: conversation`), `trigger_type` (`assigned`, `unblocked`, `revision_requested`, `question`, `card_ready_for_review`, `origin_report`), `request_id`, `waiting_offline`, `retry_count`, `max_retries`, `next_retry_at`, `last_error`, and `pending_approvals`.
+- **Parallel per-agent execution:** cards run concurrently per agent in isolated sessions (`scope: "kanban:<project_id>:<seq>"`) up to `team_nodes.max_concurrent_cards` (when `> 0`) or `team_diagrams.default_max_concurrent_cards` (default **`8`**), while triggers for the same card are serialized. Raising either limit wakes queued cards immediately. Active triggers renew their SQLite lease via heartbeat and expire superseded pending triggers when a card moves to `review` or `done`.
 - **Working directory fallback:** when a Kanban project/card does not configure an explicit `working_dir`, the dispatcher lazily creates and attaches `~/.myaaw/shared/kanban/<project_id>` as the card conversation's `working_dir` (preserving each agent's own `home/workspace/`).
 - **Conversations visibility:** isolated Kanban card sessions use `scope: "kanban:<project_id>:<seq>"` and appear in the agent's conversation list alongside Telegram/Discord scopes so users can inspect full transcripts and resolve pending approvals from either Cockpit or Chat.

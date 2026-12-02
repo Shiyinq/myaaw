@@ -9592,7 +9592,7 @@ const docTemplatecontrolplane = `{
                 "summary": "Create team edge",
                 "parameters": [
                     {
-                        "description": "Edge definition",
+                        "description": "Edge definition (label max 20 chars, hint max 280 chars)",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9695,7 +9695,7 @@ const docTemplatecontrolplane = `{
                         "required": true
                     },
                     {
-                        "description": "Edge patch",
+                        "description": "Edge patch (label max 20 chars, hint max 280 chars)",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -9811,7 +9811,7 @@ const docTemplatecontrolplane = `{
                         "required": true
                     },
                     {
-                        "description": "Node patch (display_name, description, position, and/or instructions)",
+                        "description": "Node patch (display_name max 20 chars, description max 160 chars, position, instructions max 2000 chars, and/or max_concurrent_cards 0=team default or 1-50)",
                         "name": "request",
                         "in": "body",
                         "schema": {
@@ -9870,6 +9870,56 @@ const docTemplatecontrolplane = `{
                             "additionalProperties": {
                                 "type": "boolean"
                             }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/teams/settings": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Update Cockpit team settings",
+                "parameters": [
+                    {
+                        "description": "Team settings patch (default_max_concurrent_cards: 1-50, default 8)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/teams.SettingsPatch"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/teams.Settings"
                         }
                     },
                     "400": {
@@ -18576,6 +18626,9 @@ const docTemplatecontrolplane = `{
         "teams.Graph": {
             "type": "object",
             "properties": {
+                "default_max_concurrent_cards": {
+                    "type": "integer"
+                },
                 "diagram_id": {
                     "type": "string"
                 },
@@ -18622,6 +18675,9 @@ const docTemplatecontrolplane = `{
                 "instructions": {
                     "type": "string"
                 },
+                "max_concurrent_cards": {
+                    "type": "integer"
+                },
                 "updated_at": {
                     "type": "string"
                 },
@@ -18645,11 +18701,36 @@ const docTemplatecontrolplane = `{
                 "instructions": {
                     "type": "string"
                 },
+                "max_concurrent_cards": {
+                    "type": "integer"
+                },
                 "x": {
                     "type": "number"
                 },
                 "y": {
                     "type": "number"
+                }
+            }
+        },
+        "teams.Settings": {
+            "type": "object",
+            "properties": {
+                "default_max_concurrent_cards": {
+                    "type": "integer"
+                },
+                "diagram_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "teams.SettingsPatch": {
+            "type": "object",
+            "properties": {
+                "default_max_concurrent_cards": {
+                    "type": "integer"
                 }
             }
         },

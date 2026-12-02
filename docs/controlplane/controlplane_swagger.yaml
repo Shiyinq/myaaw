@@ -4609,6 +4609,8 @@ definitions:
     type: object
   teams.Graph:
     properties:
+      default_max_concurrent_cards:
+        type: integer
       diagram_id:
         type: string
       edges:
@@ -4639,6 +4641,8 @@ definitions:
         type: string
       instructions:
         type: string
+      max_concurrent_cards:
+        type: integer
       updated_at:
         type: string
       x:
@@ -4654,10 +4658,26 @@ definitions:
         type: string
       instructions:
         type: string
+      max_concurrent_cards:
+        type: integer
       x:
         type: number
       "y":
         type: number
+    type: object
+  teams.Settings:
+    properties:
+      default_max_concurrent_cards:
+        type: integer
+      diagram_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  teams.SettingsPatch:
+    properties:
+      default_max_concurrent_cards:
+        type: integer
     type: object
   teams.UpdateEdgeInput:
     properties:
@@ -10877,7 +10897,7 @@ paths:
       consumes:
       - application/json
       parameters:
-      - description: Edge definition
+      - description: Edge definition (label max 20 chars, hint max 280 chars)
         in: body
         name: request
         required: true
@@ -10942,7 +10962,7 @@ paths:
         name: edgeId
         required: true
         type: string
-      - description: Edge patch
+      - description: Edge patch (label max 20 chars, hint max 280 chars)
         in: body
         name: request
         required: true
@@ -11044,7 +11064,9 @@ paths:
         name: nodeId
         required: true
         type: string
-      - description: Node patch (display_name, description, position, and/or instructions)
+      - description: Node patch (display_name max 20 chars, description max 160 chars,
+          position, instructions max 2000 chars, and/or max_concurrent_cards 0=team
+          default or 1-50)
         in: body
         name: request
         schema:
@@ -11067,6 +11089,38 @@ paths:
       security:
       - BearerAuth: []
       summary: Upsert team node
+      tags:
+      - Cockpit
+  /cockpit/teams/settings:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: 'Team settings patch (default_max_concurrent_cards: 1-50, default
+          8)'
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/teams.SettingsPatch'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/teams.Settings'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update Cockpit team settings
       tags:
       - Cockpit
   /events:
