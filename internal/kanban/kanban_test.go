@@ -356,3 +356,160 @@ func TestBlockedNeedsAttentionNotifiesOriginChat(t *testing.T) {
 		t.Fatalf("expected origin_report trigger for main after assignee moved card to blocked, got %+v", triggers)
 	}
 }
+
+func TestMoveBlockedRaceGuardWhenBlockersAlreadyDone(t *testing.T) {
+	st := newTestKanbanStore(t)
+
+	c1, err := st.CreateCard("user", CreateCardInput{Title: "First task", Assignee: "be"})
+	if err != nil {
+		t.Fatalf("CreateCard c1: %v", err)
+	}
+	if _, err := st.SubmitResult("be", c1.Seq, SubmitResultInput{Status: StatusDone, ResultSummary: "done"}); err != nil {
+		t.Fatalf("SubmitResult c1: %v", err)
+	}
+	doneC1, err := st.ReviewCard("user", c1.Seq, ReviewCardInput{Decision: "approve"})
+	if err != nil {
+		t.Fatalf("ReviewCard c1: %v", err)
+	}
+	if doneC1.Status != StatusDone {
+		t.Fatalf("expected c1 status=done after review approval, got %s", doneC1.Status)
+	}
+
+	c2, err := st.CreateCard("user", CreateCardInput{Title: "Second task", Assignee: "be"})
+	if err != nil {
+		t.Fatalf("CreateCard c2: %v", err)
+	}
+	if _, err := st.MarkCardInProgress(c2.Seq, "be", "conv-2"); err != nil {
+		t.Fatalf("MarkCardInProgress c2: %v", err)
+	}
+
+	// Simulate race: c2 tries to self-block on c1 right after c1 already reached done.
+	blocked := StatusBlocked
+	blockers := []string{c1.ID}
+	updated, err := st.UpdateCard("be", c2.Seq, UpdateCardInput{
+		Status:    &blocked,
+		BlockedBy: &blockers,
+	})
+	if err != nil {
+		t.Fatalf("UpdateCard c2: %v", err)
+	}
+	if updated.Status != StatusInProgress {
+		t.Fatalf("expected c2 to remain in_progress when all blockers are done, got %s", updated.Status)
+	}
+}
+
+func TestManagerMoveToInProgressWakesAssignee(t *testing.T) {
+	st := newTestKanbanStore(t)
+
+	// Draft card in backlog has no trigger yet.
+	c, err := st.CreateCard("user", CreateCardInput{
+		Title:    "Parallel web task",
+		Assignee: "be",
+		Status:   StatusBacklog,
+	})
+	if err != nil {
+		t.Fatalf("CreateCard: %v", err)
+	}
+
+	// Manager/user moves card directly from backlog -> in_progress without changing assignee.
+	inProg := StatusInProgress
+	if _, err := st.UpdateCard("user", c.Seq, UpdateCardInput{Status: &inProg}); err != nil {
+		t.Fatalf("UpdateCard in_progress: %v", err)
+	}
+
+	triggers, err := st.ClaimReadyTriggers(10, time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimReadyTriggers: %v", err)
+	}
+	found := false
+	for _, tr := range triggers {
+		if tr.CardSeq == c.Seq && tr.TargetActor == "be" && tr.TriggerType == TriggerAssigned {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected TriggerAssigned for be when moved to in_progress, got %+v", triggers)
+	}
+}
+
+func TestSubmitAndApproveExpirePendingTriggersAndLeaseRenews(t *testing.T) {
+	st := newTestKanbanStore(t)
+
+	c, err := st.CreateCard("user", CreateCardInput{
+		Title:    "Build landing page",
+		Assignee: "be",
+		Status:   StatusTodo,
+	})
+	if err != nil {
+		t.Fatalf("CreateCard: %v", err)
+	}
+
+	// SubmitResult moves the card to review and must expire any lingering pending work triggers.
+	rev, err := st.SubmitResult("be", c.Seq, SubmitResultInput{
+		Status:        StatusDone,
+		ResultSummary: "Done",
+	})
+	if err != nil {
+		t.Fatalf("SubmitResult: %v", err)
+	}
+	if rev.Status != StatusReview {
+		t.Fatalf("expected review, got %s", rev.Status)
+	}
+
+	// Enqueue a question while in review, then approve the card to done.
+	if _, err := st.AddComment("user", c.Seq, CreateCommentInput{
+		Kind:        CommentQuestion,
+		TargetActor: "be",
+		Body:        "Any update?",
+	}); err != nil {
+		t.Fatalf("AddComment: %v", err)
+	}
+	doneCard, err := st.ReviewCard("user", c.Seq, ReviewCardInput{Decision: ReviewApprove})
+	if err != nil {
+		t.Fatalf("ReviewCard: %v", err)
+	}
+	if doneCard.Status != StatusDone {
+		t.Fatalf("expected done, got %s", doneCard.Status)
+	}
+
+	// No pending work or pre-approval question triggers should remain claimable.
+	claimed, err := st.ClaimReadyTriggers(10, time.Minute)
+	if err != nil {
+		t.Fatalf("ClaimReadyTriggers: %v", err)
+	}
+	for _, tr := range claimed {
+		if tr.CardSeq == c.Seq && (tr.TriggerType == TriggerAssigned || tr.TriggerType == TriggerQuestion) {
+			t.Fatalf("expected stale pre-completion trigger %s to not be claimed after done", tr.TriggerType)
+		}
+	}
+
+	// Verify RenewTriggerLease and GetTriggerStatus work on an active running trigger.
+	c2, err := st.CreateCard("user", CreateCardInput{
+		Title:    "Long running card",
+		Assignee: "be",
+		Status:   StatusTodo,
+	})
+	if err != nil {
+		t.Fatalf("CreateCard c2: %v", err)
+	}
+	batch, err := st.ClaimReadyTriggers(10, 5*time.Second)
+	if err != nil || len(batch) == 0 {
+		t.Fatalf("ClaimReadyTriggers c2: err=%v len=%d", err, len(batch))
+	}
+	var activeID int64
+	for _, tr := range batch {
+		if tr.CardSeq == c2.Seq {
+			activeID = tr.ID
+		}
+	}
+	if activeID == 0 {
+		t.Fatalf("did not claim trigger for c2: %+v", batch)
+	}
+	if err := st.RenewTriggerLease(activeID, 15*time.Minute); err != nil {
+		t.Fatalf("RenewTriggerLease: %v", err)
+	}
+	status, err := st.GetTriggerStatus(activeID)
+	if err != nil || status != TriggerStatusRunning {
+		t.Fatalf("GetTriggerStatus = %q err=%v, want running", status, err)
+	}
+}

@@ -1009,6 +1009,18 @@ func (s *Store) UpdateCard(caller string, seq int64, in UpdateCardInput) (Card, 
 		next.Status = StatusBlocked
 		statusChanged = next.Status != cur.Status
 	}
+	// Race guard: if a caller sets status=blocked with explicit blocked_by
+	// dependencies, but every referenced blocker already reached done before this
+	// transaction committed, never strand the card in blocked — stay in_progress
+	// (if mid-execution) or transition to todo so it proceeds immediately.
+	if !hasUnfinishedBlocker && len(nextBlockers) > 0 && in.BlockedBy != nil && next.Status == StatusBlocked {
+		if cur.Status == StatusInProgress {
+			next.Status = StatusInProgress
+		} else {
+			next.Status = StatusTodo
+		}
+		statusChanged = next.Status != cur.Status
+	}
 
 	if assigneeChanged || (statusChanged && (next.Status == StatusBacklog || IsTerminalStatus(next.Status))) {
 		if _, err = tx.Exec(`
@@ -1040,12 +1052,13 @@ func (s *Store) UpdateCard(caller string, seq int64, in UpdateCardInput) (Card, 
 		return Card{}, err
 	}
 
-	// Enqueue wake-up trigger if card entered actionable todo state or changed assignee while active.
+	// Enqueue wake-up trigger if card entered actionable todo state, was moved
+	// directly into in_progress by a manager/user, or changed assignee while active.
 	shouldWakeAssignee := false
 	if next.Assignee != "" && !hasUnfinishedBlocker {
 		if next.Status == StatusTodo && (assigneeChanged || cur.Status != StatusTodo) {
 			shouldWakeAssignee = true
-		} else if next.Status == StatusInProgress && assigneeChanged {
+		} else if next.Status == StatusInProgress && (assigneeChanged || (cur.Status != StatusInProgress && caller != next.Assignee)) {
 			shouldWakeAssignee = true
 		}
 	}
@@ -1153,6 +1166,18 @@ func (s *Store) SubmitResult(caller string, seq int64, in SubmitResultInput) (Ca
 		return Card{}, err
 	}
 
+	// Cancel any lingering pending work triggers so stale retries cannot re-wake
+	// the assignee after work has been submitted for review or completed.
+	if _, err = tx.Exec(`
+		UPDATE kanban_triggers
+		SET status = ?, updated_at = ?
+		WHERE card_seq = ? AND status = ? AND trigger_type IN (?, ?, ?)`,
+		TriggerStatusStale, now, seq, TriggerStatusPending,
+		TriggerAssigned, TriggerUnblocked, TriggerRevisionRequested,
+	); err != nil {
+		return Card{}, err
+	}
+
 	if next.Status == StatusDone {
 		if err = unblockDependentsTx(tx, seq, now); err != nil {
 			return Card{}, err
@@ -1222,6 +1247,16 @@ func (s *Store) ReviewCard(caller string, seq int64, in ReviewCardInput) (Card, 
 			SET status = ?, review_feedback = '', version = ?, updated_at = ?
 			WHERE seq = ?`,
 			string(next.Status), next.Version, next.UpdatedAt, seq,
+		); err != nil {
+			return Card{}, err
+		}
+		// Expire any pre-approval pending triggers (work, review, or pre-completion
+		// questions) before enqueuing any post-approval notifications.
+		if _, err = tx.Exec(`
+			UPDATE kanban_triggers
+			SET status = ?, updated_at = ?
+			WHERE card_seq = ? AND status = ?`,
+			TriggerStatusStale, now, seq, TriggerStatusPending,
 		); err != nil {
 			return Card{}, err
 		}
@@ -1620,6 +1655,35 @@ func (s *Store) ClaimReadyTriggers(limit int, leaseDuration time.Duration) ([]Tr
 		return nil, err
 	}
 	return claimed, nil
+}
+
+// RenewTriggerLease extends the lease of a currently running trigger so
+// long-running agent turns or approval waits are not reclaimed as abandoned.
+func (s *Store) RenewTriggerLease(id int64, leaseDuration time.Duration) error {
+	if leaseDuration <= 0 {
+		leaseDuration = 5 * time.Minute
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	nowTime := time.Now().UTC()
+	now := nowTime.Format(time.RFC3339)
+	leaseUntil := nowTime.Add(leaseDuration).Format(time.RFC3339)
+	_, err := s.db.Exec(`
+		UPDATE kanban_triggers
+		SET lease_until = ?, updated_at = ?
+		WHERE id = ? AND status = ?`,
+		leaseUntil, now, id, TriggerStatusRunning,
+	)
+	return err
+}
+
+// GetTriggerStatus returns the current status of a trigger row.
+func (s *Store) GetTriggerStatus(id int64) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var status string
+	err := s.db.QueryRow(`SELECT status FROM kanban_triggers WHERE id = ?`, id).Scan(&status)
+	return status, err
 }
 
 // CompleteTrigger updates a leased trigger's status (done, pending with backoff,

@@ -40,10 +40,15 @@ type CardPendingApproval struct {
 // CardRunState tracks the live runtime execution status of a single Kanban card.
 type CardRunState struct {
 	Running          bool                  `json:"running"`
+	Queued           bool                  `json:"queued,omitempty"`
 	Agent            string                `json:"agent,omitempty"`
+	ConversationID   string                `json:"conversation_id,omitempty"`
 	TriggerType      string                `json:"trigger_type,omitempty"`
 	RequestID        string                `json:"request_id,omitempty"`
 	WaitingOffline   bool                  `json:"waiting_offline,omitempty"`
+	RetryCount       int                   `json:"retry_count,omitempty"`
+	MaxRetries       int                   `json:"max_retries,omitempty"`
+	NextRetryAt      string                `json:"next_retry_at,omitempty"`
 	LastError        string                `json:"last_error,omitempty"`
 	PendingApprovals []CardPendingApproval `json:"pending_approvals,omitempty"`
 }
@@ -81,10 +86,12 @@ type CockpitService struct {
 
 	wakeCh chan struct{}
 
-	mu         sync.Mutex
-	runStates  map[int64]CardRunState
-	activeRuns map[int64]*activeCardRun
-	agentLocks map[string]chan struct{}
+	mu               sync.Mutex
+	runStates        map[int64]CardRunState
+	activeRuns       map[int64]*activeCardRun
+	inFlightTriggers map[int64]struct{}
+	cardLocks        map[int64]chan struct{}
+	agentLocks       map[string]chan struct{}
 
 	globalMu   sync.Mutex
 	globalSubs map[chan CockpitSSEEvent]struct{}
@@ -127,9 +134,11 @@ func NewCockpitServiceWithStores(
 		httpClient: httpClient,
 		stopClient: stopClient,
 		wakeCh:     make(chan struct{}, 1),
-		runStates:  make(map[int64]CardRunState),
-		activeRuns: make(map[int64]*activeCardRun),
-		agentLocks: make(map[string]chan struct{}),
+		runStates:        make(map[int64]CardRunState),
+		activeRuns:       make(map[int64]*activeCardRun),
+		inFlightTriggers: make(map[int64]struct{}),
+		cardLocks:        make(map[int64]chan struct{}),
+		agentLocks:       make(map[string]chan struct{}),
 		globalSubs: make(map[chan CockpitSSEEvent]struct{}),
 	}
 }
@@ -529,6 +538,31 @@ func (s *CockpitService) clearOfflineState(seq int64) {
 		s.runStates[seq] = st
 	}
 	s.mu.Unlock()
+}
+
+func (s *CockpitService) setCardConversationID(projectID string, seq int64, convID string) {
+	convID = strings.TrimSpace(convID)
+	if convID == "" {
+		return
+	}
+	s.mu.Lock()
+	st := cloneCardRunState(s.runStates[seq])
+	if st.ConversationID == convID {
+		s.mu.Unlock()
+		return
+	}
+	st.ConversationID = convID
+	s.runStates[seq] = st
+	s.mu.Unlock()
+	s.emitGlobal(CockpitSSEEvent{
+		Name: "kanban.updated",
+		Data: map[string]any{
+			"kind":       "card.run_state",
+			"project_id": projectID,
+			"card_id":    kanban.FormatCardID(seq),
+			"run_state":  st,
+		},
+	})
 }
 
 func (s *CockpitService) upsertCardApproval(projectID string, seq int64, approval CardPendingApproval) {

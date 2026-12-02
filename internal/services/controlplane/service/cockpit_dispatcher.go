@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"myaaw/internal/agentdir"
@@ -20,17 +21,19 @@ import (
 )
 
 const (
-	cockpitDataVersionInterval = 500 * time.Millisecond
-	cockpitSweepInterval       = 10 * time.Second
-	cockpitTriggerLease        = 10 * time.Minute
-	cockpitClaimBatchSize      = 8
+	cockpitDataVersionInterval   = 500 * time.Millisecond
+	cockpitSweepInterval         = 10 * time.Second
+	cockpitTriggerLease          = 10 * time.Minute
+	cockpitClaimBatchSize        = 8
+	cockpitMaxConcurrentPerAgent = 4
 )
 
 // StartDispatcher launches the background Kanban Dispatcher inside Control
 // Plane. It watches for both in-memory WebUI mutations (0ms) and cross-process
 // SQLite writes from agent tools / mcp-bridge via O(1) PRAGMA data_version
 // checks (500ms), fans out live SSE events, and executes ready card triggers
-// concurrently across distinct agents (serially per agent).
+// concurrently (up to cockpitMaxConcurrentPerAgent cards per agent, serially
+// per individual card).
 func (s *CockpitService) StartDispatcher(ctx context.Context) {
 	s.startDispatcherWithIntervals(ctx, cockpitDataVersionInterval, cockpitSweepInterval)
 }
@@ -128,19 +131,36 @@ func (s *CockpitService) drainTriggers(ctx context.Context) {
 	}
 }
 
+func (s *CockpitService) cardSlot(cardSeq int64) chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cardLocks == nil {
+		s.cardLocks = make(map[int64]chan struct{})
+	}
+	slot, ok := s.cardLocks[cardSeq]
+	if !ok {
+		slot = make(chan struct{}, 1)
+		s.cardLocks[cardSeq] = slot
+	}
+	return slot
+}
+
 func (s *CockpitService) agentSlot(agentName string) chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.agentLocks == nil {
+		s.agentLocks = make(map[string]chan struct{})
+	}
 	slot, ok := s.agentLocks[agentName]
 	if !ok {
-		slot = make(chan struct{}, 1)
+		slot = make(chan struct{}, cockpitMaxConcurrentPerAgent)
 		s.agentLocks[agentName] = slot
 	}
 	return slot
 }
 
-func (s *CockpitService) acquireAgentSlot(ctx context.Context, agentName string) (func(), bool) {
-	slot := s.agentSlot(agentName)
+func (s *CockpitService) acquireCardSlot(ctx context.Context, cardSeq int64) (func(), bool) {
+	slot := s.cardSlot(cardSeq)
 	select {
 	case slot <- struct{}{}:
 		return func() { <-slot }, true
@@ -149,13 +169,104 @@ func (s *CockpitService) acquireAgentSlot(ctx context.Context, agentName string)
 	}
 }
 
+func (s *CockpitService) acquireAgentSlot(ctx context.Context, tr kanban.Trigger) (func(), bool) {
+	slot := s.agentSlot(tr.TargetActor)
+	// Fast path: acquire immediately without emitting a transient queued state.
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, true
+	default:
+	}
+
+	// Agent reached its concurrent safety cap: surface Queued state until a slot frees.
+	s.setCardRunState(tr.ProjectID, tr.CardSeq, CardRunState{
+		Running:     false,
+		Queued:      true,
+		Agent:       tr.TargetActor,
+		TriggerType: tr.TriggerType,
+	})
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, true
+	case <-ctx.Done():
+		s.setCardRunState(tr.ProjectID, tr.CardSeq, CardRunState{Running: false})
+		return nil, false
+	}
+}
+
+func (s *CockpitService) beginInFlightTrigger(id int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.inFlightTriggers == nil {
+		s.inFlightTriggers = make(map[int64]struct{})
+	}
+	if _, exists := s.inFlightTriggers[id]; exists {
+		return false
+	}
+	s.inFlightTriggers[id] = struct{}{}
+	return true
+}
+
+func (s *CockpitService) endInFlightTrigger(id int64) {
+	s.mu.Lock()
+	delete(s.inFlightTriggers, id)
+	s.mu.Unlock()
+}
+
+func (s *CockpitService) startTriggerLeaseHeartbeat(ctx context.Context, triggerID int64) func() {
+	interval := cockpitTriggerLease / 3
+	if interval < time.Second {
+		interval = time.Second
+	}
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_ = s.kanban.RenewTriggerLease(triggerID, cockpitTriggerLease)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() { close(done) })
+	}
+}
+
 func (s *CockpitService) executeTrigger(ctx context.Context, tr kanban.Trigger) {
-	release, ok := s.acquireAgentSlot(ctx, tr.TargetActor)
+	if !s.beginInFlightTrigger(tr.ID) {
+		return
+	}
+	defer s.endInFlightTrigger(tr.ID)
+
+	stopHeartbeat := s.startTriggerLeaseHeartbeat(ctx, tr.ID)
+	defer stopHeartbeat()
+
+	releaseCard, ok := s.acquireCardSlot(ctx, tr.CardSeq)
 	if !ok {
 		_ = s.kanban.CompleteTrigger(tr.ID, kanban.TriggerStatusPending, "context cancelled before start", nowRFC3339())
 		return
 	}
-	defer release()
+	defer releaseCard()
+
+	releaseAgent, ok := s.acquireAgentSlot(ctx, tr)
+	if !ok {
+		_ = s.kanban.CompleteTrigger(tr.ID, kanban.TriggerStatusPending, "context cancelled before start", nowRFC3339())
+		return
+	}
+	defer releaseAgent()
+
+	// Re-verify the trigger is still leased/running in SQLite after waiting in
+	// per-card or per-agent queues (it may have been marked stale or done).
+	if status, err := s.kanban.GetTriggerStatus(tr.ID); err == nil && status != kanban.TriggerStatusRunning {
+		return
+	}
 
 	detail, err := s.kanban.GetCardDetail(tr.CardSeq)
 	if err != nil {
@@ -183,6 +294,9 @@ func (s *CockpitService) executeTrigger(ctx context.Context, tr kanban.Trigger) 
 			Agent:          tr.TargetActor,
 			TriggerType:    tr.TriggerType,
 			WaitingOffline: true,
+			RetryCount:     tr.Attempts,
+			MaxRetries:     tr.MaxAttempts,
+			NextRetryAt:    nextAt,
 			LastError:      fmt.Sprintf("agent %q is offline", tr.TargetActor),
 		})
 		_ = s.kanban.CompleteTrigger(tr.ID, kanban.TriggerStatusPending, fmt.Sprintf("agent %q is offline", tr.TargetActor), nextAt)
@@ -205,11 +319,17 @@ func (s *CockpitService) runOriginReportTrigger(ctx context.Context, tr kanban.T
 	origin := card.OriginChat
 
 	s.setCardRunState(card.ProjectID, card.Seq, CardRunState{
-		Running:     true,
-		Agent:       tr.TargetActor,
-		TriggerType: tr.TriggerType,
+		Running:        true,
+		Agent:          tr.TargetActor,
+		ConversationID: origin.ConversationID,
+		TriggerType:    tr.TriggerType,
 	})
-	defer s.setCardRunState(card.ProjectID, card.Seq, CardRunState{Running: false})
+	keepState := false
+	defer func() {
+		if !keepState {
+			s.setCardRunState(card.ProjectID, card.Seq, CardRunState{Running: false})
+		}
+	}()
 
 	prompt := buildOriginReportPrompt(detail)
 	reqBody := map[string]any{
@@ -228,6 +348,7 @@ func (s *CockpitService) runOriginReportTrigger(ctx context.Context, tr kanban.T
 	raw, _ := json.Marshal(reqBody)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/heartbeat", bytes.NewReader(raw))
 	if err != nil {
+		keepState = true
 		s.failOrRetryTrigger(tr, card, err)
 		return
 	}
@@ -235,6 +356,7 @@ func (s *CockpitService) runOriginReportTrigger(ctx context.Context, tr kanban.T
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
+		keepState = true
 		s.failOrRetryTrigger(tr, card, err)
 		return
 	}
@@ -242,6 +364,7 @@ func (s *CockpitService) runOriginReportTrigger(ctx context.Context, tr kanban.T
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		keepState = true
 		s.failOrRetryTrigger(tr, card, fmt.Errorf("heartbeat HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))))
 		return
 	}
@@ -249,8 +372,34 @@ func (s *CockpitService) runOriginReportTrigger(ctx context.Context, tr kanban.T
 	_ = s.kanban.CompleteTrigger(tr.ID, kanban.TriggerStatusDone, "", nowRFC3339())
 }
 
+func (s *CockpitService) otherInProgressCardsForAgent(agentName string, excludeSeq int64) []kanban.Card {
+	if s.kanban == nil || strings.TrimSpace(agentName) == "" {
+		return nil
+	}
+	cards, err := s.kanban.ListCards(kanban.CardFilter{
+		Assignee: agentName,
+		Status:   kanban.StatusInProgress,
+		Limit:    20,
+	})
+	if err != nil || len(cards) == 0 {
+		return nil
+	}
+	out := make([]kanban.Card, 0, len(cards))
+	for _, c := range cards {
+		if c.Seq == excludeSeq {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 func (s *CockpitService) runIsolatedCardTrigger(ctx context.Context, tr kanban.Trigger, detail kanban.CardDetail, baseURL string) {
 	card := detail.Card
+
+	// Capture peer in_progress cards assigned to this same agent BEFORE marking
+	// the current card in_progress so the agent knows what else it is running.
+	otherActive := s.otherInProgressCardsForAgent(tr.TargetActor, card.Seq)
 
 	// Transition todo -> in_progress automatically for work triggers.
 	if tr.TriggerType == kanban.TriggerAssigned || tr.TriggerType == kanban.TriggerRevisionRequested || tr.TriggerType == kanban.TriggerUnblocked {
@@ -264,6 +413,12 @@ func (s *CockpitService) runIsolatedCardTrigger(ctx context.Context, tr kanban.T
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	convID := ""
+	saveConv := tr.TriggerType != kanban.TriggerQuestion
+	if card.ExecutionAgent == tr.TargetActor && card.ExecutionConvID != "" && saveConv {
+		convID = card.ExecutionConvID
+	}
+
 	s.mu.Lock()
 	s.activeRuns[card.Seq] = &activeCardRun{
 		projectID: card.ProjectID,
@@ -273,35 +428,33 @@ func (s *CockpitService) runIsolatedCardTrigger(ctx context.Context, tr kanban.T
 		cancel:    cancel,
 	}
 	s.mu.Unlock()
+	keepState := false
 	defer func() {
 		s.mu.Lock()
 		if cur, ok := s.activeRuns[card.Seq]; ok && cur.requestID == requestID {
 			delete(s.activeRuns, card.Seq)
 		}
 		s.mu.Unlock()
-		s.setCardRunState(card.ProjectID, card.Seq, CardRunState{Running: false})
+		if !keepState {
+			s.setCardRunState(card.ProjectID, card.Seq, CardRunState{Running: false})
+		}
 	}()
 
 	s.setCardRunState(card.ProjectID, card.Seq, CardRunState{
-		Running:     true,
-		Agent:       tr.TargetActor,
-		TriggerType: tr.TriggerType,
-		RequestID:   requestID,
+		Running:        true,
+		Agent:          tr.TargetActor,
+		ConversationID: convID,
+		TriggerType:    tr.TriggerType,
+		RequestID:      requestID,
 	})
 
-	convID := ""
-	if card.ExecutionAgent == tr.TargetActor && card.ExecutionConvID != "" &&
-		tr.TriggerType != kanban.TriggerQuestion {
-		convID = card.ExecutionConvID
-	}
-
 	effectiveWD := effectiveCardWorkingDir(card)
-	prompt := buildCardTriggerPrompt(tr, detail, effectiveWD)
-	res, err := s.streamKanbanTurn(runCtx, card, effectiveWD, tr.TargetActor, baseURL, requestID, convID, prompt)
+	prompt := buildCardTriggerPrompt(tr, detail, effectiveWD, otherActive)
+	res, err := s.streamKanbanTurn(runCtx, card, effectiveWD, tr.TargetActor, baseURL, requestID, convID, prompt, saveConv)
 	if err != nil {
 		if errors.Is(err, errAgentConversationNotFound) && convID != "" {
 			// Stale conversation ID on agent: retry cleanly with a fresh session.
-			res, err = s.streamKanbanTurn(runCtx, card, effectiveWD, tr.TargetActor, baseURL, requestID, "", prompt)
+			res, err = s.streamKanbanTurn(runCtx, card, effectiveWD, tr.TargetActor, baseURL, requestID, "", prompt, saveConv)
 		}
 	}
 	if err != nil {
@@ -309,11 +462,12 @@ func (s *CockpitService) runIsolatedCardTrigger(ctx context.Context, tr kanban.T
 			_ = s.kanban.CompleteTrigger(tr.ID, kanban.TriggerStatusCancelled, "stopped", nowRFC3339())
 			return
 		}
+		keepState = true
 		s.failOrRetryTrigger(tr, card, err)
 		return
 	}
 
-	if res.ConversationID != "" && tr.TriggerType != kanban.TriggerQuestion {
+	if res.ConversationID != "" && saveConv {
 		_ = s.kanban.SaveExecutionConversation(card.Seq, tr.TargetActor, res.ConversationID)
 	}
 
@@ -330,7 +484,7 @@ func (s *CockpitService) runIsolatedCardTrigger(ctx context.Context, tr kanban.T
 						"Call the `kanban` tool now: use `action=\"submit_result\"` with `card_id=\"%s\"`, `status=\"done\"` (or `\"failed\"`), and a concise `result_summary` (or call `move_status` to `blocked` if you cannot proceed).",
 					card.ID, card.ID,
 				)
-				nudgeRes, nudgeErr := s.streamKanbanTurn(runCtx, card, effectiveWD, tr.TargetActor, baseURL, nudgeReqID, res.ConversationID, nudgePrompt)
+				nudgeRes, nudgeErr := s.streamKanbanTurn(runCtx, card, effectiveWD, tr.TargetActor, baseURL, nudgeReqID, res.ConversationID, nudgePrompt, saveConv)
 				if nudgeErr == nil && strings.TrimSpace(nudgeRes.Text) != "" {
 					res.Text = nudgeRes.Text
 				}
@@ -384,6 +538,7 @@ func (s *CockpitService) streamKanbanTurn(
 	ctx context.Context,
 	card kanban.Card,
 	workingDir, agentName, baseURL, requestID, conversationID, prompt string,
+	saveConv bool,
 ) (kanbanTurnResult, error) {
 	var result kanbanTurnResult
 
@@ -458,6 +613,10 @@ func (s *CockpitService) streamKanbanTurn(
 			}
 			if json.Unmarshal([]byte(raw), &ev) == nil && ev.ConversationID != "" {
 				result.ConversationID = ev.ConversationID
+				if saveConv {
+					_ = s.kanban.SaveExecutionConversation(card.Seq, agentName, ev.ConversationID)
+				}
+				s.setCardConversationID(card.ProjectID, card.Seq, ev.ConversationID)
 			}
 		case "chunk":
 			var ev struct {
@@ -559,18 +718,25 @@ func (s *CockpitService) failOrRetryTrigger(tr kanban.Trigger, card kanban.Card,
 	msg := runErr.Error()
 	if tr.Attempts >= tr.MaxAttempts {
 		s.setCardRunState(card.ProjectID, card.Seq, CardRunState{
-			Running:   false,
-			Agent:     tr.TargetActor,
-			LastError: msg,
+			Running:     false,
+			Agent:       tr.TargetActor,
+			TriggerType: tr.TriggerType,
+			RetryCount:  tr.Attempts,
+			MaxRetries:  tr.MaxAttempts,
+			LastError:   msg,
 		})
 		_ = s.kanban.CompleteTrigger(tr.ID, kanban.TriggerStatusFailed, msg, nowRFC3339())
 		return
 	}
 	nextAt := time.Now().UTC().Add(offlineBackoff(tr.Attempts)).Format(time.RFC3339)
 	s.setCardRunState(card.ProjectID, card.Seq, CardRunState{
-		Running:   false,
-		Agent:     tr.TargetActor,
-		LastError: msg,
+		Running:     false,
+		Agent:       tr.TargetActor,
+		TriggerType: tr.TriggerType,
+		RetryCount:  tr.Attempts,
+		MaxRetries:  tr.MaxAttempts,
+		NextRetryAt: nextAt,
+		LastError:   msg,
 	})
 	_ = s.kanban.CompleteTrigger(tr.ID, kanban.TriggerStatusPending, msg, nextAt)
 }
@@ -589,6 +755,25 @@ func isTriggerStale(tr kanban.Trigger, card kanban.Card) bool {
 		}
 	case kanban.TriggerCardReadyForReview:
 		if card.Status != kanban.StatusReview && card.Status != kanban.StatusFailed && card.Status != kanban.StatusBlocked {
+			return true
+		}
+	case kanban.TriggerOriginReport:
+		// A "review" origin report becomes obsolete once the card is already
+		// approved (done) or cancelled.
+		if tr.PayloadJSON != "" {
+			var payload struct {
+				Status string `json:"status"`
+			}
+			if json.Unmarshal([]byte(tr.PayloadJSON), &payload) == nil && payload.Status == string(kanban.StatusReview) {
+				if card.Status == kanban.StatusDone || card.Status == kanban.StatusCancelled {
+					return true
+				}
+			}
+		}
+	case kanban.TriggerQuestion:
+		// Pre-completion questions queued before a card closed (done/failed/cancelled)
+		// must not wake the agent back up after the card is already finished.
+		if kanban.IsTerminalStatus(card.Status) && tr.CreatedAt != "" && card.UpdatedAt != "" && tr.CreatedAt <= card.UpdatedAt {
 			return true
 		}
 	}
@@ -614,7 +799,7 @@ func nowRFC3339() string {
 	return time.Now().UTC().Format(time.RFC3339)
 }
 
-func buildCardTriggerPrompt(tr kanban.Trigger, detail kanban.CardDetail, effectiveWorkingDir string) string {
+func buildCardTriggerPrompt(tr kanban.Trigger, detail kanban.CardDetail, effectiveWorkingDir string, otherActive []kanban.Card) string {
 	card := detail.Card
 	var b strings.Builder
 
@@ -631,6 +816,22 @@ func buildCardTriggerPrompt(tr kanban.Trigger, detail kanban.CardDetail, effecti
 	}
 	if detail.Parent != nil {
 		fmt.Fprintf(&b, "Parent card: %s — %s\n", detail.Parent.ID, detail.Parent.Title)
+	}
+	if len(otherActive) > 0 && (tr.TriggerType == kanban.TriggerAssigned || tr.TriggerType == kanban.TriggerUnblocked || tr.TriggerType == kanban.TriggerRevisionRequested) {
+		b.WriteString("\nOther cards currently in_progress assigned to you in parallel sessions:\n")
+		for _, other := range otherActive {
+			otherWD := strings.TrimSpace(other.WorkingDir)
+			if otherWD == "" {
+				if shared, err := agentdir.EnsureKanbanProjectSharedDir(other.ProjectID); err == nil {
+					otherWD = shared
+				}
+			}
+			if otherWD != "" {
+				fmt.Fprintf(&b, "- %s [in_progress] (working_dir: %s) — %s\n", other.ID, otherWD, other.Title)
+			} else {
+				fmt.Fprintf(&b, "- %s [in_progress] — %s\n", other.ID, other.Title)
+			}
+		}
 	}
 	if card.Description != "" {
 		fmt.Fprintf(&b, "\nDescription:\n%s\n", card.Description)
@@ -668,6 +869,9 @@ func buildCardTriggerPrompt(tr kanban.Trigger, detail kanban.CardDetail, effecti
 	b.WriteString("\nInstructions:\n")
 	switch tr.TriggerType {
 	case kanban.TriggerAssigned, kanban.TriggerUnblocked:
+		if len(otherActive) > 0 {
+			fmt.Fprintf(&b, "- Parallelism check: You already have other `in_progress` card(s) listed above running in separate sessions. If card %s edits the same repository/files or depends on one of those cards, DO NOT edit conflicting files in parallel — immediately call `kanban` with `action=\"move_status\"`, `card_id=\"%s\"`, `status=\"blocked\"`, and `blocked_by` set to the conflicting card ID(s) (you will be woken automatically when it reaches `done`). Otherwise, proceed in parallel.\n", card.ID, card.ID)
+		}
 		fmt.Fprintf(&b, "- Complete card %s (or break it into subtasks for your direct reports via `kanban` `create_card` with `parent_id=\"%s\"`).\n", card.ID, card.ID)
 		if wd := strings.TrimSpace(effectiveWorkingDir); wd != "" {
 			fmt.Fprintf(&b, "- Store and exchange shared project files/deliverables inside the working directory above (`%s`) — never read or write inside another agent's `~/.myaaw/agents/<other>/` folder.\n", wd)

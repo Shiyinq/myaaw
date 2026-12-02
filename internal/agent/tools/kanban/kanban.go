@@ -18,7 +18,7 @@ const toolSchema = `{
     "type": "function",
     "function": {
         "name": "kanban",
-        "description": "Manage Cockpit Kanban projects and task cards for Team delegation, parallel execution, review, and coordination. Caller identity, active chat origin, and working directory are captured automatically from the runtime session.",
+        "description": "Manage Cockpit Kanban projects and task cards for Team delegation, subtasks (via create_card with parent_id), parallel execution, review, and coordination. Caller identity, active chat origin, and working directory are captured automatically from the runtime session.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -402,12 +402,17 @@ func (t *KanbanTool) CallTool(arguments string, tctx *tools.ToolsContext) string
 		if err != nil {
 			return fmt.Sprintf("Error: %v", err)
 		}
-		return marshalJSON(map[string]any{
+		resp := map[string]any{
 			"ok":         true,
 			"card_id":    card.ID,
 			"status":     card.Status,
 			"blocked_by": card.BlockedBy,
-		})
+		}
+		if s == kstore.StatusBlocked && args.HasBlockedBy && len(args.BlockedBy) > 0 && card.Status != kstore.StatusBlocked {
+			resp["blockers_already_done"] = true
+			resp["note"] = "All referenced blocked_by cards are already done — do not stop; continue working on this card now."
+		}
+		return marshalJSON(resp)
 
 	case "submit_result":
 		seq, err := kstore.ParseCardID(args.CardID)

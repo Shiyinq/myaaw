@@ -287,3 +287,184 @@ func TestEffectiveCardWorkingDirRespectsExplicitAndFallsBackToShared(t *testing.
 		t.Fatalf("fallback working_dir = %q, want suffix %q", got, wantSuffix)
 	}
 }
+
+func TestKanbanDispatcherParallelPerAgentPromptContextAndErrorState(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "controlplane.db")
+	cpdb, err := OpenControlPlaneDBAt(dbPath)
+	if err != nil {
+		t.Fatalf("OpenControlPlaneDBAt: %v", err)
+	}
+	t.Cleanup(func() { _ = cpdb.Close() })
+
+	tStore := teams.NewStore(cpdb.DB())
+	kStore := kanban.NewStore(cpdb.DB(), tStore)
+
+	// Gate so we can prove TWO cards execute simultaneously on the SAME agent "coder".
+	var (
+		inflight    atomic.Int32
+		maxInflight atomic.Int32
+		bothStarted = make(chan struct{})
+		releaseBoth = make(chan struct{})
+		onceBoth    sync.Once
+		promptMu    sync.Mutex
+		prompts     []string
+	)
+
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body kanbanChatStreamRequest
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		promptMu.Lock()
+		prompts = append(prompts, body.Text)
+		promptMu.Unlock()
+
+		cur := inflight.Add(1)
+		for {
+			prev := maxInflight.Load()
+			if cur <= prev || maxInflight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		if cur >= 2 {
+			onceBoth.Do(func() { close(bothStarted) })
+		}
+
+		// Emit conversation immediately so live ConversationID persistence is verified too.
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		convID := "conv-" + body.RequestID
+		fmt.Fprintf(w, "event: conversation\ndata: {\"conversation_id\":%q}\n\n", convID)
+		if flusher != nil {
+			flusher.Flush()
+		}
+
+		<-releaseBoth
+		inflight.Add(-1)
+
+		_, seq, ok := kanban.ParseCardScope(body.Scope)
+		if ok {
+			_, _ = kStore.SubmitResult("coder", seq, kanban.SubmitResultInput{
+				Status:        kanban.StatusDone,
+				ResultSummary: "parallel ok",
+			})
+		}
+		fmt.Fprintf(w, "event: done\ndata: {\"ok\":true,\"text\":\"done\",\"conversation_id\":%q}\n\n", convID)
+	}))
+	defer worker.Close()
+
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream rate limited", http.StatusTooManyRequests)
+	}))
+	defer failing.Close()
+
+	dir := &fakeAgentDir{
+		agents: map[string]AgentInfo{
+			"coder": {Name: "coder", Running: true, BaseURL: worker.URL},
+			"flaky": {Name: "flaky", Running: true, BaseURL: failing.URL},
+		},
+	}
+
+	svc := NewCockpitServiceWithStores(tStore, kStore, dir, func() int { return 1 }, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	svc.startDispatcherWithIntervals(ctx, 25*time.Millisecond, 500*time.Millisecond)
+
+	c1, err := svc.CreateCard("", kanban.CreateCardInput{Title: "Parallel card 1", Assignee: "coder"})
+	if err != nil {
+		t.Fatalf("CreateCard c1: %v", err)
+	}
+	c2, err := svc.CreateCard("", kanban.CreateCardInput{Title: "Parallel card 2", Assignee: "coder"})
+	if err != nil {
+		t.Fatalf("CreateCard c2: %v", err)
+	}
+	cFlaky, err := svc.CreateCard("", kanban.CreateCardInput{Title: "Flaky card", Assignee: "flaky"})
+	if err != nil {
+		t.Fatalf("CreateCard flaky: %v", err)
+	}
+
+	select {
+	case <-bothStarted:
+	case <-time.After(3 * time.Second):
+		close(releaseBoth)
+		t.Fatalf("expected 2 cards on same agent to run in parallel, maxInflight=%d", maxInflight.Load())
+	}
+
+	// While both are still streaming, live ConversationID must already be populated on CardRunState.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		st1 := svc.cardRunState(c1.Seq)
+		st2 := svc.cardRunState(c2.Seq)
+		if st1.ConversationID != "" && st2.ConversationID != "" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if svc.cardRunState(c1.Seq).ConversationID == "" || svc.cardRunState(c2.Seq).ConversationID == "" {
+		close(releaseBoth)
+		t.Fatalf("expected live ConversationID while running: st1=%+v st2=%+v", svc.cardRunState(c1.Seq), svc.cardRunState(c2.Seq))
+	}
+
+	close(releaseBoth)
+
+	// Wait for flaky error/retry state to be preserved (not wiped by defer).
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		st := svc.cardRunState(cFlaky.Seq)
+		if st.LastError != "" && st.NextRetryAt != "" {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	flakyState := svc.cardRunState(cFlaky.Seq)
+	if !strings.Contains(flakyState.LastError, "429") || flakyState.NextRetryAt == "" || flakyState.RetryCount < 1 {
+		t.Fatalf("expected preserved error & retry metadata on flaky card, got %+v", flakyState)
+	}
+
+	// Verify buildCardTriggerPrompt injects other active in_progress cards and parallelism instructions.
+	other := []kanban.Card{{ID: "#99", Seq: 99, ProjectID: "proj-x", Title: "Refactor auth", WorkingDir: "/repo/a"}}
+	rendered := buildCardTriggerPrompt(
+		kanban.Trigger{TriggerType: kanban.TriggerAssigned, TargetActor: "coder"},
+		kanban.CardDetail{Card: kanban.Card{ID: "#100", Seq: 100, ProjectID: "proj-x", Title: "Add OAuth", Status: kanban.StatusInProgress, Creator: "lead", Assignee: "coder"}},
+		"/repo/a",
+		other,
+	)
+	if !strings.Contains(rendered, "Other cards currently in_progress assigned to you") || !strings.Contains(rendered, "#99") || !strings.Contains(rendered, "Parallelism check:") {
+		t.Fatalf("expected peer active cards & parallelism instruction in trigger prompt, got:\n%s", rendered)
+	}
+}
+
+func TestIsTriggerStaleForTerminalQuestionsAndSupersededReviewReports(t *testing.T) {
+	doneCard := kanban.Card{
+		Seq:       13,
+		ID:        "#13",
+		Status:    kanban.StatusDone,
+		Assignee:  "be",
+		UpdatedAt: "2026-12-02T06:16:41Z",
+	}
+
+	preDoneQuestion := kanban.Trigger{
+		TriggerType: kanban.TriggerQuestion,
+		TargetActor: "be",
+		CreatedAt:   "2026-12-02T06:04:40Z",
+	}
+	if !isTriggerStale(preDoneQuestion, doneCard) {
+		t.Fatal("expected pre-completion question on a done card to be stale")
+	}
+
+	postDoneQuestion := kanban.Trigger{
+		TriggerType: kanban.TriggerQuestion,
+		TargetActor: "be",
+		CreatedAt:   "2026-12-02T06:20:00Z",
+	}
+	if isTriggerStale(postDoneQuestion, doneCard) {
+		t.Fatal("expected post-completion follow-up question to remain active")
+	}
+
+	oldReviewReport := kanban.Trigger{
+		TriggerType: kanban.TriggerOriginReport,
+		TargetActor: "lead",
+		PayloadJSON: `{"status":"review"}`,
+	}
+	if !isTriggerStale(oldReviewReport, doneCard) {
+		t.Fatal("expected review origin_report to be stale once card is done")
+	}
+}
