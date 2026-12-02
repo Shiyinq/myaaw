@@ -1985,7 +1985,7 @@ curl -X PATCH http://localhost:9000/settings \
 
 ## 26. Cockpit (Teams & Kanban)
 
-Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v10). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v11). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
 
 ### Team endpoints
 
@@ -2006,12 +2006,12 @@ Cockpit manages the single Team delegation DAG (`default-team`) and multi-projec
 |---|---|---|
 | `GET` | `/cockpit/kanban/projects` | list all Kanban projects (including seeded default `General`) with card status counts |
 | `POST` | `/cockpit/kanban/projects` | create a Kanban project `{name, description?, working_dir?, color?}` |
-| `GET` | `/cockpit/kanban/projects/:projectId` | fetch project board (`project`, filtered `cards`, and live `run_states` including `pending_approvals`) |
+| `GET` | `/cockpit/kanban/projects/:projectId` | fetch project board (`project`, filtered `cards` supporting `?status=`, `?priority=`, `?assignee=`, `?q=`, and live `run_states` including `pending_approvals`) |
 | `PATCH` | `/cockpit/kanban/projects/:projectId` | update project metadata or `working_dir` |
 | `DELETE` | `/cockpit/kanban/projects/:projectId` | delete a non-default project and its cards |
-| `POST` | `/cockpit/kanban/projects/:projectId/cards` | create a card `{title, description?, criteria?, assignee?, status?, parent_id?, blocked_by?, working_dir?}` |
-| `GET` | `/cockpit/kanban/cards/:cardId` | fetch card detail (`card`, `parent`, `subtasks`, `blocks`, `comments`, `triggers`, `run_state`) |
-| `PATCH` | `/cockpit/kanban/cards/:cardId` | update card fields, status, assignee, dependencies, or artifacts |
+| `POST` | `/cockpit/kanban/projects/:projectId/cards` | create a card `{title, description?, criteria?, assignee?, status?, priority?, parent_id?, blocked_by?, working_dir?}` (`priority`: `low` \| `medium` \| `high` \| `urgent`, default `medium`) |
+| `GET` | `/cockpit/kanban/cards/:cardId` | fetch card detail (`card`, `parent`, `subtasks`, `blocks`, `comments`, timestamped `status_history`, `triggers`, `run_state`) |
+| `PATCH` | `/cockpit/kanban/cards/:cardId` | update card fields, status, `priority`, assignee, dependencies, or artifacts |
 | `DELETE` | `/cockpit/kanban/cards/:cardId` | delete a card |
 | `POST` | `/cockpit/kanban/cards/:cardId/review` | submit review `{decision: "approve" \| "request_changes", feedback?}` on a `review` card |
 | `POST` | `/cockpit/kanban/cards/:cardId/comments` | append `{body, kind?: "note" \| "question" \| "answer", target_actor?}` |

@@ -9334,6 +9334,12 @@ const docTemplatecontrolplane = `{
                     },
                     {
                         "type": "string",
+                        "description": "Filter by card priority (low, medium, high, urgent)",
+                        "name": "priority",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Filter by assignee",
                         "name": "assignee",
                         "in": "query"
@@ -13319,6 +13325,9 @@ const docTemplatecontrolplane = `{
                 "parent_seq": {
                     "type": "integer"
                 },
+                "priority": {
+                    "$ref": "#/definitions/kanban.Priority"
+                },
                 "project_id": {
                     "type": "string"
                 },
@@ -13407,6 +13416,9 @@ const docTemplatecontrolplane = `{
                 "parent_id": {
                     "type": "string"
                 },
+                "priority": {
+                    "$ref": "#/definitions/kanban.Priority"
+                },
                 "project_id": {
                     "type": "string"
                 },
@@ -13481,6 +13493,23 @@ const docTemplatecontrolplane = `{
                     "type": "integer"
                 }
             }
+        },
+        "kanban.Priority": {
+            "type": "string",
+            "enum": [
+                "low",
+                "medium",
+                "high",
+                "urgent",
+                "medium"
+            ],
+            "x-enum-varnames": [
+                "PriorityLow",
+                "PriorityMedium",
+                "PriorityHigh",
+                "PriorityUrgent",
+                "DefaultPriority"
+            ]
         },
         "kanban.Project": {
             "type": "object",
@@ -13561,6 +13590,35 @@ const docTemplatecontrolplane = `{
                 "StatusCancelled"
             ]
         },
+        "kanban.StatusHistoryEntry": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string"
+                },
+                "card_id": {
+                    "type": "string"
+                },
+                "card_seq": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "from_status": {
+                    "$ref": "#/definitions/kanban.Status"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "to_status": {
+                    "$ref": "#/definitions/kanban.Status"
+                }
+            }
+        },
         "kanban.Trigger": {
             "type": "object",
             "properties": {
@@ -13640,6 +13698,9 @@ const docTemplatecontrolplane = `{
                 },
                 "description": {
                     "type": "string"
+                },
+                "priority": {
+                    "$ref": "#/definitions/kanban.Priority"
                 },
                 "project_ref": {
                     "type": "string"
@@ -15221,6 +15282,12 @@ const docTemplatecontrolplane = `{
                 },
                 "run_state": {
                     "$ref": "#/definitions/service.CardRunState"
+                },
+                "status_history": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.StatusHistoryEntry"
+                    }
                 },
                 "subtasks": {
                     "type": "array",

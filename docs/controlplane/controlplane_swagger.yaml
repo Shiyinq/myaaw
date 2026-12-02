@@ -998,6 +998,8 @@ definitions:
         type: string
       parent_seq:
         type: integer
+      priority:
+        $ref: '#/definitions/kanban.Priority'
       project_id:
         type: string
       project_ref:
@@ -1056,6 +1058,8 @@ definitions:
         $ref: '#/definitions/kanban.OriginChatRef'
       parent_id:
         type: string
+      priority:
+        $ref: '#/definitions/kanban.Priority'
       project_id:
         type: string
       project_ref:
@@ -1105,6 +1109,20 @@ definitions:
       user_id:
         type: integer
     type: object
+  kanban.Priority:
+    enum:
+    - low
+    - medium
+    - high
+    - urgent
+    - medium
+    type: string
+    x-enum-varnames:
+    - PriorityLow
+    - PriorityMedium
+    - PriorityHigh
+    - PriorityUrgent
+    - DefaultPriority
   kanban.Project:
     properties:
       assignees:
@@ -1162,6 +1180,25 @@ definitions:
     - StatusDone
     - StatusFailed
     - StatusCancelled
+  kanban.StatusHistoryEntry:
+    properties:
+      actor:
+        type: string
+      card_id:
+        type: string
+      card_seq:
+        type: integer
+      created_at:
+        type: string
+      from_status:
+        $ref: '#/definitions/kanban.Status'
+      id:
+        type: integer
+      note:
+        type: string
+      to_status:
+        $ref: '#/definitions/kanban.Status'
+    type: object
   kanban.Trigger:
     properties:
       assignment_epoch:
@@ -1215,6 +1252,8 @@ definitions:
         type: string
       description:
         type: string
+      priority:
+        $ref: '#/definitions/kanban.Priority'
       project_ref:
         type: string
       result_summary:
@@ -2331,6 +2370,10 @@ definitions:
         $ref: '#/definitions/kanban.Card'
       run_state:
         $ref: '#/definitions/service.CardRunState'
+      status_history:
+        items:
+          $ref: '#/definitions/kanban.StatusHistoryEntry'
+        type: array
       subtasks:
         items:
           $ref: '#/definitions/kanban.Card'
@@ -10766,6 +10809,10 @@ paths:
       - description: Filter by card status
         in: query
         name: status
+        type: string
+      - description: Filter by card priority (low, medium, high, urgent)
+        in: query
+        name: priority
         type: string
       - description: Filter by assignee
         in: query

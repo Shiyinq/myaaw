@@ -15,10 +15,10 @@ For architecture, lifecycle diagrams, dispatcher guardrails, and Cockpit UI deta
 | Action | Purpose | Required parameters |
 | :--- | :--- | :--- |
 | `list_projects` | List Kanban projects (including the default `General` project) and their `working_dir` | - |
-| `list_cards` | List compact card summaries filtered by project, status, assignee, parent, or keyword | - |
-| `get_card` | Fetch full card details including parent, subtasks, `blocked_by`, `blocks`, comments, and triggers | `card_id` |
-| `create_card` | Create a top-level card or a subtask (`parent_id`) | `title` |
-| `update_card` | Patch card metadata, assignee, status, dependencies, summary, or artifacts | `card_id` |
+| `list_cards` | List compact card summaries (with `priority` and `created_at`) filtered by project, status, priority, assignee, parent, or keyword | - |
+| `get_card` | Fetch full card details including `priority`, `created_at`/`updated_at`, parent, subtasks, `blocked_by`, `blocks`, comments, timestamped `status_history`, and triggers | `card_id` |
+| `create_card` | Create a top-level card or a subtask (`parent_id`), with optional `priority` | `title` |
+| `update_card` | Patch card metadata, assignee, status, `priority`, dependencies, summary, or artifacts | `card_id` |
 | `move_status` | Transition a card's status (optionally updating `blocked_by`, e.g. self-blocking on a sibling card) | `card_id`, `status` |
 | `submit_result` | Submit execution output (`done` or `failed`) with `result_summary` and `artifacts` | `card_id`, `result_summary` |
 | `review_card` | Approve (`review -> done`) or request changes (`review -> todo`) on a card in review | `card_id`, `decision` |
@@ -37,6 +37,7 @@ For architecture, lifecycle diagrams, dispatcher guardrails, and Cockpit UI deta
 | `criteria` | `string` | `create_card`, `update_card` | Clear acceptance / completion criteria for the assignee. |
 | `assignee` | `string` | `list_cards`, `create_card`, `update_card` | Target agent name (`"me"` resolves to the calling agent). Assignment requires `caller == assignee` or a direct manager edge in `<team>`. |
 | `status` | `string` | `list_cards`, `create_card`, `update_card`, `move_status`, `submit_result` | One of `backlog`, `todo`, `in_progress`, `blocked`, `review`, `done`, `failed`, `cancelled`. Defaults to `todo` on `create_card` when `assignee` is set (`backlog` otherwise). For `submit_result`, accepts `done` (routed to `review` for delegated cards) or `failed`. |
+| `priority` | `string` | `list_cards`, `create_card`, `update_card` | One of `low`, `medium` (default), `high`, `urgent`. Filters results on `list_cards` or sets/updates card priority. |
 | `blocked_by` | `string[]` | `create_card`, `update_card`, `move_status` | Card IDs (e.g. `["#41"]`) that must reach `done` before this card runs. DAG cycles are rejected server-side. |
 | `result_summary` | `string` | `submit_result`, `update_card` | Concise Markdown summary of the outcome or failure reason (required for `submit_result`). |
 | `artifacts` | `string[]` | `submit_result`, `update_card` | File paths, commit hashes, or output references produced for the card. |
