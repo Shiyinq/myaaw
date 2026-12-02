@@ -602,3 +602,32 @@ func TestGateZeroTimeoutHasNoDeadline(t *testing.T) {
 		t.Fatal("a positive timeout must set a deadline")
 	}
 }
+
+func TestGateMatchesMyaawMCPBridgeTools(t *testing.T) {
+	gate, _ := newGate(t)
+	gate.Policy.Allow = []string{"kanban"}
+	requester := &fakeRequester{decision: Deny}
+	gate.Requester = requester
+
+	// Myaaw's own internal MCP bridge ("mcp:myaaw:<tool>") inherits bare tool rules.
+	if out := gate.Check(context.Background(), "mcp:myaaw:kanban", json.RawMessage(`{"server":"myaaw"}`)); !out.Allowed {
+		t.Fatalf("mcp:myaaw:kanban should be allowed by bare kanban rule, got %+v", out)
+	}
+	if len(requester.requests) != 0 {
+		t.Fatalf("whitelisted mcp:myaaw:kanban must not prompt, got %d requests", len(requester.requests))
+	}
+
+	// Third-party MCP servers must NOT inherit bare Myaaw tool rules.
+	if out := gate.Check(context.Background(), "mcp:other:kanban", json.RawMessage(`{"server":"other"}`)); out.Allowed {
+		t.Fatalf("mcp:other:kanban must not inherit bare kanban allow rule, got %+v", out)
+	}
+	if len(requester.requests) != 1 {
+		t.Fatalf("expected 1 prompt for non-myaaw mcp server, got %d", len(requester.requests))
+	}
+
+	// Deny rules also apply to mcp:myaaw:<tool>.
+	gate.Policy.Deny = []string{"kanban"}
+	if out := gate.Check(context.Background(), "mcp:myaaw:kanban", json.RawMessage(`{"server":"myaaw"}`)); out.Allowed || out.Decision != Deny {
+		t.Fatalf("deny rule on kanban must also deny mcp:myaaw:kanban, got %+v", out)
+	}
+}

@@ -52,7 +52,9 @@
             "filesystem:get_file_info",
             "computer:screenshot",
             "computer:wait",
-            "computer:list_windows"
+            "computer:list_windows",
+            "kanban",
+            "mcp:myaaw:kanban"
         ],
         "deny": [],
         "unattended": "allow",
