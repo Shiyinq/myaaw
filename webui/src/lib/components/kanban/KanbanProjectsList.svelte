@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { ChevronDown, ChevronRight, Search, ShieldAlert } from 'lucide-svelte';
+	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { kanbanStore } from '$lib/stores/kanban.svelte';
 
@@ -107,42 +108,61 @@
 			</div>
 		{/if}
 
-		<ul class={['space-y-0.5 overflow-y-auto', bounded ? 'max-h-40' : 'min-h-0 flex-1']}>
-			{#each visibleProjects as entry (entry.project.id)}
-				<li>
-					<a
-						href={`/app/cockpit/kanban/${encodeURIComponent(entry.project.id)}`}
-						class={[
-							'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
-							entry.active
-								? 'bg-accent font-medium text-accent-foreground'
-								: 'text-muted-foreground hover:bg-muted hover:text-foreground'
-						]}
-						onclick={onClose}
-					>
-						<span
+		{#if !kanbanStore.loaded && kanbanStore.projects.length === 0}
+			<div
+				role="status"
+				aria-label={t('common.loading')}
+				class="skeleton-group-delayed space-y-1.5 px-1 py-0.5"
+			>
+				<div class="flex items-center gap-2 py-1">
+					<Skeleton class="size-2 shrink-0 rounded-full" />
+					<Skeleton class="h-3.5 flex-1 rounded" />
+					<Skeleton class="h-4 w-6 rounded-full" />
+				</div>
+				<div class="flex items-center gap-2 py-1">
+					<Skeleton class="size-2 shrink-0 rounded-full" />
+					<Skeleton class="h-3.5 w-2/3 rounded" />
+					<Skeleton class="ml-auto h-4 w-6 rounded-full" />
+				</div>
+			</div>
+		{:else}
+			<ul class={['space-y-0.5 overflow-y-auto', bounded ? 'max-h-40' : 'min-h-0 flex-1']}>
+				{#each visibleProjects as entry (entry.project.id)}
+					<li>
+						<a
+							href={`/app/cockpit/kanban/${encodeURIComponent(entry.project.id)}`}
 							class={[
-								'size-2 shrink-0 rounded-full',
-								colorDots[entry.project.color] ?? 'bg-primary'
+								'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+								entry.active
+									? 'bg-accent font-medium text-accent-foreground'
+									: 'text-muted-foreground hover:bg-muted hover:text-foreground'
 							]}
-						></span>
-						<span class="min-w-0 flex-1 truncate">{entry.project.name}</span>
-						{#if entry.pendingCount > 0}
-							<span
-								class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 tabular-nums dark:text-amber-300"
-							>
-								<ShieldAlert class="size-2.5" />
-								{entry.pendingCount}
-							</span>
-						{/if}
-						<span
-							class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums"
+							onclick={onClose}
 						>
-							{entry.count}
-						</span>
-					</a>
-				</li>
-			{/each}
-		</ul>
+							<span
+								class={[
+									'size-2 shrink-0 rounded-full',
+									colorDots[entry.project.color] ?? 'bg-primary'
+								]}
+							></span>
+							<span class="min-w-0 flex-1 truncate">{entry.project.name}</span>
+							{#if entry.pendingCount > 0}
+								<span
+									class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 tabular-nums dark:text-amber-300"
+								>
+									<ShieldAlert class="size-2.5" />
+									{entry.pendingCount}
+								</span>
+							{/if}
+							<span
+								class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums"
+							>
+								{entry.count}
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{/if}
 	{/if}
 </div>

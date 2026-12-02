@@ -1,0 +1,911 @@
+<script lang="ts">
+	import { browser } from '$app/environment';
+	import {
+		AlertTriangle,
+		ArrowDown,
+		ArrowUp,
+		ArrowUpDown,
+		Check,
+		ChevronDown,
+		ChevronRight,
+		ChevronUp,
+		ChevronsUp,
+		Clock,
+		CornerDownRight,
+		GitBranch,
+		Layers,
+		Loader2,
+		Minus,
+		Paperclip,
+		Plus,
+		ShieldAlert,
+		Table2,
+		WifiOff
+	} from 'lucide-svelte';
+	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import TeamsAvatar from '$lib/components/teams/TeamsAvatar.svelte';
+	import { listActors, resolveActor } from './actors';
+	import { PRIORITY_ORDER, priorityBadgeClass, priorityIconClass } from './priority';
+	import { useTranslation } from '$lib/i18n/useTranslation';
+	import {
+		ALL_KANBAN_PRIORITIES,
+		ALL_KANBAN_STATUSES,
+		CORE_KANBAN_STATUSES,
+		OUTCOME_KANBAN_STATUSES,
+		kanbanStore,
+		type KanbanCard,
+		type KanbanPriority,
+		type KanbanStatus
+	} from '$lib/stores/kanban.svelte';
+	import { formatFullDateTime, formatShortDateTime } from '$lib/utils/format';
+
+	type SortKey = 'seq' | 'title' | 'status' | 'priority' | 'assignee' | 'createdAt' | 'updatedAt';
+	type SortDir = 'asc' | 'desc';
+	type GroupBy = 'none' | 'status' | 'priority' | 'assignee';
+
+	interface Props {
+		cards: KanbanCard[];
+		showOutcomes?: boolean;
+		onCreateCard: (status?: KanbanStatus) => void;
+	}
+
+	let { cards, showOutcomes = false, onCreateCard }: Props = $props();
+	const { t } = useTranslation();
+
+	const GROUP_STORAGE_KEY = 'myaaw_kanban_table_group_by';
+	const STATUS_ORDER: Record<KanbanStatus, number> = {
+		backlog: 0,
+		todo: 1,
+		in_progress: 2,
+		blocked: 3,
+		review: 4,
+		done: 5,
+		failed: 6,
+		cancelled: 7
+	};
+
+	function readInitialGroupBy(): GroupBy {
+		if (!browser) return 'none';
+		const raw = localStorage.getItem(GROUP_STORAGE_KEY);
+		if (raw === 'status' || raw === 'priority' || raw === 'assignee' || raw === 'none') {
+			return raw;
+		}
+		return 'none';
+	}
+
+	let groupBy = $state<GroupBy>(readInitialGroupBy());
+	let sortKey = $state<SortKey>('updatedAt');
+	let sortDir = $state<SortDir>('desc');
+	let collapsedGroups = $state<Record<string, boolean>>({});
+
+	const assignees = $derived(listActors(false));
+	const activeStatusFilter = $derived(kanbanStore.statusFilter);
+	const activePriorityFilter = $derived(kanbanStore.priorityFilter);
+
+	const statusCounts = $derived.by(() => {
+		const counts: Partial<Record<KanbanStatus, number>> = {};
+		for (const c of cards) {
+			if (activePriorityFilter && c.priority !== activePriorityFilter) continue;
+			counts[c.status] = (counts[c.status] ?? 0) + 1;
+		}
+		return counts;
+	});
+	const priorityCounts = $derived.by(() => {
+		const counts: Partial<Record<KanbanPriority, number>> = {};
+		for (const c of cards) {
+			if (activeStatusFilter && c.status !== activeStatusFilter) continue;
+			counts[c.priority] = (counts[c.priority] ?? 0) + 1;
+		}
+		return counts;
+	});
+	const visibleTableCards = $derived.by(() => {
+		return cards.filter((c) => {
+			if (activePriorityFilter && c.priority !== activePriorityFilter) return false;
+			if (activeStatusFilter) return c.status === activeStatusFilter;
+			return showOutcomes || CORE_KANBAN_STATUSES.includes(c.status);
+		});
+	});
+
+	function setGroupBy(next: GroupBy) {
+		groupBy = next;
+		collapsedGroups = {};
+		if (browser) {
+			localStorage.setItem(GROUP_STORAGE_KEY, next);
+		}
+	}
+
+	function toggleSort(key: SortKey) {
+		if (sortKey === key) {
+			sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+			return;
+		}
+		sortKey = key;
+		// Dates and IDs naturally default to newest-first; text/ranks default ascending.
+		sortDir = key === 'createdAt' || key === 'updatedAt' || key === 'seq' ? 'desc' : 'asc';
+	}
+
+	function toggleGroup(key: string) {
+		collapsedGroups = { ...collapsedGroups, [key]: !collapsedGroups[key] };
+	}
+
+	function actorLabel(id: string): string {
+		if (!id) return t('myaaw.kanban.unassigned');
+		const actor = resolveActor(id);
+		return actor.kind === 'user'
+			? actor.displayName?.trim() || t('myaaw.teams.root_you')
+			: actor.name;
+	}
+
+	function statusDotClass(status: KanbanStatus): string {
+		switch (status) {
+			case 'backlog':
+				return 'bg-stone-400';
+			case 'todo':
+				return 'bg-slate-400';
+			case 'in_progress':
+				return 'bg-blue-500';
+			case 'blocked':
+				return 'bg-amber-500';
+			case 'review':
+				return 'bg-purple-500';
+			case 'done':
+				return 'bg-emerald-500';
+			case 'failed':
+				return 'bg-red-500';
+			case 'cancelled':
+				return 'bg-zinc-400';
+		}
+	}
+
+	function compareCards(a: KanbanCard, b: KanbanCard): number {
+		let cmp = 0;
+		switch (sortKey) {
+			case 'seq':
+				cmp = a.seq - b.seq;
+				break;
+			case 'title':
+				cmp = a.title.localeCompare(b.title);
+				break;
+			case 'status':
+				cmp = (STATUS_ORDER[a.status] ?? 99) - (STATUS_ORDER[b.status] ?? 99);
+				break;
+			case 'priority':
+				cmp = (PRIORITY_ORDER[a.priority] ?? 2) - (PRIORITY_ORDER[b.priority] ?? 2);
+				break;
+			case 'assignee': {
+				const la = a.assignee ? actorLabel(a.assignee) : '\uffff';
+				const lb = b.assignee ? actorLabel(b.assignee) : '\uffff';
+				cmp = la.localeCompare(lb);
+				break;
+			}
+			case 'createdAt':
+				cmp = (a.createdAt || '').localeCompare(b.createdAt || '');
+				break;
+			case 'updatedAt':
+				cmp = (a.updatedAt || '').localeCompare(b.updatedAt || '');
+				break;
+		}
+		if (cmp === 0) {
+			cmp = b.seq - a.seq;
+			return cmp;
+		}
+		return sortDir === 'asc' ? cmp : -cmp;
+	}
+
+	const sortedCards = $derived([...visibleTableCards].sort(compareCards));
+
+	type TableGroup = {
+		key: string;
+		label: string;
+		kind: GroupBy;
+		status?: KanbanStatus;
+		priority?: KanbanPriority;
+		actorId?: string;
+		cards: KanbanCard[];
+	};
+
+	const groups = $derived.by<TableGroup[]>(() => {
+		if (groupBy === 'none') {
+			return [{ key: 'all', label: '', kind: 'none', cards: sortedCards }];
+		}
+
+		if (groupBy === 'status') {
+			const bucket = new Map<KanbanStatus, KanbanCard[]>();
+			for (const c of sortedCards) {
+				const list = bucket.get(c.status);
+				if (list) list.push(c);
+				else bucket.set(c.status, [c]);
+			}
+			const out: TableGroup[] = [];
+			for (const st of ALL_KANBAN_STATUSES) {
+				const list = bucket.get(st);
+				if (!list?.length) continue;
+				out.push({
+					key: `status:${st}`,
+					label: t(`myaaw.kanban.status_${st}`),
+					kind: 'status',
+					status: st,
+					cards: list
+				});
+			}
+			return out;
+		}
+
+		if (groupBy === 'priority') {
+			const bucket = new Map<KanbanPriority, KanbanCard[]>();
+			for (const c of sortedCards) {
+				const list = bucket.get(c.priority);
+				if (list) list.push(c);
+				else bucket.set(c.priority, [c]);
+			}
+			const out: TableGroup[] = [];
+			for (const pr of ALL_KANBAN_PRIORITIES) {
+				const list = bucket.get(pr);
+				if (!list?.length) continue;
+				out.push({
+					key: `priority:${pr}`,
+					label: t(`myaaw.kanban.priority_${pr}`),
+					kind: 'priority',
+					priority: pr,
+					cards: list
+				});
+			}
+			return out;
+		}
+
+		// Group by assignee.
+		const bucket = new Map<string, KanbanCard[]>();
+		for (const c of sortedCards) {
+			const k = c.assignee || '';
+			const list = bucket.get(k);
+			if (list) list.push(c);
+			else bucket.set(k, [c]);
+		}
+		const keys = [...bucket.keys()].sort((a, b) => {
+			if (!a && !b) return 0;
+			if (!a) return 1;
+			if (!b) return -1;
+			return actorLabel(a).localeCompare(actorLabel(b));
+		});
+		return keys.map((k) => ({
+			key: `assignee:${k || 'unassigned'}`,
+			label: k ? actorLabel(k) : t('myaaw.kanban.unassigned'),
+			kind: 'assignee',
+			actorId: k,
+			cards: bucket.get(k) ?? []
+		}));
+	});
+
+	function openBlockersOf(card: KanbanCard): string[] {
+		return card.blockedBy.filter((blockerId) => {
+			const blocker = kanbanStore.byId(blockerId);
+			return blocker && blocker.status !== 'done';
+		});
+	}
+
+	function liveBadgeOf(card: KanbanCard): {
+		kind: 'approval' | 'running' | 'queued' | 'offline' | 'error';
+		label: string;
+	} | null {
+		const rs = kanbanStore.runStateOf(card.id);
+		if (!rs) return null;
+		if (rs.pending_approvals?.length) {
+			return { kind: 'approval', label: t('myaaw.kanban.needs_approval') };
+		}
+		if (rs.running) {
+			const isReview =
+				rs.trigger_type === 'origin_report' || rs.trigger_type === 'card_ready_for_review';
+			return {
+				kind: 'running',
+				label: isReview ? t('myaaw.kanban.agent_reviewing') : t('myaaw.kanban.agent_running')
+			};
+		}
+		if (rs.queued) return { kind: 'queued', label: t('myaaw.kanban.queued_badge') };
+		if (rs.waiting_offline) {
+			return { kind: 'offline', label: t('myaaw.kanban.agent_offline_badge') };
+		}
+		if (rs.last_error) {
+			return {
+				kind: 'error',
+				label: rs.next_retry_at
+					? t('myaaw.kanban.retrying_badge')
+					: t('myaaw.kanban.run_error_badge')
+			};
+		}
+		return null;
+	}
+</script>
+
+{#snippet sortHeader(key: SortKey, label: string, extraClass?: string)}
+	<th class={['px-3 py-2 text-left text-[11px] font-semibold text-muted-foreground', extraClass]}>
+		<button
+			type="button"
+			data-kanban-sort={key}
+			class="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted hover:text-foreground"
+			onclick={() => toggleSort(key)}
+		>
+			<span>{label}</span>
+			{#if sortKey === key}
+				{#if sortDir === 'asc'}
+					<ArrowUp class="size-3 text-primary" />
+				{:else}
+					<ArrowDown class="size-3 text-primary" />
+				{/if}
+			{:else}
+				<ArrowUpDown class="size-3 opacity-40" />
+			{/if}
+		</button>
+	</th>
+{/snippet}
+
+{#snippet inlineStatusMenu(card: KanbanCard)}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger
+			data-kanban-table-status={card.id}
+			class="inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+		>
+			<span class={['size-1.5 shrink-0 rounded-full', statusDotClass(card.status)]}></span>
+			<span class="truncate">{t(`myaaw.kanban.status_${card.status}`)}</span>
+			<ChevronDown class="size-2.5 shrink-0 text-muted-foreground" />
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="start" class="w-44">
+			{#each CORE_KANBAN_STATUSES as st (st)}
+				<DropdownMenu.Item
+					class="flex items-center justify-between gap-2 text-xs"
+					onclick={() => kanbanStore.moveCard(card.id, st)}
+				>
+					<span class="flex items-center gap-2">
+						<span class={['size-2 shrink-0 rounded-full', statusDotClass(st)]}></span>
+						<span>{t(`myaaw.kanban.status_${st}`)}</span>
+					</span>
+					{#if card.status === st}
+						<Check class="size-3.5 text-primary" />
+					{/if}
+				</DropdownMenu.Item>
+			{/each}
+			<DropdownMenu.Separator />
+			{#each OUTCOME_KANBAN_STATUSES as st (st)}
+				<DropdownMenu.Item
+					class="flex items-center justify-between gap-2 text-xs"
+					onclick={() => kanbanStore.moveCard(card.id, st)}
+				>
+					<span class="flex items-center gap-2">
+						<span class={['size-2 shrink-0 rounded-full', statusDotClass(st)]}></span>
+						<span>{t(`myaaw.kanban.status_${st}`)}</span>
+					</span>
+					{#if card.status === st}
+						<Check class="size-3.5 text-primary" />
+					{/if}
+				</DropdownMenu.Item>
+			{/each}
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+{/snippet}
+
+{#snippet inlinePriorityMenu(card: KanbanCard)}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger
+			data-kanban-table-priority={card.id}
+			class={[
+				'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none',
+				priorityBadgeClass(card.priority)
+			]}
+		>
+			{#if card.priority === 'urgent'}
+				<ChevronsUp class="size-3 shrink-0" />
+			{:else if card.priority === 'high'}
+				<ChevronUp class="size-3 shrink-0" />
+			{:else if card.priority === 'low'}
+				<ChevronDown class="size-3 shrink-0" />
+			{:else}
+				<Minus class="size-3 shrink-0" />
+			{/if}
+			<span>{t(`myaaw.kanban.priority_${card.priority}`)}</span>
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="start" class="w-40">
+			{#each ALL_KANBAN_PRIORITIES as p (p)}
+				<DropdownMenu.Item
+					class="flex items-center justify-between gap-2 text-xs"
+					onclick={() => kanbanStore.updateCard(card.id, { priority: p })}
+				>
+					<span class="flex items-center gap-2">
+						{#if p === 'urgent'}
+							<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
+						{:else if p === 'high'}
+							<ChevronUp class={`size-3.5 shrink-0 ${priorityIconClass('high')}`} />
+						{:else if p === 'low'}
+							<ChevronDown class={`size-3.5 shrink-0 ${priorityIconClass('low')}`} />
+						{:else}
+							<Minus class={`size-3.5 shrink-0 ${priorityIconClass('medium')}`} />
+						{/if}
+						<span>{t(`myaaw.kanban.priority_${p}`)}</span>
+					</span>
+					{#if card.priority === p}
+						<Check class="size-3.5 text-primary" />
+					{/if}
+				</DropdownMenu.Item>
+			{/each}
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+{/snippet}
+
+{#snippet inlineAssigneeMenu(card: KanbanCard)}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger
+			data-kanban-table-assignee={card.id}
+			class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+		>
+			{#if card.assignee}
+				<TeamsAvatar node={resolveActor(card.assignee)} size={22} />
+				<span class="truncate font-medium text-foreground">{actorLabel(card.assignee)}</span>
+			{:else}
+				<span class="truncate text-muted-foreground">{t('myaaw.kanban.unassigned')}</span>
+			{/if}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="start" class="w-48">
+			<DropdownMenu.Item
+				class="flex items-center justify-between gap-2 text-xs"
+				onclick={() => kanbanStore.updateCard(card.id, { assignee: '' })}
+			>
+				<span class="text-muted-foreground">{t('myaaw.kanban.unassigned')}</span>
+				{#if !card.assignee}
+					<Check class="size-3.5 text-primary" />
+				{/if}
+			</DropdownMenu.Item>
+			{#if assignees.length > 0}
+				<DropdownMenu.Separator />
+			{/if}
+			{#each assignees as actor (actor.id)}
+				<DropdownMenu.Item
+					class="flex items-center justify-between gap-2 text-xs"
+					onclick={() => kanbanStore.updateCard(card.id, { assignee: actor.id })}
+				>
+					<span class="flex min-w-0 items-center gap-2">
+						<TeamsAvatar node={actor} size={18} />
+						<span class="truncate">{actorLabel(actor.id)}</span>
+					</span>
+					{#if card.assignee === actor.id}
+						<Check class="size-3.5 shrink-0 text-primary" />
+					{/if}
+				</DropdownMenu.Item>
+			{/each}
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+{/snippet}
+
+<div
+	data-kanban-table-view
+	class="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pt-1 pb-3 sm:px-4 lg:px-6"
+>
+	<!-- Compact Table controls bar (Group by + Status filter + mobile Sort by) -->
+	<div class="mb-2.5 flex shrink-0 flex-wrap items-center gap-2">
+		<div class="flex flex-wrap items-center gap-1.5 text-xs">
+			<span class="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+				<Layers class="size-3.5 shrink-0" />
+				<span>{t('myaaw.kanban.group_by_label')}</span>
+			</span>
+			<div
+				class="inline-flex items-center rounded-lg border bg-muted/40 p-0.5"
+				role="group"
+				aria-label={t('myaaw.kanban.group_by_label')}
+			>
+				{#each ['none', 'status', 'priority', 'assignee'] as const as mode (mode)}
+					<button
+						type="button"
+						data-kanban-group-option={mode}
+						aria-pressed={groupBy === mode}
+						class={[
+							'rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+							groupBy === mode
+								? 'bg-background text-foreground shadow-xs'
+								: 'text-muted-foreground hover:text-foreground'
+						]}
+						onclick={() => setGroupBy(mode)}
+					>
+						{t(`myaaw.kanban.group_by_${mode}`)}
+					</button>
+				{/each}
+			</div>
+		</div>
+
+		<span class="hidden h-4 w-px bg-border sm:block" aria-hidden="true"></span>
+
+		<div class="flex flex-wrap items-center gap-1.5">
+			<div class="inline-flex items-center gap-1.5">
+				{#if activeStatusFilter}
+					<span class={['size-2 shrink-0 rounded-full', statusDotClass(activeStatusFilter)]}></span>
+				{/if}
+				<select
+					aria-label={t('myaaw.kanban.field_status')}
+					data-kanban-table-status-filter
+					class={[
+						'h-7 rounded-md border px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30',
+						activeStatusFilter
+							? 'border-primary/40 bg-primary/5 font-medium text-foreground'
+							: 'bg-background text-foreground'
+					]}
+					value={activeStatusFilter ?? ''}
+					onchange={(event) => {
+						const val = event.currentTarget.value as KanbanStatus | '';
+						kanbanStore.setStatusFilter(val || null);
+					}}
+				>
+					<option value="">{t('myaaw.kanban.filter_status_all')}</option>
+					{#each ALL_KANBAN_STATUSES as st (st)}
+						<option value={st}>
+							{t(`myaaw.kanban.status_${st}`)} ({statusCounts[st] ?? 0})
+						</option>
+					{/each}
+				</select>
+			</div>
+
+			<div class="inline-flex items-center gap-1.5">
+				{#if activePriorityFilter === 'urgent'}
+					<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
+				{:else if activePriorityFilter === 'high'}
+					<ChevronUp class={`size-3.5 shrink-0 ${priorityIconClass('high')}`} />
+				{:else if activePriorityFilter === 'medium'}
+					<Minus class={`size-3.5 shrink-0 ${priorityIconClass('medium')}`} />
+				{:else if activePriorityFilter === 'low'}
+					<ChevronDown class={`size-3.5 shrink-0 ${priorityIconClass('low')}`} />
+				{/if}
+				<select
+					aria-label={t('myaaw.kanban.field_priority')}
+					data-kanban-table-priority-filter
+					class={[
+						'h-7 rounded-md border px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30',
+						activePriorityFilter
+							? 'border-primary/40 bg-primary/5 font-medium text-foreground'
+							: 'bg-background text-foreground'
+					]}
+					value={activePriorityFilter ?? ''}
+					onchange={(event) => {
+						const val = event.currentTarget.value as KanbanPriority | '';
+						kanbanStore.setPriorityFilter(val || null);
+					}}
+				>
+					<option value="">{t('myaaw.kanban.filter_priority_all')}</option>
+					{#each ALL_KANBAN_PRIORITIES as pr (pr)}
+						<option value={pr}>
+							{t(`myaaw.kanban.priority_${pr}`)} ({priorityCounts[pr] ?? 0})
+						</option>
+					{/each}
+				</select>
+			</div>
+
+			<!-- Mobile & tablet sort selector (desktop lg+ users sort by clicking column headers) -->
+			<div class="flex items-center gap-1.5 lg:hidden">
+				<select
+					aria-label={t('myaaw.kanban.sort_by_label')}
+					class="h-7 rounded-md border bg-background px-2 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+					value={sortKey}
+					onchange={(event) => {
+						const next = event.currentTarget.value as SortKey;
+						sortKey = next;
+						sortDir =
+							next === 'createdAt' || next === 'updatedAt' || next === 'seq' ? 'desc' : 'asc';
+					}}
+				>
+					<option value="updatedAt">{t('myaaw.kanban.updated_at')}</option>
+					<option value="createdAt">{t('myaaw.kanban.created_at')}</option>
+					<option value="priority">{t('myaaw.kanban.field_priority')}</option>
+					<option value="status">{t('myaaw.kanban.field_status')}</option>
+					<option value="seq">{t('myaaw.kanban.col_id')}</option>
+					<option value="title">{t('myaaw.kanban.field_title')}</option>
+				</select>
+				<button
+					type="button"
+					aria-label={t('myaaw.kanban.sort_by_label')}
+					class="grid size-7 place-items-center rounded-md border bg-background text-muted-foreground hover:text-foreground"
+					onclick={() => (sortDir = sortDir === 'asc' ? 'desc' : 'asc')}
+				>
+					{#if sortDir === 'asc'}
+						<ArrowUp class="size-3.5" />
+					{:else}
+						<ArrowDown class="size-3.5" />
+					{/if}
+				</button>
+			</div>
+		</div>
+	</div>
+
+	{#if sortedCards.length === 0}
+		<div
+			data-kanban-table-empty
+			class="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/20 p-8 text-center"
+		>
+			<span class="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+				<Table2 class="size-5" />
+			</span>
+			<p class="text-sm font-medium text-foreground">{t('myaaw.kanban.table_empty')}</p>
+			<button
+				type="button"
+				class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground shadow-xs transition-opacity hover:opacity-90"
+				onclick={() =>
+					onCreateCard(
+						activeStatusFilter && CORE_KANBAN_STATUSES.includes(activeStatusFilter)
+							? activeStatusFilter
+							: 'todo'
+					)}
+			>
+				<Plus class="size-3.5" />
+				<span>{t('myaaw.kanban.new_card')}</span>
+			</button>
+		</div>
+	{:else}
+		<div class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-0.5">
+			{#each groups as group (group.key)}
+				{@const collapsed = Boolean(collapsedGroups[group.key])}
+				<section
+					data-kanban-table-group={group.key}
+					class="overflow-hidden rounded-xl border bg-card shadow-xs"
+				>
+					{#if group.kind !== 'none'}
+						<div class="flex items-center justify-between gap-2 border-b bg-muted/35 px-3 py-2">
+							<button
+								type="button"
+								data-kanban-group-toggle={group.key}
+								aria-expanded={!collapsed}
+								class="flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-semibold text-foreground"
+								onclick={() => toggleGroup(group.key)}
+							>
+								{#if collapsed}
+									<ChevronRight class="size-3.5 shrink-0 text-muted-foreground" />
+								{:else}
+									<ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
+								{/if}
+								{#if group.kind === 'status' && group.status}
+									<span class={['size-2 shrink-0 rounded-full', statusDotClass(group.status)]}
+									></span>
+								{:else if group.kind === 'priority' && group.priority}
+									{#if group.priority === 'urgent'}
+										<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
+									{:else if group.priority === 'high'}
+										<ChevronUp class={`size-3.5 shrink-0 ${priorityIconClass('high')}`} />
+									{:else if group.priority === 'low'}
+										<ChevronDown class={`size-3.5 shrink-0 ${priorityIconClass('low')}`} />
+									{:else}
+										<Minus class={`size-3.5 shrink-0 ${priorityIconClass('medium')}`} />
+									{/if}
+								{:else if group.kind === 'assignee' && group.actorId}
+									<TeamsAvatar node={resolveActor(group.actorId)} size={18} />
+								{/if}
+								<span class="truncate">{group.label}</span>
+								<span
+									class="rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums"
+								>
+									{group.cards.length}
+								</span>
+							</button>
+							{#if group.kind === 'status' && group.status}
+								<button
+									type="button"
+									aria-label={`${t('myaaw.kanban.new_card')}: ${group.label}`}
+									title={`${t('myaaw.kanban.new_card')}: ${group.label}`}
+									class="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+									onclick={() => onCreateCard(group.status)}
+								>
+									<Plus class="size-3.5" />
+								</button>
+							{/if}
+						</div>
+					{/if}
+
+					{#if !collapsed}
+						<!-- Desktop Table (lg+) -->
+						<div class="hidden overflow-x-auto lg:block">
+							<table class="w-full table-fixed border-collapse text-left">
+								<thead class="border-b bg-muted/25">
+									<tr>
+										{@render sortHeader('seq', t('myaaw.kanban.col_id'), 'w-14')}
+										{@render sortHeader('title', t('myaaw.kanban.field_title'))}
+										{@render sortHeader('status', t('myaaw.kanban.field_status'), 'w-28')}
+										{@render sortHeader('priority', t('myaaw.kanban.field_priority'), 'w-26')}
+										{@render sortHeader('assignee', t('myaaw.kanban.field_assignee'), 'w-32')}
+										<th
+											class="hidden w-28 px-3 py-2 text-left text-[11px] font-semibold text-muted-foreground xl:table-cell"
+										>
+											{t('myaaw.kanban.field_creator')}
+										</th>
+										{@render sortHeader(
+											'createdAt',
+											t('myaaw.kanban.created_at'),
+											'hidden w-30 xl:table-cell'
+										)}
+										{@render sortHeader(
+											'updatedAt',
+											t('myaaw.kanban.updated_at'),
+											'hidden w-30 xl:table-cell'
+										)}
+									</tr>
+								</thead>
+								<tbody class="divide-y divide-border/60">
+									{#each group.cards as card (card.id)}
+										{@const subtasks = kanbanStore.subtasksOf(card.id)}
+										{@const doneSubtasks = subtasks.filter((s) => s.status === 'done').length}
+										{@const blockers = openBlockersOf(card)}
+										{@const live = liveBadgeOf(card)}
+										{@const selected = kanbanStore.selectedCardId === card.id}
+										<tr
+											data-kanban-table-row={card.id}
+											class={['transition-colors hover:bg-muted/35', selected && 'bg-primary/5']}
+										>
+											<td class="px-3 py-2.5 align-middle font-mono text-xs text-muted-foreground">
+												<button
+													type="button"
+													class="hover:text-primary hover:underline"
+													onclick={() => kanbanStore.selectCard(card.id)}
+												>
+													{card.id}
+												</button>
+											</td>
+											<td class="px-3 py-2.5 align-middle">
+												<div class="min-w-0 space-y-1">
+													<button
+														type="button"
+														class="block w-full truncate text-left text-xs font-medium text-foreground transition-colors hover:text-primary"
+														title={card.title}
+														onclick={() => kanbanStore.selectCard(card.id)}
+													>
+														{card.title}
+													</button>
+													{#if card.parentId || live || blockers.length > 0 || subtasks.length > 0 || card.artifacts.length > 0}
+														<div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+															{#if card.parentId}
+																<span
+																	class="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.25 text-muted-foreground"
+																>
+																	<CornerDownRight class="size-2.5" />
+																	{card.parentId}
+																</span>
+															{/if}
+															{#if live}
+																<span
+																	class={[
+																		'inline-flex items-center gap-1 rounded-full px-1.5 py-0.25 font-medium',
+																		live.kind === 'approval'
+																			? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+																			: live.kind === 'running'
+																				? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
+																				: live.kind === 'queued'
+																					? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+																					: live.kind === 'offline'
+																						? 'bg-amber-500/12 text-amber-700 dark:text-amber-400'
+																						: 'bg-destructive/12 text-destructive'
+																	]}
+																>
+																	{#if live.kind === 'approval'}
+																		<ShieldAlert class="size-2.5" />
+																	{:else if live.kind === 'running'}
+																		<Loader2 class="size-2.5 animate-spin" />
+																	{:else if live.kind === 'queued'}
+																		<Clock class="size-2.5" />
+																	{:else if live.kind === 'offline'}
+																		<WifiOff class="size-2.5" />
+																	{:else}
+																		<AlertTriangle class="size-2.5" />
+																	{/if}
+																	<span>{live.label}</span>
+																</span>
+															{/if}
+															{#if blockers.length > 0}
+																<span
+																	class="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.25 font-medium text-amber-700 dark:text-amber-400"
+																>
+																	<AlertTriangle class="size-2.5" />
+																	{blockers.join(', ')}
+																</span>
+															{/if}
+															{#if subtasks.length > 0}
+																<span
+																	class="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums"
+																>
+																	<GitBranch class="size-2.5" />
+																	{doneSubtasks}/{subtasks.length}
+																</span>
+															{/if}
+															{#if card.artifacts.length > 0}
+																<span
+																	class="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums"
+																>
+																	<Paperclip class="size-2.5" />
+																	{card.artifacts.length}
+																</span>
+															{/if}
+														</div>
+													{/if}
+												</div>
+											</td>
+											<td class="px-3 py-2 align-middle">
+												{@render inlineStatusMenu(card)}
+											</td>
+											<td class="px-3 py-2 align-middle">
+												{@render inlinePriorityMenu(card)}
+											</td>
+											<td class="px-2 py-2 align-middle">
+												{@render inlineAssigneeMenu(card)}
+											</td>
+											<td
+												data-kanban-table-creator={card.id}
+												class="hidden px-3 py-2 align-middle text-xs text-muted-foreground xl:table-cell"
+											>
+												<div class="flex min-w-0 items-center gap-2">
+													<TeamsAvatar node={resolveActor(card.creator || 'user')} size={22} />
+													<span class="truncate">{actorLabel(card.creator || 'user')}</span>
+												</div>
+											</td>
+											<td
+												class="hidden px-3 py-2.5 align-middle text-[11px] whitespace-nowrap text-muted-foreground tabular-nums xl:table-cell"
+												title={formatFullDateTime(card.createdAt)}
+											>
+												{formatShortDateTime(card.createdAt)}
+											</td>
+											<td
+												class="hidden px-3 py-2.5 align-middle text-[11px] whitespace-nowrap text-muted-foreground tabular-nums xl:table-cell"
+												title={formatFullDateTime(card.updatedAt)}
+											>
+												{formatShortDateTime(card.updatedAt)}
+											</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+
+						<!-- Adaptive Mobile & Tablet List Rows (< lg) -->
+						<ul class="divide-y divide-border/60 lg:hidden">
+							{#each group.cards as card (card.id)}
+								{@const live = liveBadgeOf(card)}
+								{@const selected = kanbanStore.selectedCardId === card.id}
+								<li
+									data-kanban-table-mobile-row={card.id}
+									class={['space-y-2 px-3 py-2.5', selected && 'bg-primary/5']}
+								>
+									<button
+										type="button"
+										class="flex w-full items-start gap-2 text-left"
+										onclick={() => kanbanStore.selectCard(card.id)}
+									>
+										<span class="mt-0.5 shrink-0 font-mono text-[11px] text-muted-foreground">
+											{card.id}
+										</span>
+										<span class="min-w-0 flex-1 text-xs leading-snug font-medium text-foreground">
+											{card.title}
+										</span>
+									</button>
+									<div class="flex flex-wrap items-center gap-1.5">
+										{@render inlineStatusMenu(card)}
+										{@render inlinePriorityMenu(card)}
+										{#if live}
+											<span
+												class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+											>
+												{live.label}
+											</span>
+										{/if}
+									</div>
+									<div
+										class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"
+									>
+										<div class="min-w-0">
+											{@render inlineAssigneeMenu(card)}
+										</div>
+										{#if card.createdAt}
+											<span
+												class="inline-flex shrink-0 items-center gap-1 text-[10px] tabular-nums"
+												title={formatFullDateTime(card.createdAt)}
+											>
+												<Clock class="size-2.5 opacity-75" />
+												{formatShortDateTime(card.createdAt)}
+											</span>
+										{/if}
+									</div>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</section>
+			{/each}
+		</div>
+	{/if}
+</div>
