@@ -483,10 +483,17 @@
 										<span class="text-xs font-medium text-foreground">
 											{t('myaaw.teams.default_parallel_label')}
 										</span>
-										<span class="ml-1 text-[10px] text-muted-foreground tabular-nums">
+										<span
+											class="ml-1 text-[10px] whitespace-nowrap text-muted-foreground tabular-nums"
+										>
 											({MIN_CONCURRENT_CARDS}–{MAX_CONCURRENT_CARDS})
 										</span>
 									</div>
+								</div>
+								<div class="flex items-center justify-between gap-2">
+									<p class="min-w-0 text-[11px] leading-relaxed text-muted-foreground">
+										{t('myaaw.teams.default_parallel_help')}
+									</p>
 									<div class="inline-flex shrink-0 items-center gap-1">
 										<button
 											type="button"
@@ -530,9 +537,6 @@
 										</button>
 									</div>
 								</div>
-								<p class="text-[11px] leading-relaxed text-muted-foreground">
-									{t('myaaw.teams.default_parallel_help')}
-								</p>
 							</div>
 						{:else}
 							{@const nodeOverride = selectedNode.maxConcurrentCards ?? 0}
@@ -573,7 +577,9 @@
 										<span class="text-xs font-medium text-foreground">
 											{t('myaaw.teams.agent_parallel_label')}
 										</span>
-										<span class="ml-1 text-[10px] text-muted-foreground tabular-nums">
+										<span
+											class="ml-1 text-[10px] whitespace-nowrap text-muted-foreground tabular-nums"
+										>
 											({MIN_CONCURRENT_CARDS}–{MAX_CONCURRENT_CARDS})
 										</span>
 									</div>
