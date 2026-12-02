@@ -2369,14 +2369,24 @@ definitions:
     properties:
       agent:
         type: string
+      conversation_id:
+        type: string
       last_error:
+        type: string
+      max_retries:
+        type: integer
+      next_retry_at:
         type: string
       pending_approvals:
         items:
           $ref: '#/definitions/service.CardPendingApproval'
         type: array
+      queued:
+        type: boolean
       request_id:
         type: string
+      retry_count:
+        type: integer
       running:
         type: boolean
       trigger_type:

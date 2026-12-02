@@ -10,7 +10,7 @@ Myaaw offers four multi-agent collaboration mechanisms. Pick the one that matche
 
 | Mechanism | Who orchestrates | Execution model | Visibility to user | Best for |
 | :--- | :--- | :--- | :--- | :--- |
-| **Teams & Kanban** (`cockpit`) | Control Plane (`CockpitService` + Kanban Dispatcher) + agents via built-in `kanban` tool | Asynchronous & parallel across distinct agents; dependency DAG + review gate + origin-chat reporting | Cockpit Overview, Teams graph, Kanban board, plus each card's full transcript in Chat History (`Kanban #<seq>`) | End-to-end delegated engineering/research workflows: break down tasks, run specialists in parallel, enforce review before done, unblock downstream cards automatically |
+| **Teams & Kanban** (`cockpit`) | Control Plane (`CockpitService` + Kanban Dispatcher) + agents via built-in `kanban` tool | Asynchronous & parallel across agents **and per agent** (up to 4 concurrent cards per agent by default); agentic ordering/self-blocking + dependency DAG + review gate + origin-chat reporting | Cockpit Overview, Teams graph (`Working · N` + per-card live session links), Kanban board/inspector (1-click live transcript, queue/retry banners), plus full transcripts in Chat History (`Kanban #<seq>`) | End-to-end delegated engineering/research workflows: break down tasks, run independent cards in parallel, let agents self-block conflicting edits, enforce review before done, unblock downstream cards automatically |
 | **Group Chat** (`groups`) | Control Plane (`GroupService`) | Sequential turn-based discussion in one shared room via `@mentions` | Shared multi-speaker chat room (`/app/groups/:id`) | Brainstorming, design debates, multi-perspective reviews where you want to watch and steer every reply |
 | **A2A / Contacts** (`a2a_contact`) | Calling agent over HTTP (A2A v1.0) | Direct request/response to a local or remote agent | Tool call inside a 1-on-1 chat | Point-to-point handoff across local or remote hosts without a board or shared room |
 | **Subagents** (`subagent`) | Parent agent spawns an internal worker run | Background child run inside the same agent | `<trigger kind="subagent">` completion notice | Splitting short background subtasks within a single agent's own identity and tools |
@@ -165,14 +165,23 @@ sequenceDiagram
     Lead-->>User: Final summary + artifacts delivered in original chat
 ```
 
-### Dispatcher Guardrails
+### Dispatcher Guardrails & Agentic Parallelism
 
-- **Parallel across distinct agents, serialized per agent**: `researcher` and `coder` run simultaneously on separate cards, while two cards assigned to the same agent run sequentially so they do not thrash that agent's single execution queue.
+- **Parallel by default per agent (up to 4 concurrent cards, serial per individual card)**:
+  - Distinct agents (`researcher`, `coder`) run simultaneously, **and** a single agent can execute up to **4 cards concurrently** in isolated conversations (`scope: kanban:<project_id>:<seq>`). Only triggers targeting the exact same card are serialized via a per-card lock (`cardLocks`).
+  - If an agent exceeds the 4-card safety cap, extra cards wait in a visible **`Queued`** state (`run_state.queued: true`) until a slot frees up.
+- **Agentic ordering & conflict avoidance (`blocked_by` + self-blocking)**:
+  - **Manager / Lead decides upfront**: When delegating dependent work (or cards that edit overlapping files in the same repository), the manager sets `blocked_by` on `create_card` so downstream cards start in `blocked` and auto-unblock when their prerequisites reach `done`. Independent cards without `blocked_by` run in parallel automatically.
+  - **Worker decides at runtime**: When the dispatcher wakes an agent for a work trigger (`assigned`, `unblocked`, `revision_requested`), it injects a list of all other `in_progress` cards currently assigned to that same agent (including each card's `working_dir`) along with a `Parallelism check:` instruction. If the new card edits conflicting files or depends on a sibling in-flight card, the worker immediately calls `kanban(action="move_status", status="blocked", blocked_by=[...])` to wait safely until that sibling reaches `done`; otherwise it proceeds in parallel.
+  - **Race guard**: If a worker tries to self-block on a blocker that already reached `done` before the transaction commits, the store keeps the card `in_progress` (or moves it to `todo`) and reports `blockers_already_done: true` so the card never strands in `blocked`.
+- **Lease heartbeat & stale-trigger protection**:
+  - Active triggers renew their SQLite lease periodically while queued, executing, or waiting on tool approvals, and are deduplicated in memory (`inFlightTriggers`) so long-running turns are never reclaimed and re-run mid-flight.
+  - `submit_result` expires lingering pending work triggers (`assigned`, `unblocked`, `revision_requested`) once a card enters `review`/`done`/`failed`, and `review_card(approve)` expires all remaining pre-approval pending triggers (including pre-completion questions) so closed cards never spuriously re-wake agents.
 - **1× Nudge + `MarkNeedsAttention` Escalation**: If an agent finishes an execution turn cleanly without calling `kanban(submit_result)` (and without spawning active subtasks), the dispatcher sends one reminder nudge on the same card conversation. If the card is still `in_progress`, `MarkNeedsAttention` moves it to `blocked`, captures the agent's final reply in `result_summary`, records a blocker note in `review_feedback`, and immediately wakes the creator / `origin_report` so the lead agent reports the issue back to the user.
 - **Unblocked vs. Attention-Needed `blocked`**:
   - A card in `blocked` with open `blocked_by` dependencies stays quiet until its blockers reach `done` (then auto-unblocks to `todo` and wakes its assignee).
   - A card moved to `blocked` **without** open dependencies (via `MarkNeedsAttention`, explicit assignee `move_status("blocked")`, or exceeding max review rounds) immediately notifies its parent/creator/origin chat.
-- **Offline Agent Backoff**: If a target agent daemon is stopped, the dispatcher does **not** silently auto-start it. It marks the card with `WaitingOffline`, retries on exponential backoff (`10s → 30s → 60s → 3m → 5m`), and shows a one-click **Start agent** button in the Kanban Inspector.
+- **Offline Agent & Retry Backoff**: If a target agent daemon is stopped, the dispatcher does **not** silently auto-start it. It marks the card with `WaitingOffline`, retries on exponential backoff (`10s → 30s → 60s → 3m → 5m`), and shows a one-click **Start agent** button in the Kanban Inspector. Transient execution errors also surface `retry_count`, `max_retries`, `next_retry_at`, and `last_error` in `run_state` with a manual **Retry now** action.
 
 ---
 
@@ -197,9 +206,10 @@ Isolated Kanban runs stream over `POST /api/chat/stream`, which attaches Myaaw's
 - When multiple distinct agents (`be`, `fe`, `researcher`) hit gated tools simultaneously (e.g., `bash`, `filesystem:write_file`, or Codex `codex:command`), all pending approvals surface **in parallel**:
   - **Cockpit Sidebar**: Yellow counter badge on **Kanban** (and per-project counter in `KanbanSidebar`).
   - **Cockpit Overview (`/app/cockpit`)**: **Pending tool approvals** section displays every waiting approval inline (`PendingApprovalCard`) with **Allow once / session / always / Deny** and an **Open card** shortcut, and updates the **Needs attention** KPI.
-  - **Kanban Board & Inspector**: Amber banner above the columns, amber card border/badge, and inline `PendingApprovalCard` inside the card detail modal.
-  - **Agent Chat History**: Kanban runs (`scope: kanban:<project_id>:<seq>`) appear in the agent's Chat History with a **`Kanban #<seq>`** badge, `<trigger kind="kanban">` rendering, and synced pending-approval resolution.
-- **Unattended `origin_report` runs**: `POST /heartbeat` turns with `trigger: "kanban"` are classified under `isUnattendedRun` so front-door agents can review cards and report results without hitting `"no interactive channel is attached"`. New agents also ship with `"kanban"` in `defaultApprovalsAllow`.
+  - **Teams Graph & Inspector (`/app/cockpit/teams`)**: Active agents display live `Working` / `Working · N` badges and animated delegation edges; selecting an agent lists every parallel active card with one-click shortcuts to both the Kanban card and its live chat transcript.
+  - **Kanban Board & Inspector**: Amber approval banner above the columns, amber card border/badge, `Queued` / `Retrying` / `Error` / `<agent> · Reviewing` status pills, inline `PendingApprovalCard`, and a 1-click **Live transcript** / **Open session** button linked to the card's exact `(agent, conversation_id)` session.
+  - **Agent Chat History**: Kanban runs (`scope: kanban:<project_id>:<seq>`) appear live in the agent's Chat History with a **`Kanban #<seq>`** badge, `<trigger kind="kanban">` rendering, and synced pending-approval resolution.
+- **Unattended `origin_report` runs & `kanban` allowlist**: `POST /heartbeat` turns with `trigger: "kanban"` are classified under `isUnattendedRun` so front-door agents can review cards and report results without hitting `"no interactive channel is attached"`. Both `"kanban"` and `"mcp:myaaw:kanban"` are in `defaultApprovalsAllow`, and Myaaw's approval matcher automatically applies bare tool rules (such as `"kanban"`) to Myaaw's internal MCP bridge (`mcp:myaaw:<tool>`) so external runtimes do not pause on `kanban` tool calls.
 
 ### External CLI Runtimes
 
@@ -224,7 +234,7 @@ Agents connected directly under Root (`You`) in the Team graph appear automatica
 | `list_projects` | List Kanban projects (including `General` default project) and their `working_dir` |
 | `list_cards` | Filter cards by `project_id`, `status`, `assignee`, or `parent_id` |
 | `get_card` | Fetch full card details, dependencies, subtasks, comments, and triggers |
-| `create_card` | Create a card or subtask (`assignee` checked via `CanAssign`; auto-captures `origin_chat_ref` and `working_dir`) |
+| `create_card` | Create a card or subtask — pass `parent_id` (e.g. `"#42"`) to create a subtask under an existing card (`assignee` checked via `CanAssign`; auto-captures `origin_chat_ref` and `working_dir`) |
 | `update_card` | Update title, description, criteria, assignee, status, `blocked_by`, or artifacts |
 | `move_status` | Move a card between statuses (with optional `blocked_by` list) |
 | `submit_result` | Submit `done` or `failed` with `result_summary` and `artifacts` (routes delegated cards to `review`) |

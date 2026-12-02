@@ -2017,8 +2017,10 @@ Cockpit manages the single Team delegation DAG (`default-team`) and multi-projec
 | `POST` | `/cockpit/kanban/cards/:cardId/dispatch` | manually trigger or re-run execution for the card's assignee |
 | `POST` | `/cockpit/kanban/cards/:cardId/stop` | cancel the active autonomous agent run for this card |
 
-### Real-time SSE & Shared Workspace
+### Real-time SSE, Parallel Execution & Shared Workspace
 
-- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes, `kanban.updated` whenever projects, cards, comments, or live `card.run_state` (running status, offline backoff, and `pending_approvals`) change, and `agent.activity` whenever any agent starts or finishes a turn (`busy`, `active_runs`, `channel`, `scope`, `trigger`).
+- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes, `kanban.updated` whenever projects, cards, comments, or live `card.run_state` change, and `agent.activity` whenever any agent starts or finishes a turn (`busy`, `active_runs`, `channel`, `scope`, `trigger`).
+- **Live `CardRunState` (`run_states[cardId]` / `run_state`):** tracks `running`, `queued` (waiting behind the per-agent safety cap of 4 concurrent cards), `agent`, `conversation_id` (populated immediately once the agent emits `event: conversation`), `trigger_type` (`assigned`, `unblocked`, `revision_requested`, `question`, `card_ready_for_review`, `origin_report`), `request_id`, `waiting_offline`, `retry_count`, `max_retries`, `next_retry_at`, `last_error`, and `pending_approvals`.
+- **Parallel per-agent execution:** up to 4 cards per agent run concurrently in isolated sessions (`scope: "kanban:<project_id>:<seq>"`), while triggers for the same card are serialized. Active triggers renew their SQLite lease via heartbeat and expire superseded pending triggers when a card moves to `review` or `done`.
 - **Working directory fallback:** when a Kanban project/card does not configure an explicit `working_dir`, the dispatcher lazily creates and attaches `~/.myaaw/shared/kanban/<project_id>` as the card conversation's `working_dir` (preserving each agent's own `home/workspace/`).
 - **Conversations visibility:** isolated Kanban card sessions use `scope: "kanban:<project_id>:<seq>"` and appear in the agent's conversation list alongside Telegram/Discord scopes so users can inspect full transcripts and resolve pending approvals from either Cockpit or Chat.

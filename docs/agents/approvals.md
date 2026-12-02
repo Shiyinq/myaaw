@@ -48,11 +48,15 @@ A key is either a whole tool or one action of a tool:
 - `filesystem:read_file` — only the `read_file` action (from the `tool_name` argument).
 - `computer:click` — only the `click` action (from the `action` argument).
 - `playwright_browser_navigate` — an MCP tool, keyed by its registered name.
-- `acp:<tool>`, `claude:<tool>`, `codex:<tool>` — bridged permission requests from an external CLI runtime when `runtime.permission_mode` is `"bridge"` (the default). See [External Agent Runtimes](external-agents.md).
+- `acp:<tool>`, `claude:<tool>`, `codex:<tool>`, `mcp:<server>:<tool>` — bridged permission requests from an external CLI runtime when `runtime.permission_mode` is `"bridge"` (the default). See [External Agent Runtimes](external-agents.md).
 - `*` — everything (useful in `deny`).
 
 Rules are matched against the **resolved key** and the bare tool name, so
-`allow: ["filesystem"]` exempts every filesystem action.
+`allow: ["filesystem"]` exempts every filesystem action. Calls routed through
+Myaaw's own internal MCP bridge (`mcp:myaaw:<tool>`, such as `mcp:myaaw:kanban`
+from Codex or Claude Code) also inherit allow/deny rules written for `<tool>`
+(third-party MCP servers like `mcp:other:<tool>` remain isolated). Both
+`"kanban"` and `"mcp:myaaw:kanban"` are included in `defaultApprovalsAllow`.
 
 ### Environment variables
 

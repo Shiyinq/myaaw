@@ -15230,7 +15230,16 @@ const docTemplatecontrolplane = `{
                 "agent": {
                     "type": "string"
                 },
+                "conversation_id": {
+                    "type": "string"
+                },
                 "last_error": {
+                    "type": "string"
+                },
+                "max_retries": {
+                    "type": "integer"
+                },
+                "next_retry_at": {
                     "type": "string"
                 },
                 "pending_approvals": {
@@ -15239,8 +15248,14 @@ const docTemplatecontrolplane = `{
                         "$ref": "#/definitions/service.CardPendingApproval"
                     }
                 },
+                "queued": {
+                    "type": "boolean"
+                },
                 "request_id": {
                     "type": "string"
+                },
+                "retry_count": {
+                    "type": "integer"
                 },
                 "running": {
                     "type": "boolean"
