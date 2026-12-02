@@ -91,7 +91,8 @@ type CockpitService struct {
 	activeRuns       map[int64]*activeCardRun
 	inFlightTriggers map[int64]struct{}
 	cardLocks        map[int64]chan struct{}
-	agentLocks       map[string]chan struct{}
+	agentActive      map[string]int
+	agentSlotWaiters map[string][]chan struct{}
 
 	globalMu   sync.Mutex
 	globalSubs map[chan CockpitSSEEvent]struct{}
@@ -138,7 +139,8 @@ func NewCockpitServiceWithStores(
 		activeRuns:       make(map[int64]*activeCardRun),
 		inFlightTriggers: make(map[int64]struct{}),
 		cardLocks:        make(map[int64]chan struct{}),
-		agentLocks:       make(map[string]chan struct{}),
+		agentActive:      make(map[string]int),
+		agentSlotWaiters: make(map[string][]chan struct{}),
 		globalSubs: make(map[chan CockpitSSEEvent]struct{}),
 	}
 }
@@ -198,11 +200,22 @@ func (s *CockpitService) GetTeam() (teams.Graph, error) {
 	return s.teams.GetGraph()
 }
 
+func (s *CockpitService) UpdateTeamSettings(patch teams.SettingsPatch) (teams.Settings, error) {
+	settings, err := s.teams.UpdateSettings(patch)
+	if err != nil {
+		return teams.Settings{}, err
+	}
+	s.notifyAgentSlotChange("")
+	s.broadcastTeamUpdated()
+	return settings, nil
+}
+
 func (s *CockpitService) UpsertTeamNode(nodeID string, patch teams.NodePatch) (teams.Node, error) {
 	n, err := s.teams.UpsertNode(nodeID, patch)
 	if err != nil {
 		return teams.Node{}, err
 	}
+	s.notifyAgentSlotChange(n.ID)
 	s.broadcastTeamUpdated()
 	return n, nil
 }

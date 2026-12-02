@@ -33,6 +33,29 @@ func (h *Handler) GetCockpitTeam(c fiber.Ctx) error {
 	return c.JSON(graph)
 }
 
+// UpdateCockpitTeamSettings updates team-wide Cockpit settings such as the default per-agent parallel card limit.
+// @Summary      Update Cockpit team settings
+// @Tags         Cockpit
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body teams.SettingsPatch true "Team settings patch (default_max_concurrent_cards: 1-50, default 8)"
+// @Success      200 {object} teams.Settings
+// @Failure      400 {object} common.ErrorResponse
+// @Failure      401 {object} common.ErrorResponse
+// @Router       /cockpit/teams/settings [patch]
+func (h *Handler) UpdateCockpitTeamSettings(c fiber.Ctx) error {
+	var patch teams.SettingsPatch
+	if err := c.Bind().JSON(&patch); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	settings, err := h.cockpit.UpdateTeamSettings(patch)
+	if err != nil {
+		return mapCockpitError(c, err)
+	}
+	return c.JSON(settings)
+}
+
 // UpsertCockpitTeamNode adds or updates a node on the Team canvas.
 // @Summary      Upsert team node
 // @Tags         Cockpit
@@ -40,7 +63,7 @@ func (h *Handler) GetCockpitTeam(c fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        nodeId path string true "Node ID ('user' or agent name)"
-// @Param        request body teams.NodePatch false "Node patch (display_name, description, position, and/or instructions)"
+// @Param        request body teams.NodePatch false "Node patch (display_name max 20 chars, description max 160 chars, position, instructions max 2000 chars, and/or max_concurrent_cards 0=team default or 1-50)"
 // @Success      200 {object} teams.Node
 // @Failure      400 {object} common.ErrorResponse
 // @Failure      401 {object} common.ErrorResponse
@@ -106,7 +129,7 @@ func (h *Handler) SaveCockpitTeamLayout(c fiber.Ctx) error {
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        request body teams.CreateEdgeInput true "Edge definition"
+// @Param        request body teams.CreateEdgeInput true "Edge definition (label max 20 chars, hint max 280 chars)"
 // @Success      201 {object} teams.Edge
 // @Failure      400 {object} common.ErrorResponse
 // @Failure      401 {object} common.ErrorResponse
@@ -130,7 +153,7 @@ func (h *Handler) CreateCockpitTeamEdge(c fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        edgeId path string true "Edge ID"
-// @Param        request body teams.UpdateEdgeInput true "Edge patch"
+// @Param        request body teams.UpdateEdgeInput true "Edge patch (label max 20 chars, hint max 280 chars)"
 // @Success      200 {object} teams.Edge
 // @Failure      400 {object} common.ErrorResponse
 // @Failure      401 {object} common.ErrorResponse

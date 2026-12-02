@@ -16,24 +16,24 @@ import (
 
 	"myaaw/internal/agentdir"
 	"myaaw/internal/kanban"
+	"myaaw/internal/teams"
 
 	"github.com/google/uuid"
 )
 
 const (
-	cockpitDataVersionInterval   = 500 * time.Millisecond
-	cockpitSweepInterval         = 10 * time.Second
-	cockpitTriggerLease          = 10 * time.Minute
-	cockpitClaimBatchSize        = 8
-	cockpitMaxConcurrentPerAgent = 4
+	cockpitDataVersionInterval = 500 * time.Millisecond
+	cockpitSweepInterval       = 10 * time.Second
+	cockpitTriggerLease        = 10 * time.Minute
+	cockpitClaimBatchSize      = 50
 )
 
 // StartDispatcher launches the background Kanban Dispatcher inside Control
 // Plane. It watches for both in-memory WebUI mutations (0ms) and cross-process
 // SQLite writes from agent tools / mcp-bridge via O(1) PRAGMA data_version
 // checks (500ms), fans out live SSE events, and executes ready card triggers
-// concurrently (up to cockpitMaxConcurrentPerAgent cards per agent, serially
-// per individual card).
+// concurrently (up to each agent's configured parallel limit, defaulting to
+// teams.DefaultMaxConcurrentCards, serially per individual card).
 func (s *CockpitService) StartDispatcher(ctx context.Context) {
 	s.startDispatcherWithIntervals(ctx, cockpitDataVersionInterval, cockpitSweepInterval)
 }
@@ -145,18 +145,60 @@ func (s *CockpitService) cardSlot(cardSeq int64) chan struct{} {
 	return slot
 }
 
-func (s *CockpitService) agentSlot(agentName string) chan struct{} {
+func (s *CockpitService) agentConcurrencyLimit(agentName string) int {
+	if s.teams != nil {
+		return s.teams.EffectiveMaxConcurrentCards(agentName)
+	}
+	return teams.DefaultMaxConcurrentCards
+}
+
+func (s *CockpitService) wakeAgentSlotWaitersLocked(agentName string) {
+	waiters := s.agentSlotWaiters[agentName]
+	for _, ch := range waiters {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *CockpitService) notifyAgentSlotChange(agentName string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.agentLocks == nil {
-		s.agentLocks = make(map[string]chan struct{})
+	if agentName == "" {
+		for name := range s.agentSlotWaiters {
+			s.wakeAgentSlotWaitersLocked(name)
+		}
+		return
 	}
-	slot, ok := s.agentLocks[agentName]
-	if !ok {
-		slot = make(chan struct{}, cockpitMaxConcurrentPerAgent)
-		s.agentLocks[agentName] = slot
+	s.wakeAgentSlotWaitersLocked(agentName)
+}
+
+func (s *CockpitService) removeAgentSlotWaiterLocked(agentName string, target chan struct{}) {
+	waiters := s.agentSlotWaiters[agentName]
+	for i, ch := range waiters {
+		if ch == target {
+			waiters = append(waiters[:i], waiters[i+1:]...)
+			break
+		}
 	}
-	return slot
+	if len(waiters) == 0 {
+		delete(s.agentSlotWaiters, agentName)
+	} else {
+		s.agentSlotWaiters[agentName] = waiters
+	}
+}
+
+func (s *CockpitService) releaseAgentSlot(agentName string) {
+	s.mu.Lock()
+	if s.agentActive[agentName] > 0 {
+		s.agentActive[agentName]--
+	}
+	if s.agentActive[agentName] == 0 {
+		delete(s.agentActive, agentName)
+	}
+	s.wakeAgentSlotWaitersLocked(agentName)
+	s.mu.Unlock()
 }
 
 func (s *CockpitService) acquireCardSlot(ctx context.Context, cardSeq int64) (func(), bool) {
@@ -170,27 +212,53 @@ func (s *CockpitService) acquireCardSlot(ctx context.Context, cardSeq int64) (fu
 }
 
 func (s *CockpitService) acquireAgentSlot(ctx context.Context, tr kanban.Trigger) (func(), bool) {
-	slot := s.agentSlot(tr.TargetActor)
-	// Fast path: acquire immediately without emitting a transient queued state.
-	select {
-	case slot <- struct{}{}:
-		return func() { <-slot }, true
-	default:
-	}
+	agent := tr.TargetActor
+	queuedEmitted := false
 
-	// Agent reached its concurrent safety cap: surface Queued state until a slot frees.
-	s.setCardRunState(tr.ProjectID, tr.CardSeq, CardRunState{
-		Running:     false,
-		Queued:      true,
-		Agent:       tr.TargetActor,
-		TriggerType: tr.TriggerType,
-	})
-	select {
-	case slot <- struct{}{}:
-		return func() { <-slot }, true
-	case <-ctx.Done():
-		s.setCardRunState(tr.ProjectID, tr.CardSeq, CardRunState{Running: false})
-		return nil, false
+	for {
+		limit := s.agentConcurrencyLimit(agent)
+		s.mu.Lock()
+		if s.agentActive == nil {
+			s.agentActive = make(map[string]int)
+		}
+		if s.agentActive[agent] < limit {
+			s.agentActive[agent]++
+			s.mu.Unlock()
+			var once sync.Once
+			return func() {
+				once.Do(func() { s.releaseAgentSlot(agent) })
+			}, true
+		}
+		if s.agentSlotWaiters == nil {
+			s.agentSlotWaiters = make(map[string][]chan struct{})
+		}
+		ch := make(chan struct{}, 1)
+		s.agentSlotWaiters[agent] = append(s.agentSlotWaiters[agent], ch)
+		s.mu.Unlock()
+
+		// Surface Queued state once while waiting behind the agent's parallel cap.
+		if !queuedEmitted {
+			queuedEmitted = true
+			s.setCardRunState(tr.ProjectID, tr.CardSeq, CardRunState{
+				Running:     false,
+				Queued:      true,
+				Agent:       agent,
+				TriggerType: tr.TriggerType,
+			})
+		}
+
+		select {
+		case <-ch:
+			s.mu.Lock()
+			s.removeAgentSlotWaiterLocked(agent, ch)
+			s.mu.Unlock()
+		case <-ctx.Done():
+			s.mu.Lock()
+			s.removeAgentSlotWaiterLocked(agent, ch)
+			s.mu.Unlock()
+			s.setCardRunState(tr.ProjectID, tr.CardSeq, CardRunState{Running: false})
+			return nil, false
+		}
 	}
 }
 

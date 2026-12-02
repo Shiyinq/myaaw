@@ -468,3 +468,85 @@ func TestIsTriggerStaleForTerminalQuestionsAndSupersededReviewReports(t *testing
 		t.Fatal("expected review origin_report to be stale once card is done")
 	}
 }
+
+func TestDynamicAgentConcurrencyCapAndLiveWake(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "controlplane.db")
+	cpdb, err := OpenControlPlaneDBAt(dbPath)
+	if err != nil {
+		t.Fatalf("OpenControlPlaneDBAt: %v", err)
+	}
+	t.Cleanup(func() { _ = cpdb.Close() })
+
+	tStore := teams.NewStore(cpdb.DB())
+	tStore.SetAgentExistsValidator(func(string) bool { return true })
+	kStore := kanban.NewStore(cpdb.DB(), tStore)
+	svc := NewCockpitServiceWithStores(tStore, kStore, &fakeAgentDir{}, func() int { return 0 }, nil)
+
+	// Cap "be" to 1 concurrent card.
+	one := 1
+	if _, err := svc.UpsertTeamNode("be", teams.NodePatch{MaxConcurrentCards: &one}); err != nil {
+		t.Fatalf("UpsertTeamNode(be, 1): %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Acquire first slot immediately.
+	release1, ok := svc.acquireAgentSlot(ctx, kanban.Trigger{
+		ProjectID:   "proj-1",
+		CardSeq:     1,
+		TargetActor: "be",
+		TriggerType: kanban.TriggerAssigned,
+	})
+	if !ok {
+		t.Fatal("expected first slot acquisition to succeed")
+	}
+	defer release1()
+
+	// Second card must block in Queued state while cap is 1.
+	acquired2 := make(chan func(), 1)
+	go func() {
+		rel, got := svc.acquireAgentSlot(ctx, kanban.Trigger{
+			ProjectID:   "proj-1",
+			CardSeq:     2,
+			TargetActor: "be",
+			TriggerType: kanban.TriggerAssigned,
+		})
+		if got {
+			acquired2 <- rel
+		}
+	}()
+
+	// Wait briefly for Queued run state to be emitted.
+	deadline := time.Now().Add(time.Second)
+	queuedSeen := false
+	for time.Now().Before(deadline) {
+		svc.mu.Lock()
+		st := svc.runStates[2]
+		svc.mu.Unlock()
+		if st.Queued && !st.Running && st.Agent == "be" {
+			queuedSeen = true
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !queuedSeen {
+		svc.mu.Lock()
+		st := svc.runStates[2]
+		svc.mu.Unlock()
+		t.Fatalf("expected card #2 to surface Queued state while cap=1, got %+v", st)
+	}
+
+	// Raising "be" override to 2 must immediately wake card #2 without releasing card #1.
+	two := 2
+	if _, err := svc.UpsertTeamNode("be", teams.NodePatch{MaxConcurrentCards: &two}); err != nil {
+		t.Fatalf("UpsertTeamNode(be, 2): %v", err)
+	}
+
+	select {
+	case release2 := <-acquired2:
+		release2()
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected queued card #2 to wake immediately after raising per-agent limit to 2")
+	}
+}

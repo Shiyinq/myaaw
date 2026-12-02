@@ -226,3 +226,92 @@ func TestRootDisplayNameAndDescriptionPersistence(t *testing.T) {
 		t.Fatalf("expected custom root display name in rendered context, got:\n%s", ctx)
 	}
 }
+
+func TestTeamConcurrencySettingsAndPerAgentOverrides(t *testing.T) {
+	st := newTestStore(t, "coder", "researcher")
+
+	// Built-in team default must be 8.
+	g, err := st.GetGraph()
+	if err != nil {
+		t.Fatalf("GetGraph: %v", err)
+	}
+	if g.DefaultMaxConcurrentCards != 8 {
+		t.Fatalf("DefaultMaxConcurrentCards = %d, want 8", g.DefaultMaxConcurrentCards)
+	}
+	if got := st.EffectiveMaxConcurrentCards("coder"); got != 8 {
+		t.Fatalf("EffectiveMaxConcurrentCards(coder) = %d, want 8", got)
+	}
+
+	// Update global team default to 3.
+	three := 3
+	settings, err := st.UpdateSettings(SettingsPatch{DefaultMaxConcurrentCards: &three})
+	if err != nil {
+		t.Fatalf("UpdateSettings(3): %v", err)
+	}
+	if settings.DefaultMaxConcurrentCards != 3 {
+		t.Fatalf("settings.DefaultMaxConcurrentCards = %d, want 3", settings.DefaultMaxConcurrentCards)
+	}
+	if got := st.EffectiveMaxConcurrentCards("coder"); got != 3 {
+		t.Fatalf("EffectiveMaxConcurrentCards(coder) after team default=3 -> %d, want 3", got)
+	}
+
+	// Override coder to 1 while researcher still inherits team default 3.
+	one := 1
+	node, err := st.UpsertNode("coder", NodePatch{MaxConcurrentCards: &one})
+	if err != nil {
+		t.Fatalf("UpsertNode(coder, 1): %v", err)
+	}
+	if node.MaxConcurrentCards != 1 {
+		t.Fatalf("node.MaxConcurrentCards = %d, want 1", node.MaxConcurrentCards)
+	}
+	if got := st.EffectiveMaxConcurrentCards("coder"); got != 1 {
+		t.Fatalf("EffectiveMaxConcurrentCards(coder) = %d, want 1", got)
+	}
+	if got := st.EffectiveMaxConcurrentCards("researcher"); got != 3 {
+		t.Fatalf("EffectiveMaxConcurrentCards(researcher) = %d, want 3", got)
+	}
+
+	// Clearing coder override (0) returns to team default (3).
+	zero := 0
+	if _, err := st.UpsertNode("coder", NodePatch{MaxConcurrentCards: &zero}); err != nil {
+		t.Fatalf("UpsertNode(coder, 0): %v", err)
+	}
+	if got := st.EffectiveMaxConcurrentCards("coder"); got != 3 {
+		t.Fatalf("EffectiveMaxConcurrentCards(coder) after reset = %d, want 3", got)
+	}
+
+	// Validation rejects out-of-range settings.
+	if _, err := st.UpdateSettings(SettingsPatch{DefaultMaxConcurrentCards: &zero}); err == nil {
+		t.Fatal("expected error for global default_max_concurrent_cards=0")
+	}
+	tooHigh := MaxConcurrentCardsLimit + 1
+	if _, err := st.UpsertNode("coder", NodePatch{MaxConcurrentCards: &tooHigh}); err == nil {
+		t.Fatal("expected error for node max_concurrent_cards > limit")
+	}
+}
+
+func TestDisplayNameAndLabelRuneLimits(t *testing.T) {
+	st := newTestStore(t, "lead")
+
+	longName := "12345678901234567890EXTRA"
+	node, err := st.UpsertNode(UserActorID, NodePatch{DisplayName: &longName})
+	if err != nil {
+		t.Fatalf("UpsertNode(user): %v", err)
+	}
+	if node.DisplayName != "12345678901234567890" {
+		t.Fatalf("DisplayName = %q (len=%d), want 20 runes", node.DisplayName, len(node.DisplayName))
+	}
+
+	longLabel := "Senior Staff Engineer Lead"
+	edge, err := st.CreateEdge(CreateEdgeInput{
+		Parent: UserActorID,
+		Child:  "lead",
+		Label:  longLabel,
+	})
+	if err != nil {
+		t.Fatalf("CreateEdge: %v", err)
+	}
+	if edge.Label != "Senior Staff Enginee" {
+		t.Fatalf("Label = %q (len=%d), want 20 runes", edge.Label, len(edge.Label))
+	}
+}

@@ -26,14 +26,17 @@ import (
 )
 
 const (
-	DefaultDiagramID     = "default-team"
-	DefaultDiagramName   = "Default Team"
-	UserActorID          = "user"
-	MaxDisplayNameRunes  = 64
-	MaxDescriptionRunes  = 160
-	MaxLabelRunes        = 128
-	MaxHintRunes         = 280
-	MaxInstructionsRunes = 2000
+	DefaultDiagramID          = "default-team"
+	DefaultDiagramName        = "Default Team"
+	UserActorID               = "user"
+	MaxDisplayNameRunes       = 20
+	MaxDescriptionRunes       = 160
+	MaxLabelRunes             = 20
+	MaxHintRunes              = 280
+	MaxInstructionsRunes      = 2000
+	DefaultMaxConcurrentCards = 8
+	MinConcurrentCards        = 1
+	MaxConcurrentCardsLimit   = 50
 
 	defaultUserX = 420.0
 	defaultUserY = 48.0
@@ -76,13 +79,14 @@ func ErrorCode(err error) string {
 
 // Node represents one actor placed on the Team canvas ("user" or a registered agent).
 type Node struct {
-	ID           string  `json:"id"`
-	DisplayName  string  `json:"display_name,omitempty"`
-	Description  string  `json:"description,omitempty"`
-	X            float64 `json:"x"`
-	Y            float64 `json:"y"`
-	Instructions string  `json:"instructions,omitempty"`
-	UpdatedAt    string  `json:"updated_at,omitempty"`
+	ID                 string  `json:"id"`
+	DisplayName        string  `json:"display_name,omitempty"`
+	Description        string  `json:"description,omitempty"`
+	X                  float64 `json:"x"`
+	Y                  float64 `json:"y"`
+	Instructions       string  `json:"instructions,omitempty"`
+	MaxConcurrentCards int     `json:"max_concurrent_cards,omitempty"`
+	UpdatedAt          string  `json:"updated_at,omitempty"`
 }
 
 // Edge represents a directed delegation link parent -> child.
@@ -98,18 +102,32 @@ type Edge struct {
 
 // Graph is the complete single-team canvas state returned to clients.
 type Graph struct {
-	DiagramID string `json:"diagram_id"`
-	Nodes     []Node `json:"nodes"`
-	Edges     []Edge `json:"edges"`
+	DiagramID                 string `json:"diagram_id"`
+	DefaultMaxConcurrentCards int    `json:"default_max_concurrent_cards"`
+	Nodes                     []Node `json:"nodes"`
+	Edges                     []Edge `json:"edges"`
 }
 
-// NodePatch updates position, display metadata, and/or instructions for a Team node.
+// Settings holds diagram-wide Cockpit Team settings.
+type Settings struct {
+	DiagramID                 string `json:"diagram_id"`
+	DefaultMaxConcurrentCards int    `json:"default_max_concurrent_cards"`
+	UpdatedAt                 string `json:"updated_at,omitempty"`
+}
+
+// SettingsPatch updates diagram-wide Cockpit Team settings.
+type SettingsPatch struct {
+	DefaultMaxConcurrentCards *int `json:"default_max_concurrent_cards,omitempty"`
+}
+
+// NodePatch updates position, display metadata, concurrency limit, and/or instructions for a Team node.
 type NodePatch struct {
-	DisplayName  *string  `json:"display_name,omitempty"`
-	Description  *string  `json:"description,omitempty"`
-	X            *float64 `json:"x,omitempty"`
-	Y            *float64 `json:"y,omitempty"`
-	Instructions *string  `json:"instructions,omitempty"`
+	DisplayName        *string  `json:"display_name,omitempty"`
+	Description        *string  `json:"description,omitempty"`
+	X                  *float64 `json:"x,omitempty"`
+	Y                  *float64 `json:"y,omitempty"`
+	Instructions       *string  `json:"instructions,omitempty"`
+	MaxConcurrentCards *int     `json:"max_concurrent_cards,omitempty"`
 }
 
 // LayoutItem updates one node's canvas coordinates in a batch layout save.
@@ -140,21 +158,23 @@ type UpdateEdgeInput struct {
 func SchemaStatements() []string {
 	return []string{
 		`CREATE TABLE IF NOT EXISTS team_diagrams (
-			id          TEXT    PRIMARY KEY,
-			name        TEXT    NOT NULL,
-			is_default  INTEGER NOT NULL DEFAULT 0,
-			created_at  TEXT    NOT NULL,
-			updated_at  TEXT    NOT NULL
+			id                           TEXT    PRIMARY KEY,
+			name                         TEXT    NOT NULL,
+			is_default                   INTEGER NOT NULL DEFAULT 0,
+			default_max_concurrent_cards INTEGER NOT NULL DEFAULT 8,
+			created_at                   TEXT    NOT NULL,
+			updated_at                   TEXT    NOT NULL
 		)`,
 		`CREATE TABLE IF NOT EXISTS team_nodes (
-			diagram_id   TEXT    NOT NULL DEFAULT 'default-team' REFERENCES team_diagrams(id) ON DELETE CASCADE,
-			node_id      TEXT    NOT NULL,
-			display_name TEXT    NOT NULL DEFAULT '',
-			description  TEXT    NOT NULL DEFAULT '',
-			x            REAL    NOT NULL DEFAULT 0,
-			y            REAL    NOT NULL DEFAULT 0,
-			instructions TEXT    NOT NULL DEFAULT '',
-			updated_at   TEXT    NOT NULL,
+			diagram_id           TEXT    NOT NULL DEFAULT 'default-team' REFERENCES team_diagrams(id) ON DELETE CASCADE,
+			node_id              TEXT    NOT NULL,
+			display_name         TEXT    NOT NULL DEFAULT '',
+			description          TEXT    NOT NULL DEFAULT '',
+			x                    REAL    NOT NULL DEFAULT 0,
+			y                    REAL    NOT NULL DEFAULT 0,
+			instructions         TEXT    NOT NULL DEFAULT '',
+			max_concurrent_cards INTEGER NOT NULL DEFAULT 0,
+			updated_at           TEXT    NOT NULL,
 			PRIMARY KEY (diagram_id, node_id)
 		)`,
 		`CREATE TABLE IF NOT EXISTS team_edges (
@@ -242,6 +262,64 @@ func EnsureNodeProfileColumnsTx(tx *sql.Tx) error {
 	return nil
 }
 
+// EnsureConcurrencyColumnsTx idempotently adds default_max_concurrent_cards to
+// team_diagrams and max_concurrent_cards to team_nodes when migrating existing
+// controlplane.db databases (schema v10).
+func EnsureConcurrencyColumnsTx(tx *sql.Tx) error {
+	checkCols := func(table string) (map[string]bool, error) {
+		rows, err := tx.Query(`PRAGMA table_info(` + table + `)`)
+		if err != nil {
+			return nil, fmt.Errorf("inspect %s columns: %w", table, err)
+		}
+		cols := make(map[string]bool)
+		for rows.Next() {
+			var (
+				cid       int
+				name      string
+				colType   string
+				notNull   int
+				dfltValue sql.NullString
+				pk        int
+			)
+			if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
+				_ = rows.Close()
+				return nil, fmt.Errorf("scan %s column: %w", table, err)
+			}
+			cols[strings.ToLower(name)] = true
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+		return cols, nil
+	}
+
+	diagCols, err := checkCols("team_diagrams")
+	if err != nil {
+		return err
+	}
+	if !diagCols["default_max_concurrent_cards"] {
+		if _, err := tx.Exec(fmt.Sprintf(
+			`ALTER TABLE team_diagrams ADD COLUMN default_max_concurrent_cards INTEGER NOT NULL DEFAULT %d`,
+			DefaultMaxConcurrentCards,
+		)); err != nil {
+			return fmt.Errorf("add team_diagrams.default_max_concurrent_cards: %w", err)
+		}
+	}
+
+	nodeCols, err := checkCols("team_nodes")
+	if err != nil {
+		return err
+	}
+	if !nodeCols["max_concurrent_cards"] {
+		if _, err := tx.Exec(`ALTER TABLE team_nodes ADD COLUMN max_concurrent_cards INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("add team_nodes.max_concurrent_cards: %w", err)
+		}
+	}
+	return nil
+}
+
 // EnsureSchema applies Team DDL statements and seeds defaults on db.
 func EnsureSchema(db *sql.DB) error {
 	tx, err := db.Begin()
@@ -255,6 +333,10 @@ func EnsureSchema(db *sql.DB) error {
 		}
 	}
 	if err := EnsureNodeProfileColumnsTx(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := EnsureConcurrencyColumnsTx(tx); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
@@ -344,15 +426,31 @@ func (s *Store) GetGraph() (Graph, error) {
 	return s.loadGraphLocked(s.db)
 }
 
+func clampConcurrency(v int) int {
+	if v < MinConcurrentCards {
+		return DefaultMaxConcurrentCards
+	}
+	if v > MaxConcurrentCardsLimit {
+		return MaxConcurrentCardsLimit
+	}
+	return v
+}
+
 func (s *Store) loadGraphLocked(q sqlQueryer) (Graph, error) {
 	graph := Graph{
-		DiagramID: DefaultDiagramID,
-		Nodes:     []Node{},
-		Edges:     []Edge{},
+		DiagramID:                 DefaultDiagramID,
+		DefaultMaxConcurrentCards: DefaultMaxConcurrentCards,
+		Nodes:                     []Node{},
+		Edges:                     []Edge{},
+	}
+
+	var defaultMax int
+	if err := q.QueryRow(`SELECT default_max_concurrent_cards FROM team_diagrams WHERE id = ?`, DefaultDiagramID).Scan(&defaultMax); err == nil && defaultMax > 0 {
+		graph.DefaultMaxConcurrentCards = clampConcurrency(defaultMax)
 	}
 
 	nRows, err := q.Query(`
-		SELECT node_id, display_name, description, x, y, instructions, updated_at
+		SELECT node_id, display_name, description, x, y, instructions, max_concurrent_cards, updated_at
 		FROM team_nodes
 		WHERE diagram_id = ?
 		ORDER BY CASE WHEN node_id = 'user' THEN 0 ELSE 1 END, node_id ASC`,
@@ -369,11 +467,12 @@ func (s *Store) loadGraphLocked(q sqlQueryer) (Graph, error) {
 	hasUser := false
 	for nRows.Next() {
 		var n Node
-		if err := nRows.Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.UpdatedAt); err != nil {
+		if err := nRows.Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.MaxConcurrentCards, &n.UpdatedAt); err != nil {
 			return Graph{}, err
 		}
 		if n.ID == UserActorID {
 			hasUser = true
+			n.MaxConcurrentCards = 0
 		}
 		graph.Nodes = append(graph.Nodes, n)
 	}
@@ -459,19 +558,31 @@ func (s *Store) UpsertNode(nodeID string, patch NodePatch) (Node, error) {
 	if patch.Instructions != nil {
 		cur.Instructions = sanitizeMultiline(*patch.Instructions, MaxInstructionsRunes)
 	}
+	if patch.MaxConcurrentCards != nil {
+		v := *patch.MaxConcurrentCards
+		if v < 0 || v > MaxConcurrentCardsLimit {
+			return Node{}, fmt.Errorf("%w: max_concurrent_cards must be between 0 and %d", ErrInvalidInput, MaxConcurrentCardsLimit)
+		}
+		if nodeID == UserActorID {
+			cur.MaxConcurrentCards = 0
+		} else {
+			cur.MaxConcurrentCards = v
+		}
+	}
 	cur.UpdatedAt = now
 
 	if _, err = tx.Exec(`
-		INSERT INTO team_nodes (diagram_id, node_id, display_name, description, x, y, instructions, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO team_nodes (diagram_id, node_id, display_name, description, x, y, instructions, max_concurrent_cards, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(diagram_id, node_id) DO UPDATE SET
 			display_name = excluded.display_name,
 			description = excluded.description,
 			x = excluded.x,
 			y = excluded.y,
 			instructions = excluded.instructions,
+			max_concurrent_cards = excluded.max_concurrent_cards,
 			updated_at = excluded.updated_at`,
-		DefaultDiagramID, cur.ID, cur.DisplayName, cur.Description, cur.X, cur.Y, cur.Instructions, cur.UpdatedAt,
+		DefaultDiagramID, cur.ID, cur.DisplayName, cur.Description, cur.X, cur.Y, cur.Instructions, cur.MaxConcurrentCards, cur.UpdatedAt,
 	); err != nil {
 		return Node{}, err
 	}
@@ -480,6 +591,92 @@ func (s *Store) UpsertNode(nodeID string, patch NodePatch) (Node, error) {
 		return Node{}, err
 	}
 	return cur, nil
+}
+
+// UpdateSettings updates team-wide settings on the active Team diagram.
+func (s *Store) UpdateSettings(patch SettingsPatch) (Settings, error) {
+	if patch.DefaultMaxConcurrentCards != nil {
+		v := *patch.DefaultMaxConcurrentCards
+		if v < MinConcurrentCards || v > MaxConcurrentCardsLimit {
+			return Settings{}, fmt.Errorf("%w: default_max_concurrent_cards must be between %d and %d", ErrInvalidInput, MinConcurrentCards, MaxConcurrentCardsLimit)
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.beginImmediate()
+	if err != nil {
+		return Settings{}, err
+	}
+	defer rollbackOnErr(tx, &err)
+
+	now := nowUTC()
+	if err = SeedDefaultsTx(tx, now); err != nil {
+		return Settings{}, err
+	}
+
+	var curDefault int
+	if err = tx.QueryRow(`SELECT default_max_concurrent_cards FROM team_diagrams WHERE id = ?`, DefaultDiagramID).Scan(&curDefault); err != nil {
+		return Settings{}, err
+	}
+	nextDefault := clampConcurrency(curDefault)
+	if patch.DefaultMaxConcurrentCards != nil {
+		nextDefault = *patch.DefaultMaxConcurrentCards
+	}
+
+	if _, err = tx.Exec(`
+		UPDATE team_diagrams
+		SET default_max_concurrent_cards = ?, updated_at = ?
+		WHERE id = ?`,
+		nextDefault, now, DefaultDiagramID,
+	); err != nil {
+		return Settings{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Settings{}, err
+	}
+	return Settings{
+		DiagramID:                 DefaultDiagramID,
+		DefaultMaxConcurrentCards: nextDefault,
+		UpdatedAt:                 now,
+	}, nil
+}
+
+// EffectiveMaxConcurrentCards resolves the active parallel Kanban card cap for
+// agentName: node override (team_nodes.max_concurrent_cards > 0), falling back
+// to the team diagram default (team_diagrams.default_max_concurrent_cards),
+// falling back to DefaultMaxConcurrentCards (8).
+func (s *Store) EffectiveMaxConcurrentCards(agentName string) int {
+	if s == nil || s.db == nil {
+		return DefaultMaxConcurrentCards
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	agentName = strings.TrimSpace(agentName)
+	if agentName != "" && agentName != UserActorID {
+		var nodeCap int
+		if err := s.db.QueryRow(`
+			SELECT max_concurrent_cards
+			FROM team_nodes
+			WHERE diagram_id = ? AND node_id = ?`,
+			DefaultDiagramID, agentName,
+		).Scan(&nodeCap); err == nil && nodeCap > 0 {
+			return clampConcurrency(nodeCap)
+		}
+	}
+
+	var diagCap int
+	if err := s.db.QueryRow(`
+		SELECT default_max_concurrent_cards
+		FROM team_diagrams
+		WHERE id = ?`,
+		DefaultDiagramID,
+	).Scan(&diagCap); err == nil && diagCap > 0 {
+		return clampConcurrency(diagCap)
+	}
+	return DefaultMaxConcurrentCards
 }
 
 // RemoveNode removes an agent node from the Team canvas along with all incident edges.
@@ -998,11 +1195,11 @@ type sqlQueryer interface {
 func loadNodeTx(q sqlQueryer, nodeID string) (Node, bool, error) {
 	var n Node
 	err := q.QueryRow(`
-		SELECT node_id, display_name, description, x, y, instructions, updated_at
+		SELECT node_id, display_name, description, x, y, instructions, max_concurrent_cards, updated_at
 		FROM team_nodes
 		WHERE diagram_id = ? AND node_id = ?`,
 		DefaultDiagramID, nodeID,
-	).Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.UpdatedAt)
+	).Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.MaxConcurrentCards, &n.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Node{}, false, nil
 	}

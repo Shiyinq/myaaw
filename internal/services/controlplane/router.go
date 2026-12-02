@@ -301,6 +301,7 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 
 	// Cockpit: single Team delegation map and multi-project autonomous Kanban.
 	app.Get("/cockpit/teams", h.GetCockpitTeam)
+	app.Patch("/cockpit/teams/settings", h.UpdateCockpitTeamSettings)
 	app.Put("/cockpit/teams/nodes/:nodeId", h.UpsertCockpitTeamNode)
 	app.Delete("/cockpit/teams/nodes/:nodeId", h.DeleteCockpitTeamNode)
 	app.Patch("/cockpit/teams/layout", h.SaveCockpitTeamLayout)
