@@ -236,6 +236,8 @@
 			"search_placeholder": "Cari kartu…",
 			"outcomes_toggle": "Gagal / Batal",
 			"new_card": "Kartu baru",
+			"collapse_column": "Kecilkan kolom",
+			"expand_column": "Buka kolom",
 			"empty_column": "Tarik kartu ke sini atau klik + untuk menambahkan.",
 			"reset_title": "Reset papan Kanban",
 			"reset_confirm": "Ganti papan saat ini dengan kartu contoh bawaan?",

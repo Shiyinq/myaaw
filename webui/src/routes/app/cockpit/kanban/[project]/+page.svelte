@@ -1,7 +1,17 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { Archive, ArrowLeft, FolderKanban, Plus, Search, ShieldAlert, X } from 'lucide-svelte';
+	import {
+		Archive,
+		ArrowLeft,
+		FolderKanban,
+		Maximize2,
+		Minimize2,
+		Plus,
+		Search,
+		ShieldAlert,
+		X
+	} from 'lucide-svelte';
 	import KanbanCardItem from '$lib/components/kanban/KanbanCardItem.svelte';
 	import KanbanCreateDialog from '$lib/components/kanban/KanbanCreateDialog.svelte';
 	import KanbanInspector from '$lib/components/kanban/KanbanInspector.svelte';
@@ -21,6 +31,9 @@
 	let createDefaultStatus = $state<KanbanStatus>('todo');
 	let dragOverStatus = $state<KanbanStatus | null>(null);
 	let hydrated = $state(false);
+	/** Per-column manual collapse overrides; undefined follows auto-minimize when empty. */
+	let columnOverrides = $state<Partial<Record<KanbanStatus, boolean>>>({});
+	let lastProjectId = '';
 
 	const colorDots: Record<string, string> = {
 		violet: 'bg-violet-500',
@@ -72,6 +85,35 @@
 		return filteredCards.filter((card) => card.status === status);
 	}
 
+	function isColumnCollapsed(status: KanbanStatus, count: number): boolean {
+		const override = columnOverrides[status];
+		if (override !== undefined) return override;
+		return count === 0;
+	}
+
+	function toggleColumnCollapsed(status: KanbanStatus, count: number) {
+		const nextCollapsed = !isColumnCollapsed(status, count);
+		const autoCollapsed = count === 0;
+		const next = { ...columnOverrides };
+		if (nextCollapsed === autoCollapsed) {
+			delete next[status];
+		} else {
+			next[status] = nextCollapsed;
+		}
+		columnOverrides = next;
+	}
+
+	function columnLiveSummary(cards: typeof filteredCards) {
+		let runningCount = 0;
+		let approvalCount = 0;
+		for (const card of cards) {
+			const rs = kanbanStore.runStateOf(card.id);
+			if (rs?.running) runningCount += 1;
+			approvalCount += rs?.pending_approvals?.length ?? 0;
+		}
+		return { runningCount, approvalCount };
+	}
+
 	function statusDotClass(status: KanbanStatus): string {
 		switch (status) {
 			case 'backlog':
@@ -110,15 +152,24 @@
 		dragOverStatus = null;
 		if (!cardId) return;
 		event.preventDefault();
+		if (columnOverrides[status] === true) {
+			const next = { ...columnOverrides };
+			delete next[status];
+			columnOverrides = next;
+		}
 		kanbanStore.moveCard(cardId, status);
 	}
 
 	// Keep store selection synchronized with `/app/cockpit/kanban/[project]` route param.
 	$effect(() => {
 		const id = routeProjectId;
-		if (!hydrated || !id) return;
+		if (!id) return;
 		untrack(() => {
-			if (kanbanStore.activeProjectId !== id) {
+			if (lastProjectId && lastProjectId !== id) {
+				columnOverrides = {};
+			}
+			lastProjectId = id;
+			if (hydrated && kanbanStore.activeProjectId !== id) {
 				kanbanStore.selectProject(id);
 			}
 		});
@@ -244,14 +295,20 @@
 				{#each visibleColumns as status (status)}
 					{@const colCards = cardsInColumn(status)}
 					{@const isDropTarget = dragOverStatus === status}
+					{@const collapsed = isColumnCollapsed(status, colCards.length)}
+					{@const live = collapsed ? columnLiveSummary(colCards) : null}
 					<section
 						data-kanban-column={status}
+						data-kanban-column-collapsed={collapsed ? 'true' : 'false'}
 						aria-label={t(`myaaw.kanban.status_${status}`)}
 						class={[
-							'flex h-full w-80 shrink-0 flex-col rounded-xl border bg-muted/30 transition-colors',
+							'flex h-full shrink-0 flex-col rounded-xl border bg-muted/30 transition-[width,background-color,border-color] duration-150',
+							collapsed ? (isDropTarget ? 'w-14' : 'w-12') : 'w-72 sm:w-80',
 							isDropTarget
-								? 'border-primary bg-primary/5 ring-2 ring-primary/30'
-								: 'border-border/70'
+								? 'border-primary bg-primary/10 ring-2 ring-primary/30'
+								: collapsed
+									? 'border-border/70 hover:bg-muted/50'
+									: 'border-border/70'
 						]}
 						ondragover={(event) => handleDragOver(event, status)}
 						ondragleave={() => {
@@ -259,41 +316,101 @@
 						}}
 						ondrop={(event) => handleDrop(event, status)}
 					>
-						<!-- Column header -->
-						<div class="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
-							<div class="flex min-w-0 items-center gap-2">
+						{#if collapsed}
+							<!-- Minimized vertical rail -->
+							<button
+								type="button"
+								aria-expanded="false"
+								aria-label={`${t('myaaw.kanban.expand_column')}: ${t(`myaaw.kanban.status_${status}`)}`}
+								title={t('myaaw.kanban.expand_column')}
+								class="flex min-h-0 w-full flex-1 flex-col items-center gap-2.5 px-1.5 pt-3 pb-2 text-muted-foreground transition-colors hover:text-foreground"
+								onclick={() => toggleColumnCollapsed(status, colCards.length)}
+							>
 								<span class={['size-2 shrink-0 rounded-full', statusDotClass(status)]}></span>
-								<h2 class="truncate text-xs font-semibold text-foreground">
-									{t(`myaaw.kanban.status_${status}`)}
-								</h2>
 								<span
 									class="rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums"
 								>
 									{colCards.length}
 								</span>
-							</div>
-							<button
-								type="button"
-								aria-label={`${t('myaaw.kanban.new_card')}: ${t(`myaaw.kanban.status_${status}`)}`}
-								class="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-								onclick={() => openCreateCard(status)}
-							>
-								<Plus class="size-3.5" />
-							</button>
-						</div>
-
-						<!-- Column cards -->
-						<div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
-							{#each colCards as card (card.id)}
-								<KanbanCardItem {card} />
-							{:else}
-								<div
-									class="rounded-lg border border-dashed border-border/70 px-3 py-6 text-center text-[11px] text-muted-foreground"
+								{#if live && live.approvalCount > 0}
+									<ShieldAlert
+										class="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+										aria-label={t('myaaw.kanban.needs_approval')}
+									/>
+								{:else if live && live.runningCount > 0}
+									<span
+										class="size-2 shrink-0 animate-pulse rounded-full bg-blue-500"
+										aria-label={t('myaaw.kanban.agent_running')}
+									></span>
+								{/if}
+								<span
+									class="min-h-0 flex-1 overflow-hidden text-xs font-semibold tracking-tight text-ellipsis whitespace-nowrap select-none [writing-mode:vertical-rl]"
 								>
-									{t('myaaw.kanban.empty_column')}
+									{t(`myaaw.kanban.status_${status}`)}
+								</span>
+								<Maximize2 class="size-3 shrink-0 opacity-65" />
+							</button>
+							<div class="flex shrink-0 justify-center pb-2">
+								<button
+									type="button"
+									aria-label={`${t('myaaw.kanban.new_card')}: ${t(`myaaw.kanban.status_${status}`)}`}
+									title={`${t('myaaw.kanban.new_card')}: ${t(`myaaw.kanban.status_${status}`)}`}
+									class="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+									onclick={() => openCreateCard(status)}
+								>
+									<Plus class="size-3.5" />
+								</button>
+							</div>
+						{:else}
+							<!-- Column header -->
+							<div class="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
+								<div class="flex min-w-0 items-center gap-2">
+									<span class={['size-2 shrink-0 rounded-full', statusDotClass(status)]}></span>
+									<h2 class="truncate text-xs font-semibold text-foreground">
+										{t(`myaaw.kanban.status_${status}`)}
+									</h2>
+									<span
+										class="rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums"
+									>
+										{colCards.length}
+									</span>
 								</div>
-							{/each}
-						</div>
+								<div class="flex shrink-0 items-center gap-0.5">
+									<button
+										type="button"
+										aria-expanded="true"
+										aria-label={`${t('myaaw.kanban.collapse_column')}: ${t(`myaaw.kanban.status_${status}`)}`}
+										title={t('myaaw.kanban.collapse_column')}
+										class="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+										onclick={() => toggleColumnCollapsed(status, colCards.length)}
+									>
+										<Minimize2 class="size-3.5" />
+									</button>
+									<button
+										type="button"
+										aria-label={`${t('myaaw.kanban.new_card')}: ${t(`myaaw.kanban.status_${status}`)}`}
+										title={`${t('myaaw.kanban.new_card')}: ${t(`myaaw.kanban.status_${status}`)}`}
+										class="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+										onclick={() => openCreateCard(status)}
+									>
+										<Plus class="size-3.5" />
+									</button>
+								</div>
+							</div>
+
+							<!-- Column cards -->
+							<div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-2.5 pb-3">
+								{#each colCards as card (card.id)}
+									<KanbanCardItem {card} />
+								{:else}
+									<div
+										class="rounded-lg border border-dashed border-border/70 px-3 py-6 text-center text-[11px] text-muted-foreground"
+									>
+										{t('myaaw.kanban.empty_column')}
+									</div>
+								{/each}
+							</div>
+						{/if}
 					</section>
 				{/each}
 			</div>

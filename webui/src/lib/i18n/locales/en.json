@@ -236,6 +236,8 @@
 			"search_placeholder": "Search cards…",
 			"outcomes_toggle": "Failed / Cancelled",
 			"new_card": "New card",
+			"collapse_column": "Minimize column",
+			"expand_column": "Expand column",
 			"empty_column": "Drop a card here or click + to add one.",
 			"reset_title": "Reset Kanban board",
 			"reset_confirm": "Replace the current board with the default sample cards?",
