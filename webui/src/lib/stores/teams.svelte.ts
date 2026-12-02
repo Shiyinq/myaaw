@@ -24,6 +24,8 @@ export type TeamsNode = {
 	y: number;
 	/** Optional instructions layered on top of SOUL.md / AGENTS.md. */
 	instructions?: string;
+	/** Per-agent parallel Kanban card cap (0 or omitted = inherit team default). */
+	maxConcurrentCards?: number;
 };
 
 export type TeamsEdge = {
@@ -67,6 +69,14 @@ export type TeamsViewCommand =
 	| { seq: number; kind: 'focus'; nodeId: string };
 
 export const TEAM_AGENT_DRAG_TYPE = 'application/x-myaaw-teams-agent';
+export const MAX_DISPLAY_NAME_CHARS = 20;
+export const MAX_DESCRIPTION_CHARS = 160;
+export const MAX_LABEL_CHARS = 20;
+export const MAX_HINT_CHARS = 280;
+export const MAX_INSTRUCTIONS_CHARS = 2000;
+export const DEFAULT_MAX_CONCURRENT_CARDS = 8;
+export const MIN_CONCURRENT_CARDS = 1;
+export const MAX_CONCURRENT_CARDS = 50;
 
 function toUiNodeId(apiId: string): string {
 	if (!apiId || apiId === 'user') return 'user';
@@ -92,7 +102,21 @@ function defaultRootNode(): TeamsNode {
 	};
 }
 
-function mapApiGraph(graph: ApiTeamGraph): { nodes: TeamsNode[]; edges: TeamsEdge[] } {
+function clampConcurrent(value: number, allowZero = false): number {
+	const rounded = Math.round(Number.isFinite(value) ? value : 0);
+	if (allowZero && rounded <= 0) return 0;
+	return Math.max(MIN_CONCURRENT_CARDS, Math.min(MAX_CONCURRENT_CARDS, rounded));
+}
+
+function mapApiGraph(graph: ApiTeamGraph): {
+	defaultMaxConcurrentCards: number;
+	nodes: TeamsNode[];
+	edges: TeamsEdge[];
+} {
+	const teamDefault =
+		graph.default_max_concurrent_cards && graph.default_max_concurrent_cards > 0
+			? clampConcurrent(graph.default_max_concurrent_cards)
+			: DEFAULT_MAX_CONCURRENT_CARDS;
 	const mappedNodes: TeamsNode[] = (graph.nodes ?? []).map((entry) => {
 		if (entry.id === 'user') {
 			return {
@@ -104,7 +128,8 @@ function mapApiGraph(graph: ApiTeamGraph): { nodes: TeamsNode[]; edges: TeamsEdg
 				color: 'encre',
 				x: entry.x,
 				y: entry.y,
-				instructions: entry.instructions ?? ''
+				instructions: entry.instructions ?? '',
+				maxConcurrentCards: 0
 			};
 		}
 		const reg = agentSelection.agents.find((a) => a.name === entry.id);
@@ -117,7 +142,10 @@ function mapApiGraph(graph: ApiTeamGraph): { nodes: TeamsNode[]; edges: TeamsEdg
 			color: colorOf(reg?.agent_color),
 			x: entry.x,
 			y: entry.y,
-			instructions: entry.instructions ?? ''
+			instructions: entry.instructions ?? '',
+			maxConcurrentCards: entry.max_concurrent_cards
+				? clampConcurrent(entry.max_concurrent_cards, true)
+				: 0
 		};
 	});
 	if (!mappedNodes.some((n) => n.id === 'user')) {
@@ -132,9 +160,10 @@ function mapApiGraph(graph: ApiTeamGraph): { nodes: TeamsNode[]; edges: TeamsEdg
 			label: e.label ?? '',
 			hint: e.hint ?? ''
 		}));
-	return { nodes: mappedNodes, edges: mappedEdges };
+	return { defaultMaxConcurrentCards: teamDefault, nodes: mappedNodes, edges: mappedEdges };
 }
 
+let defaultMaxConcurrentCards = $state<number>(DEFAULT_MAX_CONCURRENT_CARDS);
 let nodes = $state<TeamsNode[]>([defaultRootNode()]);
 let edges = $state<TeamsEdge[]>([]);
 let loading = $state(false);
@@ -327,6 +356,7 @@ async function refresh(fit = false): Promise<void> {
 		try {
 			const graph = await teamsApi.get();
 			const mapped = mapApiGraph(graph);
+			defaultMaxConcurrentCards = mapped.defaultMaxConcurrentCards;
 			nodes = mapped.nodes;
 			edges = mapped.edges;
 			if (selectedNodeId && !nodes.some((n) => n.id === selectedNodeId)) selectedNodeId = null;
@@ -419,6 +449,34 @@ function setNodeInstructions(id: string, instructions: string) {
 	if (!target) return;
 	target.instructions = instructions;
 	dirtyNodeIds.add(id);
+}
+
+function setDefaultMaxConcurrentCards(value: number) {
+	const next = clampConcurrent(value);
+	if (next === defaultMaxConcurrentCards) return;
+	defaultMaxConcurrentCards = next;
+	if (!browser) return;
+	void teamsApi.updateSettings({ default_max_concurrent_cards: next }).catch((err) => {
+		toastStore.error(err instanceof Error ? err.message : 'Failed to save team settings');
+		void refresh();
+	});
+}
+
+function setNodeMaxConcurrentCards(id: string, value: number) {
+	const target = node(id);
+	if (!target || target.kind === 'user') return;
+	const next = clampConcurrent(value, true);
+	if ((target.maxConcurrentCards ?? 0) === next) return;
+	target.maxConcurrentCards = next;
+	if (!browser) return;
+	void teamsApi
+		.upsertNode(toApiNodeId(id), {
+			max_concurrent_cards: next
+		})
+		.catch((err) => {
+			toastStore.error(err instanceof Error ? err.message : 'Failed to save parallel card limit');
+			void refresh();
+		});
 }
 
 function removeNode(id: string) {
@@ -516,7 +574,8 @@ function save() {
 				description: target.description ?? '',
 				x: target.x,
 				y: target.y,
-				instructions: target.instructions ?? ''
+				instructions: target.instructions ?? '',
+				max_concurrent_cards: target.kind === 'user' ? 0 : (target.maxConcurrentCards ?? 0)
 			})
 			.catch((err) => {
 				toastStore.error(err instanceof Error ? err.message : 'Failed to save node');
@@ -597,6 +656,9 @@ function autoLayout() {
 }
 
 export const teamsStore = {
+	get defaultMaxConcurrentCards() {
+		return defaultMaxConcurrentCards;
+	},
 	get nodes() {
 		return nodes;
 	},
@@ -640,6 +702,8 @@ export const teamsStore = {
 	setNodeDisplayName,
 	setNodeDescription,
 	setNodeInstructions,
+	setDefaultMaxConcurrentCards,
+	setNodeMaxConcurrentCards,
 	removeNode,
 	addEdge,
 	setEdgeLabel,

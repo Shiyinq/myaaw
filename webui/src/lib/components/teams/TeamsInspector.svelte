@@ -7,6 +7,7 @@
 		FileText,
 		Link2,
 		MessageSquare,
+		Minus,
 		Plus,
 		ShieldAlert,
 		Sparkles,
@@ -20,7 +21,16 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { kanbanStore } from '$lib/stores/kanban.svelte';
 	import { agentSelection } from '$lib/stores/selectedAgent.svelte';
-	import { teamsStore } from '$lib/stores/teams.svelte';
+	import {
+		MAX_CONCURRENT_CARDS,
+		MAX_DESCRIPTION_CHARS,
+		MAX_DISPLAY_NAME_CHARS,
+		MAX_HINT_CHARS,
+		MAX_INSTRUCTIONS_CHARS,
+		MAX_LABEL_CHARS,
+		MIN_CONCURRENT_CARDS,
+		teamsStore
+	} from '$lib/stores/teams.svelte';
 
 	type InspectorTab = 'relations' | 'context' | 'tools' | 'skills';
 
@@ -97,6 +107,16 @@
 			: entry.name;
 	}
 
+	function charCount(value: string | undefined): number {
+		return value ? Array.from(value).length : 0;
+	}
+
+	function counterClass(count: number, max: number): string {
+		if (count >= max) return 'font-medium text-destructive';
+		if (count >= Math.floor(max * 0.9)) return 'font-medium text-amber-600 dark:text-amber-400';
+		return 'text-muted-foreground';
+	}
+
 	function openAgentChat(agentName: string, conversationId?: string) {
 		agentSelection.select(agentName);
 		if (conversationId) {
@@ -169,6 +189,8 @@
 	<!-- Scrollable content -->
 	<div class="min-h-0 flex-1 overflow-y-auto p-4">
 		{#if selectedEdge}
+			{@const labelCount = charCount(selectedEdge.label)}
+			{@const hintCount = charCount(selectedEdge.hint)}
 			<div class="space-y-4">
 				<!-- Visual parent -> child path -->
 				<div class="flex items-center gap-2 rounded-xl border bg-muted/30 p-3">
@@ -200,10 +222,14 @@
 				</div>
 
 				<label class="block space-y-1.5">
-					<span class="text-xs font-medium text-foreground">
-						{t('myaaw.teams.relation_label')}
+					<span class="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+						<span>{t('myaaw.teams.relation_label')}</span>
+						<span class={['text-[10px] tabular-nums', counterClass(labelCount, MAX_LABEL_CHARS)]}>
+							{labelCount}/{MAX_LABEL_CHARS}
+						</span>
 					</span>
 					<input
+						maxlength={MAX_LABEL_CHARS}
 						class="w-full rounded-md border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-primary/30"
 						value={selectedEdge.label}
 						placeholder={t('myaaw.teams.label_placeholder')}
@@ -213,11 +239,15 @@
 				</label>
 
 				<label class="block space-y-1.5">
-					<span class="text-xs font-medium text-foreground">
-						{t('myaaw.teams.routing_hint')}
+					<span class="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+						<span>{t('myaaw.teams.routing_hint')}</span>
+						<span class={['text-[10px] tabular-nums', counterClass(hintCount, MAX_HINT_CHARS)]}>
+							{hintCount}/{MAX_HINT_CHARS}
+						</span>
 					</span>
 					<textarea
 						rows="3"
+						maxlength={MAX_HINT_CHARS}
 						class="w-full resize-y rounded-md border bg-background px-2.5 py-1.5 text-xs leading-relaxed outline-none focus:ring-2 focus:ring-primary/30"
 						value={selectedEdge.hint ?? ''}
 						placeholder={t('myaaw.teams.hint_placeholder')}
@@ -383,13 +413,25 @@
 				{#snippet relations()}
 					<div class="space-y-4">
 						{#if selectedNode.kind === 'user'}
+							{@const displayNameCount = charCount(selectedNode.displayName)}
+							{@const descriptionCount = charCount(selectedNode.description)}
 							<div class="space-y-3 rounded-lg border bg-muted/20 p-3">
 								<label class="block space-y-1">
-									<span class="text-xs font-medium text-foreground">
-										{t('myaaw.teams.root_name_label')}
+									<span
+										class="flex items-center justify-between gap-2 text-xs font-medium text-foreground"
+									>
+										<span>{t('myaaw.teams.root_name_label')}</span>
+										<span
+											class={[
+												'text-[10px] tabular-nums',
+												counterClass(displayNameCount, MAX_DISPLAY_NAME_CHARS)
+											]}
+										>
+											{displayNameCount}/{MAX_DISPLAY_NAME_CHARS}
+										</span>
 									</span>
 									<input
-										maxlength="64"
+										maxlength={MAX_DISPLAY_NAME_CHARS}
 										class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
 										value={selectedNode.displayName ?? ''}
 										placeholder={t('myaaw.teams.root_name_placeholder')}
@@ -402,11 +444,21 @@
 									/>
 								</label>
 								<label class="block space-y-1">
-									<span class="text-xs font-medium text-foreground">
-										{t('myaaw.teams.root_description_label')}
+									<span
+										class="flex items-center justify-between gap-2 text-xs font-medium text-foreground"
+									>
+										<span>{t('myaaw.teams.root_description_label')}</span>
+										<span
+											class={[
+												'text-[10px] tabular-nums',
+												counterClass(descriptionCount, MAX_DESCRIPTION_CHARS)
+											]}
+										>
+											{descriptionCount}/{MAX_DESCRIPTION_CHARS}
+										</span>
 									</span>
 									<input
-										maxlength="160"
+										maxlength={MAX_DESCRIPTION_CHARS}
 										class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
 										value={selectedNode.description ?? ''}
 										placeholder={t('myaaw.teams.root_description_placeholder')}
@@ -422,13 +474,88 @@
 									{t('myaaw.teams.root_profile_help')}
 								</p>
 							</div>
+							<div
+								data-team-default-concurrency
+								class="space-y-2 rounded-lg border bg-muted/20 p-3"
+							>
+								<div class="flex items-center justify-between gap-2">
+									<div class="min-w-0">
+										<span class="text-xs font-medium text-foreground">
+											{t('myaaw.teams.default_parallel_label')}
+										</span>
+										<span class="ml-1 text-[10px] text-muted-foreground tabular-nums">
+											({MIN_CONCURRENT_CARDS}–{MAX_CONCURRENT_CARDS})
+										</span>
+									</div>
+									<div class="inline-flex shrink-0 items-center gap-1">
+										<button
+											type="button"
+											aria-label={t('myaaw.teams.decrease_parallel')}
+											disabled={teamsStore.defaultMaxConcurrentCards <= MIN_CONCURRENT_CARDS}
+											class="grid size-7 place-items-center rounded-md border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+											onclick={() =>
+												teamsStore.setDefaultMaxConcurrentCards(
+													teamsStore.defaultMaxConcurrentCards - 1
+												)}
+										>
+											<Minus class="size-3.5" />
+										</button>
+										<input
+											type="number"
+											min={MIN_CONCURRENT_CARDS}
+											max={MAX_CONCURRENT_CARDS}
+											aria-label={t('myaaw.teams.default_parallel_label')}
+											class="h-7 w-12 [appearance:textfield] rounded-md border bg-background px-1.5 text-center text-xs font-semibold tabular-nums outline-none focus:ring-2 focus:ring-primary/30 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+											value={teamsStore.defaultMaxConcurrentCards}
+											onchange={(event) => {
+												const parsed = Number.parseInt(event.currentTarget.value, 10);
+												if (!Number.isNaN(parsed)) {
+													teamsStore.setDefaultMaxConcurrentCards(parsed);
+												} else {
+													event.currentTarget.value = String(teamsStore.defaultMaxConcurrentCards);
+												}
+											}}
+										/>
+										<button
+											type="button"
+											aria-label={t('myaaw.teams.increase_parallel')}
+											disabled={teamsStore.defaultMaxConcurrentCards >= MAX_CONCURRENT_CARDS}
+											class="grid size-7 place-items-center rounded-md border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+											onclick={() =>
+												teamsStore.setDefaultMaxConcurrentCards(
+													teamsStore.defaultMaxConcurrentCards + 1
+												)}
+										>
+											<Plus class="size-3.5" />
+										</button>
+									</div>
+								</div>
+								<p class="text-[11px] leading-relaxed text-muted-foreground">
+									{t('myaaw.teams.default_parallel_help')}
+								</p>
+							</div>
 						{:else}
+							{@const nodeOverride = selectedNode.maxConcurrentCards ?? 0}
+							{@const effectiveParallel =
+								nodeOverride > 0 ? nodeOverride : teamsStore.defaultMaxConcurrentCards}
+							{@const instructionsCount = charCount(selectedNode.instructions)}
 							<label class="block space-y-1.5">
-								<span class="text-xs font-medium text-foreground">
-									{t('myaaw.teams.node_instructions')}
+								<span
+									class="flex items-center justify-between gap-2 text-xs font-medium text-foreground"
+								>
+									<span>{t('myaaw.teams.node_instructions')}</span>
+									<span
+										class={[
+											'text-[10px] tabular-nums',
+											counterClass(instructionsCount, MAX_INSTRUCTIONS_CHARS)
+										]}
+									>
+										{instructionsCount}/{MAX_INSTRUCTIONS_CHARS}
+									</span>
 								</span>
 								<textarea
 									rows="3"
+									maxlength={MAX_INSTRUCTIONS_CHARS}
 									class="w-full resize-y rounded-md border bg-background px-2.5 py-1.5 text-xs leading-relaxed outline-none focus:ring-2 focus:ring-primary/30"
 									value={selectedNode.instructions ?? ''}
 									placeholder={t('myaaw.teams.instructions_placeholder')}
@@ -440,6 +567,88 @@
 									{t('myaaw.teams.instructions_help')}
 								</p>
 							</label>
+							<div data-agent-concurrency class="space-y-2 rounded-lg border bg-muted/20 p-3">
+								<div class="flex items-center justify-between gap-2">
+									<div class="min-w-0">
+										<span class="text-xs font-medium text-foreground">
+											{t('myaaw.teams.agent_parallel_label')}
+										</span>
+										<span class="ml-1 text-[10px] text-muted-foreground tabular-nums">
+											({MIN_CONCURRENT_CARDS}–{MAX_CONCURRENT_CARDS})
+										</span>
+									</div>
+									{#if nodeOverride > 0}
+										<button
+											type="button"
+											class="shrink-0 text-[11px] font-medium text-primary hover:underline"
+											onclick={() => teamsStore.setNodeMaxConcurrentCards(selectedNode.id, 0)}
+										>
+											{t('myaaw.teams.use_team_default', {
+												count: teamsStore.defaultMaxConcurrentCards
+											})}
+										</button>
+									{:else}
+										<span
+											class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+										>
+											{t('myaaw.teams.following_team_default', {
+												count: teamsStore.defaultMaxConcurrentCards
+											})}
+										</span>
+									{/if}
+								</div>
+								<div class="flex items-center justify-between gap-2">
+									<p class="min-w-0 text-[11px] leading-relaxed text-muted-foreground">
+										{t('myaaw.teams.agent_parallel_help', {
+											count: teamsStore.defaultMaxConcurrentCards
+										})}
+									</p>
+									<div class="inline-flex shrink-0 items-center gap-1">
+										<button
+											type="button"
+											aria-label={t('myaaw.teams.decrease_parallel')}
+											disabled={effectiveParallel <= MIN_CONCURRENT_CARDS}
+											class="grid size-7 place-items-center rounded-md border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+											onclick={() =>
+												teamsStore.setNodeMaxConcurrentCards(
+													selectedNode.id,
+													effectiveParallel - 1
+												)}
+										>
+											<Minus class="size-3.5" />
+										</button>
+										<input
+											type="number"
+											min={MIN_CONCURRENT_CARDS}
+											max={MAX_CONCURRENT_CARDS}
+											aria-label={t('myaaw.teams.agent_parallel_label')}
+											class="h-7 w-12 [appearance:textfield] rounded-md border bg-background px-1.5 text-center text-xs font-semibold tabular-nums outline-none focus:ring-2 focus:ring-primary/30 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+											value={effectiveParallel}
+											onchange={(event) => {
+												const parsed = Number.parseInt(event.currentTarget.value, 10);
+												if (!Number.isNaN(parsed)) {
+													teamsStore.setNodeMaxConcurrentCards(selectedNode.id, parsed);
+												} else {
+													event.currentTarget.value = String(effectiveParallel);
+												}
+											}}
+										/>
+										<button
+											type="button"
+											aria-label={t('myaaw.teams.increase_parallel')}
+											disabled={effectiveParallel >= MAX_CONCURRENT_CARDS}
+											class="grid size-7 place-items-center rounded-md border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+											onclick={() =>
+												teamsStore.setNodeMaxConcurrentCards(
+													selectedNode.id,
+													effectiveParallel + 1
+												)}
+										>
+											<Plus class="size-3.5" />
+										</button>
+									</div>
+								</div>
+							</div>
 						{/if}
 
 						{#if selectedNode.kind !== 'user'}
@@ -475,6 +684,7 @@
 												</button>
 											</div>
 											<input
+												maxlength={MAX_LABEL_CHARS}
 												class="w-full rounded border bg-background px-2 py-1 text-[11px] outline-none focus:ring-1 focus:ring-primary/40"
 												value={edge.label}
 												placeholder={t('myaaw.teams.relation_label')}
@@ -483,6 +693,7 @@
 												onchange={() => teamsStore.save()}
 											/>
 											<input
+												maxlength={MAX_HINT_CHARS}
 												class="w-full rounded border bg-background px-2 py-1 text-[11px] text-muted-foreground outline-none focus:text-foreground focus:ring-1 focus:ring-primary/40"
 												value={edge.hint ?? ''}
 												placeholder={t('myaaw.teams.hint_short_placeholder')}
@@ -528,6 +739,7 @@
 											</button>
 										</div>
 										<input
+											maxlength={MAX_LABEL_CHARS}
 											class="w-full rounded border bg-background px-2 py-1 text-[11px] outline-none focus:ring-1 focus:ring-primary/40"
 											value={edge.label}
 											placeholder={t('myaaw.teams.relation_label')}
@@ -536,6 +748,7 @@
 											onchange={() => teamsStore.save()}
 										/>
 										<input
+											maxlength={MAX_HINT_CHARS}
 											class="w-full rounded border bg-background px-2 py-1 text-[11px] text-muted-foreground outline-none focus:text-foreground focus:ring-1 focus:ring-primary/40"
 											value={edge.hint ?? ''}
 											placeholder={t('myaaw.teams.hint_short_placeholder')}
@@ -570,11 +783,13 @@
 									{/each}
 								</select>
 								<input
+									maxlength={MAX_LABEL_CHARS}
 									class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
 									placeholder={t('myaaw.teams.label_optional')}
 									bind:value={relationLabel}
 								/>
 								<input
+									maxlength={MAX_HINT_CHARS}
 									class="w-full rounded-md border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-primary/30"
 									placeholder={t('myaaw.teams.hint_short_placeholder')}
 									bind:value={relationHint}

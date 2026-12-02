@@ -7,6 +7,7 @@ export interface ApiTeamNode {
 	x: number;
 	y: number;
 	instructions?: string;
+	max_concurrent_cards?: number;
 	updated_at?: string;
 }
 
@@ -22,8 +23,19 @@ export interface ApiTeamEdge {
 
 export interface ApiTeamGraph {
 	diagram_id: string;
+	default_max_concurrent_cards?: number;
 	nodes: ApiTeamNode[];
 	edges: ApiTeamEdge[];
+}
+
+export interface ApiTeamSettings {
+	diagram_id: string;
+	default_max_concurrent_cards: number;
+	updated_at?: string;
+}
+
+export interface ApiTeamSettingsPatch {
+	default_max_concurrent_cards?: number;
 }
 
 export interface ApiTeamNodePatch {
@@ -32,6 +44,7 @@ export interface ApiTeamNodePatch {
 	x?: number;
 	y?: number;
 	instructions?: string;
+	max_concurrent_cards?: number;
 }
 
 export interface ApiTeamLayoutItem {
@@ -56,6 +69,11 @@ export interface ApiUpdateTeamEdgeRequest {
 
 export const teamsApi = {
 	get: () => client<ApiTeamGraph>('/cockpit/teams'),
+	updateSettings: (patch: ApiTeamSettingsPatch) =>
+		client<ApiTeamSettings>('/cockpit/teams/settings', {
+			method: 'PATCH',
+			body: patch
+		}),
 	upsertNode: (nodeId: string, patch: ApiTeamNodePatch) =>
 		client<ApiTeamNode>(`/cockpit/teams/nodes/${encodeURIComponent(nodeId)}`, {
 			method: 'PUT',
