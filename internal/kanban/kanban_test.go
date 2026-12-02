@@ -513,3 +513,112 @@ func TestSubmitAndApproveExpirePendingTriggersAndLeaseRenews(t *testing.T) {
 		t.Fatalf("GetTriggerStatus = %q err=%v, want running", status, err)
 	}
 }
+
+func TestPriorityAndFullStatusHistoryLifecycle(t *testing.T) {
+	st := newTestKanbanStore(t, "lead", "be")
+	_, _ = st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "user", Child: "lead"})
+	_, _ = st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "lead", Child: "be"})
+
+	// 1. Default priority is medium; custom priority & invalid priority validation work.
+	defaultCard, err := st.CreateCard("user", CreateCardInput{
+		Title:  "Default priority card",
+		Status: StatusBacklog,
+	})
+	if err != nil {
+		t.Fatalf("CreateCard default: %v", err)
+	}
+	if defaultCard.Priority != PriorityMedium {
+		t.Fatalf("default priority = %q, want %q", defaultCard.Priority, PriorityMedium)
+	}
+
+	if _, err := st.CreateCard("user", CreateCardInput{
+		Title:    "Bad priority",
+		Priority: Priority("p0"),
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for bad priority, got %v", err)
+	}
+
+	card, err := st.CreateCard("lead", CreateCardInput{
+		Title:    "Critical billing fix",
+		Assignee: "be",
+		Status:   StatusBacklog,
+		Priority: PriorityUrgent,
+	})
+	if err != nil {
+		t.Fatalf("CreateCard urgent: %v", err)
+	}
+	if card.Priority != PriorityUrgent {
+		t.Fatalf("card.Priority = %q, want urgent", card.Priority)
+	}
+
+	// Filtering by priority returns only matching cards.
+	urgentOnly, err := st.ListCards(CardFilter{Priority: PriorityUrgent})
+	if err != nil {
+		t.Fatalf("ListCards(urgent): %v", err)
+	}
+	if len(urgentOnly) != 1 || urgentOnly[0].Seq != card.Seq {
+		t.Fatalf("expected only card #%d for urgent filter, got %+v", card.Seq, urgentOnly)
+	}
+
+	// Updating priority persists cleanly.
+	high := PriorityHigh
+	card, err = st.UpdateCard("user", card.Seq, UpdateCardInput{Priority: &high})
+	if err != nil || card.Priority != PriorityHigh {
+		t.Fatalf("UpdateCard priority -> high: card=%+v err=%v", card, err)
+	}
+
+	// 2. Drive the full status lifecycle including reopening after done:
+	// created(backlog) -> todo -> in_progress -> review -> done -> todo (reopened).
+	todo := StatusTodo
+	if _, err := st.UpdateCard("user", card.Seq, UpdateCardInput{Status: &todo}); err != nil {
+		t.Fatalf("backlog -> todo: %v", err)
+	}
+	if _, err := st.MarkCardInProgress(card.Seq, "", ""); err != nil {
+		t.Fatalf("todo -> in_progress: %v", err)
+	}
+	if _, err := st.SubmitResult("be", card.Seq, SubmitResultInput{
+		Status:        StatusDone,
+		ResultSummary: "Fixed billing calculation.",
+	}); err != nil {
+		t.Fatalf("in_progress -> review: %v", err)
+	}
+	if _, err := st.ReviewCard("lead", card.Seq, ReviewCardInput{Decision: ReviewApprove}); err != nil {
+		t.Fatalf("review -> done: %v", err)
+	}
+	// Re-open done -> todo!
+	if _, err := st.UpdateCard("user", card.Seq, UpdateCardInput{Status: &todo}); err != nil {
+		t.Fatalf("done -> todo reopen: %v", err)
+	}
+
+	detail, err := st.GetCardDetail(card.Seq)
+	if err != nil {
+		t.Fatalf("GetCardDetail: %v", err)
+	}
+
+	type wantStep struct {
+		from  Status
+		to    Status
+		actor string
+		note  string
+	}
+	want := []wantStep{
+		{from: "", to: StatusBacklog, actor: "lead", note: "created"},
+		{from: StatusBacklog, to: StatusTodo, actor: "user", note: ""},
+		{from: StatusTodo, to: StatusInProgress, actor: "be", note: "execution_started"},
+		{from: StatusInProgress, to: StatusReview, actor: "be", note: "submitted"},
+		{from: StatusReview, to: StatusDone, actor: "lead", note: "approved"},
+		{from: StatusDone, to: StatusTodo, actor: "user", note: "reopened"},
+	}
+	if len(detail.StatusHistory) != len(want) {
+		t.Fatalf("status_history len = %d, want %d: %+v", len(detail.StatusHistory), len(want), detail.StatusHistory)
+	}
+	for i, w := range want {
+		got := detail.StatusHistory[i]
+		if got.FromStatus != w.from || got.ToStatus != w.to || got.Actor != w.actor || got.Note != w.note {
+			t.Errorf("history[%d] = %+v, want {from:%q to:%q actor:%q note:%q}", i, got, w.from, w.to, w.actor, w.note)
+		}
+		if got.CreatedAt == "" {
+			t.Errorf("history[%d] missing CreatedAt timestamp", i)
+		}
+	}
+}

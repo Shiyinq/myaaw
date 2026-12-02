@@ -14,7 +14,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const controlPlaneSchemaVersion = 10
+const controlPlaneSchemaVersion = 11
 
 var controlPlaneSchemaV1 = []string{
 	`CREATE TABLE IF NOT EXISTS auth_account (
@@ -274,6 +274,12 @@ func (c *ControlPlaneDB) migrate() error {
 			if err := teams.EnsureConcurrencyColumnsTx(tx); err != nil {
 				_ = tx.Rollback()
 				return fmt.Errorf("apply controlplane schema v10: %w", err)
+			}
+		}
+		if version < 11 {
+			if err := kanban.EnsurePriorityAndStatusHistoryTx(tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply controlplane schema v11: %w", err)
 			}
 		}
 	}

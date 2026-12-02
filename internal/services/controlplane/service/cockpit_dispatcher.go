@@ -878,7 +878,8 @@ func buildCardTriggerPrompt(tr kanban.Trigger, detail kanban.CardDetail, effecti
 		fmt.Fprintf(&b, " (%s)", card.ProjectRef)
 	}
 	b.WriteByte('\n')
-	fmt.Fprintf(&b, "Status: %s | Creator: %s | Assignee: %s\n", card.Status, card.Creator, card.Assignee)
+	fmt.Fprintf(&b, "Status: %s | Priority: %s | Creator: %s | Assignee: %s | Created: %s\n",
+		card.Status, kanban.NormalizePriority(card.Priority), card.Creator, card.Assignee, card.CreatedAt)
 	if wd := strings.TrimSpace(effectiveWorkingDir); wd != "" {
 		fmt.Fprintf(&b, "Working directory: %s\n", wd)
 	}
@@ -976,7 +977,8 @@ func buildCardTriggerPrompt(tr kanban.Trigger, detail kanban.CardDetail, effecti
 func buildOriginReportPrompt(detail kanban.CardDetail) string {
 	card := detail.Card
 	var b strings.Builder
-	fmt.Fprintf(&b, "Delegated Kanban card %s (%s) is now in status `%s`.\n", card.ID, card.Title, card.Status)
+	fmt.Fprintf(&b, "Delegated Kanban card %s (%s) [priority: %s] is now in status `%s`.\n",
+		card.ID, card.Title, kanban.NormalizePriority(card.Priority), card.Status)
 	if card.Assignee != "" {
 		if card.Status == kanban.StatusBlocked {
 			fmt.Fprintf(&b, "Assigned to: %s\n", card.Assignee)

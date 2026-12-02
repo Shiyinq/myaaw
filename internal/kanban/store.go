@@ -466,6 +466,10 @@ func (s *Store) ListCards(filter CardFilter) ([]Card, error) {
 		conds = append(conds, "status = ?")
 		args = append(args, string(filter.Status))
 	}
+	if priority := Priority(strings.ToLower(strings.TrimSpace(string(filter.Priority)))); priority != "" {
+		conds = append(conds, "priority = ?")
+		args = append(args, string(priority))
+	}
 	if assignee := strings.TrimSpace(filter.Assignee); assignee != "" {
 		conds = append(conds, "assignee = ?")
 		args = append(args, assignee)
@@ -486,7 +490,7 @@ func (s *Store) ListCards(filter CardFilter) ([]Card, error) {
 
 	query := `
 		SELECT seq, project_id, parent_seq, depth, title, description, criteria,
-		       creator, assignee, status, project_ref, working_dir, origin_chat_json,
+		       creator, assignee, status, priority, project_ref, working_dir, origin_chat_json,
 		       result_summary, artifacts_json, review_feedback, review_rounds,
 		       execution_conv_id, execution_agent, assignment_epoch, version,
 		       created_at, updated_at
@@ -547,11 +551,12 @@ func (s *Store) GetCardDetail(seq int64) (CardDetail, error) {
 		return CardDetail{}, err
 	}
 	detail := CardDetail{
-		Card:     card,
-		Subtasks: []Card{},
-		Blocks:   []string{},
-		Comments: []Comment{},
-		Triggers: []Trigger{},
+		Card:          card,
+		Subtasks:      []Card{},
+		Blocks:        []string{},
+		Comments:      []Comment{},
+		StatusHistory: []StatusHistoryEntry{},
+		Triggers:      []Trigger{},
 	}
 
 	if card.ParentSeq != nil {
@@ -563,7 +568,7 @@ func (s *Store) GetCardDetail(seq int64) (CardDetail, error) {
 	// Subtasks.
 	subRows, err := s.db.Query(`
 		SELECT seq, project_id, parent_seq, depth, title, description, criteria,
-		       creator, assignee, status, project_ref, working_dir, origin_chat_json,
+		       creator, assignee, status, priority, project_ref, working_dir, origin_chat_json,
 		       result_summary, artifacts_json, review_feedback, review_rounds,
 		       execution_conv_id, execution_agent, assignment_epoch, version,
 		       created_at, updated_at
@@ -634,6 +639,35 @@ func (s *Store) GetCardDetail(seq int64) (CardDetail, error) {
 		detail.Comments = append(detail.Comments, cm)
 	}
 	if err := cRows.Err(); err != nil {
+		return CardDetail{}, err
+	}
+
+	// Status history (chronological oldest -> newest).
+	hRows, err := s.db.Query(`
+		SELECT id, card_seq, from_status, to_status, actor, note, created_at
+		FROM kanban_card_status_history
+		WHERE card_seq = ?
+		ORDER BY id ASC`, seq,
+	)
+	if err != nil {
+		return CardDetail{}, err
+	}
+	defer hRows.Close()
+	for hRows.Next() {
+		var (
+			entry       StatusHistoryEntry
+			fromStr     string
+			toStr       string
+		)
+		if err := hRows.Scan(&entry.ID, &entry.CardSeq, &fromStr, &toStr, &entry.Actor, &entry.Note, &entry.CreatedAt); err != nil {
+			return CardDetail{}, err
+		}
+		entry.CardID = FormatCardID(entry.CardSeq)
+		entry.FromStatus = Status(fromStr)
+		entry.ToStatus = Status(toStr)
+		detail.StatusHistory = append(detail.StatusHistory, entry)
+	}
+	if err := hRows.Err(); err != nil {
 		return CardDetail{}, err
 	}
 
@@ -714,6 +748,13 @@ func (s *Store) CreateCard(caller string, in CreateCardInput) (Card, error) {
 	}
 	if !ValidStatus(status) {
 		return Card{}, fmt.Errorf("%w: %s", ErrInvalidStatus, status)
+	}
+
+	priority := Priority(strings.ToLower(strings.TrimSpace(string(in.Priority))))
+	if priority == "" {
+		priority = DefaultPriority
+	} else if !ValidPriority(priority) {
+		return Card{}, fmt.Errorf("%w: invalid priority %q", ErrInvalidInput, in.Priority)
 	}
 
 	s.mu.Lock()
@@ -831,13 +872,13 @@ func (s *Store) CreateCard(caller string, in CreateCardInput) (Card, error) {
 	res, err := tx.Exec(`
 		INSERT INTO kanban_cards (
 			project_id, parent_seq, depth, title, description, criteria,
-			creator, assignee, status, project_ref, working_dir, origin_chat_json,
+			creator, assignee, status, priority, project_ref, working_dir, origin_chat_json,
 			result_summary, artifacts_json, review_feedback, review_rounds,
 			execution_conv_id, execution_agent, assignment_epoch, version,
 			created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', 0, '', '', ?, 1, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '[]', '', 0, '', '', ?, 1, ?, ?)`,
 		projectID, parentVal, depth, title, description, criteria,
-		caller, assignee, string(status), projectRef, workingDir, originJSON,
+		caller, assignee, string(status), string(priority), projectRef, workingDir, originJSON,
 		epoch, now, now,
 	)
 	if err != nil {
@@ -845,6 +886,10 @@ func (s *Store) CreateCard(caller string, in CreateCardInput) (Card, error) {
 	}
 	seq, err := res.LastInsertId()
 	if err != nil {
+		return Card{}, err
+	}
+
+	if err = appendStatusHistoryTx(tx, seq, "", status, caller, "created", now); err != nil {
 		return Card{}, err
 	}
 
@@ -968,6 +1013,16 @@ func (s *Store) UpdateCard(caller string, seq int64, in UpdateCardInput) (Card, 
 			statusChanged = true
 		}
 	}
+	if in.Priority != nil {
+		p := Priority(strings.ToLower(strings.TrimSpace(string(*in.Priority))))
+		if p == "" {
+			p = DefaultPriority
+		}
+		if !ValidPriority(p) {
+			return Card{}, fmt.Errorf("%w: invalid priority %q", ErrInvalidInput, *in.Priority)
+		}
+		next.Priority = p
+	}
 
 	now := nowUTC()
 
@@ -1039,17 +1094,27 @@ func (s *Store) UpdateCard(caller string, seq int64, in UpdateCardInput) (Card, 
 
 	if _, err = tx.Exec(`
 		UPDATE kanban_cards
-		SET title = ?, description = ?, criteria = ?, assignee = ?, status = ?,
+		SET title = ?, description = ?, criteria = ?, assignee = ?, status = ?, priority = ?,
 		    project_ref = ?, working_dir = ?, result_summary = ?, artifacts_json = ?,
 		    execution_conv_id = ?, execution_agent = ?, assignment_epoch = ?,
 		    version = ?, updated_at = ?
 		WHERE seq = ?`,
-		next.Title, next.Description, next.Criteria, next.Assignee, string(next.Status),
+		next.Title, next.Description, next.Criteria, next.Assignee, string(next.Status), string(NormalizePriority(next.Priority)),
 		next.ProjectRef, next.WorkingDir, next.ResultSummary, artifactsJSON,
 		next.ExecutionConvID, next.ExecutionAgent, next.AssignmentEpoch,
 		next.Version, next.UpdatedAt, seq,
 	); err != nil {
 		return Card{}, err
+	}
+
+	if statusChanged {
+		historyNote := ""
+		if IsTerminalStatus(cur.Status) && !IsTerminalStatus(next.Status) {
+			historyNote = "reopened"
+		}
+		if err = appendStatusHistoryTx(tx, seq, cur.Status, next.Status, caller, historyNote, now); err != nil {
+			return Card{}, err
+		}
 	}
 
 	// Enqueue wake-up trigger if card entered actionable todo state, was moved
@@ -1166,6 +1231,12 @@ func (s *Store) SubmitResult(caller string, seq int64, in SubmitResultInput) (Ca
 		return Card{}, err
 	}
 
+	if next.Status != cur.Status {
+		if err = appendStatusHistoryTx(tx, seq, cur.Status, next.Status, caller, "submitted", now); err != nil {
+			return Card{}, err
+		}
+	}
+
 	// Cancel any lingering pending work triggers so stale retries cannot re-wake
 	// the assignee after work has been submitted for review or completed.
 	if _, err = tx.Exec(`
@@ -1250,6 +1321,9 @@ func (s *Store) ReviewCard(caller string, seq int64, in ReviewCardInput) (Card, 
 		); err != nil {
 			return Card{}, err
 		}
+		if err = appendStatusHistoryTx(tx, seq, cur.Status, next.Status, caller, "approved", now); err != nil {
+			return Card{}, err
+		}
 		// Expire any pre-approval pending triggers (work, review, or pre-completion
 		// questions) before enqueuing any post-approval notifications.
 		if _, err = tx.Exec(`
@@ -1284,6 +1358,9 @@ func (s *Store) ReviewCard(caller string, seq int64, in ReviewCardInput) (Card, 
 			); err != nil {
 				return Card{}, err
 			}
+			if err = appendStatusHistoryTx(tx, seq, cur.Status, next.Status, caller, "max_review_rounds", now); err != nil {
+				return Card{}, err
+			}
 		} else {
 			next.Status = StatusTodo
 			if _, err = tx.Exec(`
@@ -1292,6 +1369,9 @@ func (s *Store) ReviewCard(caller string, seq int64, in ReviewCardInput) (Card, 
 				WHERE seq = ?`,
 				string(next.Status), next.ReviewFeedback, next.ReviewRounds, next.Version, next.UpdatedAt, seq,
 			); err != nil {
+				return Card{}, err
+			}
+			if err = appendStatusHistoryTx(tx, seq, cur.Status, next.Status, caller, "changes_requested", now); err != nil {
 				return Card{}, err
 			}
 			if next.Assignee != "" {
@@ -1476,10 +1556,14 @@ func (s *Store) ForceDispatch(caller string, seq int64) error {
 
 	now := nowUTC()
 	if cur.Status == StatusBacklog || cur.Status == StatusFailed || cur.Status == StatusBlocked {
+		prevStatus := cur.Status
 		cur.Status = StatusTodo
 		cur.Version++
 		if _, err = tx.Exec(`UPDATE kanban_cards SET status = ?, version = ?, updated_at = ? WHERE seq = ?`,
 			string(cur.Status), cur.Version, now, seq); err != nil {
+			return err
+		}
+		if err = appendStatusHistoryTx(tx, seq, prevStatus, cur.Status, caller, "manual_dispatch", now); err != nil {
 			return err
 		}
 	}
@@ -1722,9 +1806,11 @@ func (s *Store) MarkCardInProgress(seq int64, executionAgent, executionConvID st
 	}
 	now := nowUTC()
 	changed := false
+	statusChanged := false
 	if cur.Status == StatusTodo {
 		cur.Status = StatusInProgress
 		changed = true
+		statusChanged = true
 	}
 	if executionAgent != "" && executionConvID != "" && (cur.ExecutionAgent != executionAgent || cur.ExecutionConvID != executionConvID) {
 		cur.ExecutionAgent = executionAgent
@@ -1741,6 +1827,18 @@ func (s *Store) MarkCardInProgress(seq int64, executionAgent, executionConvID st
 			string(cur.Status), cur.ExecutionAgent, cur.ExecutionConvID, cur.Version, cur.UpdatedAt, seq,
 		); err != nil {
 			return Card{}, err
+		}
+		if statusChanged {
+			actor := strings.TrimSpace(executionAgent)
+			if actor == "" {
+				actor = strings.TrimSpace(cur.Assignee)
+			}
+			if actor == "" {
+				actor = "dispatcher"
+			}
+			if err = appendStatusHistoryTx(tx, seq, StatusTodo, StatusInProgress, actor, "execution_started", now); err != nil {
+				return Card{}, err
+			}
 		}
 		if err = appendEventTx(tx, "card.updated", cur.ProjectID, seq, map[string]any{"card": cur}, now); err != nil {
 			return Card{}, err
@@ -1800,6 +1898,7 @@ func (s *Store) MarkNeedsAttention(seq int64, summary, note string) (Card, error
 		return Card{}, err
 	}
 	now := nowUTC()
+	prevStatus := cur.Status
 	cur.Status = StatusBlocked
 	if strings.TrimSpace(summary) != "" && cur.ResultSummary == "" {
 		cur.ResultSummary = truncateRunes(strings.TrimSpace(summary), MaxResultRunes)
@@ -1814,6 +1913,11 @@ func (s *Store) MarkNeedsAttention(seq int64, summary, note string) (Card, error
 		string(cur.Status), cur.ResultSummary, cur.ReviewFeedback, cur.Version, cur.UpdatedAt, seq,
 	); err != nil {
 		return Card{}, err
+	}
+	if prevStatus != cur.Status {
+		if err = appendStatusHistoryTx(tx, seq, prevStatus, cur.Status, "dispatcher", "needs_attention", now); err != nil {
+			return Card{}, err
+		}
 	}
 	if err = notifyAfterCardStateTx(tx, cur, now); err != nil {
 		return Card{}, err
@@ -1938,6 +2042,9 @@ func unblockDependentsTx(tx *sql.Tx, doneSeq int64, now string) error {
 		dep.UpdatedAt = now
 		if _, err := tx.Exec(`UPDATE kanban_cards SET status = ?, version = ?, updated_at = ? WHERE seq = ?`,
 			string(dep.Status), dep.Version, now, depSeq); err != nil {
+			return err
+		}
+		if err := appendStatusHistoryTx(tx, depSeq, StatusBlocked, StatusTodo, "system", fmt.Sprintf("unblocked_by:%s", FormatCardID(doneSeq)), now); err != nil {
 			return err
 		}
 		if dep.Assignee != "" {
@@ -2133,6 +2240,18 @@ func enqueueTriggerTx(tx *sql.Tx, projectID string, cardSeq int64, targetActor, 
 	return err
 }
 
+func appendStatusHistoryTx(tx *sql.Tx, cardSeq int64, fromStatus, toStatus Status, actor, note, now string) error {
+	if now == "" {
+		now = nowUTC()
+	}
+	_, err := tx.Exec(`
+		INSERT INTO kanban_card_status_history (card_seq, from_status, to_status, actor, note, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		cardSeq, string(fromStatus), string(toStatus), strings.TrimSpace(actor), strings.TrimSpace(note), now,
+	)
+	return err
+}
+
 func appendEventTx(tx *sql.Tx, kind, projectID string, cardSeq int64, payload any, now string) error {
 	payloadJSON := "{}"
 	if payload != nil {
@@ -2214,7 +2333,7 @@ func resolveProjectTx(q sqlQueryer, workingDir string) (Project, error) {
 func loadCardBasic(q sqlQueryer, seq int64) (Card, error) {
 	row := q.QueryRow(`
 		SELECT seq, project_id, parent_seq, depth, title, description, criteria,
-		       creator, assignee, status, project_ref, working_dir, origin_chat_json,
+		       creator, assignee, status, priority, project_ref, working_dir, origin_chat_json,
 		       result_summary, artifacts_json, review_feedback, review_rounds,
 		       execution_conv_id, execution_agent, assignment_epoch, version,
 		       created_at, updated_at
@@ -2280,12 +2399,13 @@ func scanCard(r rowScanner) (Card, error) {
 		c             Card
 		parentSeq     sql.NullInt64
 		statusStr     string
+		priorityStr   string
 		originJSON    string
 		artifactsJSON string
 	)
 	if err := r.Scan(
 		&c.Seq, &c.ProjectID, &parentSeq, &c.Depth, &c.Title, &c.Description, &c.Criteria,
-		&c.Creator, &c.Assignee, &statusStr, &c.ProjectRef, &c.WorkingDir, &originJSON,
+		&c.Creator, &c.Assignee, &statusStr, &priorityStr, &c.ProjectRef, &c.WorkingDir, &originJSON,
 		&c.ResultSummary, &artifactsJSON, &c.ReviewFeedback, &c.ReviewRounds,
 		&c.ExecutionConvID, &c.ExecutionAgent, &c.AssignmentEpoch, &c.Version,
 		&c.CreatedAt, &c.UpdatedAt,
@@ -2294,6 +2414,7 @@ func scanCard(r rowScanner) (Card, error) {
 	}
 	c.ID = FormatCardID(c.Seq)
 	c.Status = Status(statusStr)
+	c.Priority = NormalizePriority(Priority(priorityStr))
 	if parentSeq.Valid && parentSeq.Int64 > 0 {
 		v := parentSeq.Int64
 		c.ParentSeq = &v

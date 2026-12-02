@@ -35,7 +35,7 @@ const toolSchema = `{
                         "review_card",
                         "comment"
                     ],
-                    "description": "The Kanban action to perform."
+                    "description": "The Kanban action to perform. Note: get_card returns full card details including priority, created_at/updated_at timestamps, comments, and timestamped status_history."
                 },
                 "project_id": {
                     "type": "string",
@@ -78,6 +78,11 @@ const toolSchema = `{
                         "cancelled"
                     ],
                     "description": "Card status. For create_card defaults to 'todo' when assignee is set (or 'backlog' for drafts). For submit_result use 'done' (automatically routed to 'review' for delegated cards) or 'failed'."
+                },
+                "priority": {
+                    "type": "string",
+                    "enum": ["low", "medium", "high", "urgent"],
+                    "description": "Card priority level (default 'medium' on create_card). Also accepted by update_card and as a filter on list_cards."
                 },
                 "blocked_by": {
                     "type": "array",
@@ -161,6 +166,7 @@ type kanbanArgs struct {
 	Criteria      *string  `json:"criteria"`
 	Assignee      *string  `json:"assignee"`
 	Status        *string  `json:"status"`
+	Priority      *string  `json:"priority"`
 	BlockedBy     []string `json:"blocked_by"`
 	HasBlockedBy  bool     `json:"-"`
 	ResultSummary *string  `json:"result_summary"`
@@ -223,6 +229,9 @@ func (t *KanbanTool) CallTool(arguments string, tctx *tools.ToolsContext) string
 		if args.Status != nil && strings.TrimSpace(*args.Status) != "" {
 			filter.Status = kstore.Status(strings.TrimSpace(*args.Status))
 		}
+		if args.Priority != nil && strings.TrimSpace(*args.Priority) != "" {
+			filter.Priority = kstore.Priority(strings.ToLower(strings.TrimSpace(*args.Priority)))
+		}
 		if args.Assignee != nil && strings.TrimSpace(*args.Assignee) != "" {
 			a := strings.TrimSpace(*args.Assignee)
 			if strings.EqualFold(a, "me") {
@@ -243,15 +252,17 @@ func (t *KanbanTool) CallTool(arguments string, tctx *tools.ToolsContext) string
 		}
 		// Return compact summaries to keep tool output lean.
 		type cardSummary struct {
-			ID        string        `json:"id"`
-			ProjectID string        `json:"project_id"`
-			ParentID  string        `json:"parent_id,omitempty"`
-			Title     string        `json:"title"`
-			Status    kstore.Status `json:"status"`
-			Creator   string        `json:"creator"`
-			Assignee  string        `json:"assignee"`
-			BlockedBy []string      `json:"blocked_by,omitempty"`
-			UpdatedAt string        `json:"updated_at"`
+			ID        string          `json:"id"`
+			ProjectID string          `json:"project_id"`
+			ParentID  string          `json:"parent_id,omitempty"`
+			Title     string          `json:"title"`
+			Status    kstore.Status   `json:"status"`
+			Priority  kstore.Priority `json:"priority"`
+			Creator   string          `json:"creator"`
+			Assignee  string          `json:"assignee"`
+			BlockedBy []string        `json:"blocked_by,omitempty"`
+			CreatedAt string          `json:"created_at"`
+			UpdatedAt string          `json:"updated_at"`
 		}
 		out := make([]cardSummary, 0, len(cards))
 		for _, c := range cards {
@@ -261,9 +272,11 @@ func (t *KanbanTool) CallTool(arguments string, tctx *tools.ToolsContext) string
 				ParentID:  c.ParentID,
 				Title:     c.Title,
 				Status:    c.Status,
+				Priority:  c.Priority,
 				Creator:   c.Creator,
 				Assignee:  c.Assignee,
 				BlockedBy: c.BlockedBy,
+				CreatedAt: c.CreatedAt,
 				UpdatedAt: c.UpdatedAt,
 			})
 		}
@@ -305,6 +318,9 @@ func (t *KanbanTool) CallTool(arguments string, tctx *tools.ToolsContext) string
 		if args.Status != nil && strings.TrimSpace(*args.Status) != "" {
 			in.Status = kstore.Status(strings.TrimSpace(*args.Status))
 		}
+		if args.Priority != nil && strings.TrimSpace(*args.Priority) != "" {
+			in.Priority = kstore.Priority(strings.ToLower(strings.TrimSpace(*args.Priority)))
+		}
 
 		// Auto-capture context from the active turn (never trusting LLM input).
 		if tctx != nil {
@@ -338,9 +354,11 @@ func (t *KanbanTool) CallTool(arguments string, tctx *tools.ToolsContext) string
 			"card_id":     card.ID,
 			"project_id":  card.ProjectID,
 			"status":      card.Status,
+			"priority":    card.Priority,
 			"assignee":    card.Assignee,
 			"parent_id":   card.ParentID,
 			"working_dir": effectiveWD,
+			"created_at":  card.CreatedAt,
 		})
 
 	case "update_card":
@@ -365,6 +383,10 @@ func (t *KanbanTool) CallTool(arguments string, tctx *tools.ToolsContext) string
 			s := kstore.Status(strings.TrimSpace(*args.Status))
 			patch.Status = &s
 		}
+		if args.Priority != nil {
+			p := kstore.Priority(strings.ToLower(strings.TrimSpace(*args.Priority)))
+			patch.Priority = &p
+		}
 		if args.HasBlockedBy {
 			b := args.BlockedBy
 			patch.BlockedBy = &b
@@ -381,6 +403,7 @@ func (t *KanbanTool) CallTool(arguments string, tctx *tools.ToolsContext) string
 			"ok":       true,
 			"card_id":  card.ID,
 			"status":   card.Status,
+			"priority": card.Priority,
 			"assignee": card.Assignee,
 		})
 

@@ -238,6 +238,7 @@ func (h *Handler) CreateKanbanProject(c fiber.Ctx) error {
 // @Security     BearerAuth
 // @Param        projectId path string true "Project ID"
 // @Param        status query string false "Filter by card status"
+// @Param        priority query string false "Filter by card priority (low, medium, high, urgent)"
 // @Param        assignee query string false "Filter by assignee"
 // @Param        q query string false "Search query"
 // @Success      200 {object} service.ProjectBoard
@@ -248,6 +249,7 @@ func (h *Handler) GetKanbanProject(c fiber.Ctx) error {
 	projectID := strings.TrimSpace(c.Params("projectId"))
 	filter := kanban.CardFilter{
 		Status:   kanban.Status(strings.TrimSpace(c.Query("status"))),
+		Priority: kanban.Priority(strings.ToLower(strings.TrimSpace(c.Query("priority")))),
 		Assignee: strings.TrimSpace(c.Query("assignee")),
 		Search:   strings.TrimSpace(c.Query("q")),
 	}
@@ -329,7 +331,7 @@ func (h *Handler) CreateKanbanCard(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(card)
 }
 
-// GetKanbanCard returns full card details including subtasks, dependencies, comments, and live run state.
+// GetKanbanCard returns full card details including subtasks, dependencies, comments, status history, and live run state.
 // @Summary      Get Kanban card detail
 // @Tags         Cockpit
 // @Produce      json

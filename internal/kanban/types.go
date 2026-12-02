@@ -29,6 +29,34 @@ func IsTerminalStatus(s Status) bool {
 	return s == StatusDone || s == StatusFailed || s == StatusCancelled
 }
 
+// Priority represents the relative urgency of a Kanban card.
+type Priority string
+
+const (
+	PriorityLow    Priority = "low"
+	PriorityMedium Priority = "medium"
+	PriorityHigh   Priority = "high"
+	PriorityUrgent Priority = "urgent"
+
+	DefaultPriority = PriorityMedium
+)
+
+func ValidPriority(p Priority) bool {
+	switch p {
+	case PriorityLow, PriorityMedium, PriorityHigh, PriorityUrgent:
+		return true
+	default:
+		return false
+	}
+}
+
+func NormalizePriority(p Priority) Priority {
+	if ValidPriority(p) {
+		return p
+	}
+	return DefaultPriority
+}
+
 // TriggerType describes why the Kanban Dispatcher should wake an agent.
 const (
 	TriggerAssigned               = "assigned"
@@ -133,6 +161,7 @@ type Card struct {
 	Creator         string         `json:"creator"`
 	Assignee        string         `json:"assignee"`
 	Status          Status         `json:"status"`
+	Priority        Priority       `json:"priority"`
 	ProjectRef      string         `json:"project_ref,omitempty"`
 	WorkingDir      string         `json:"working_dir,omitempty"`
 	OriginChat      *OriginChatRef `json:"origin_chat,omitempty"`
@@ -149,14 +178,27 @@ type Card struct {
 	UpdatedAt       string         `json:"updated_at"`
 }
 
-// CardDetail bundles a card with its subtasks, dependents, comments, and triggers.
+// CardDetail bundles a card with its subtasks, dependents, comments, status history, and triggers.
 type CardDetail struct {
-	Card     Card      `json:"card"`
-	Parent   *Card     `json:"parent,omitempty"`
-	Subtasks []Card    `json:"subtasks"`
-	Blocks   []string  `json:"blocks"`
-	Comments []Comment `json:"comments"`
-	Triggers []Trigger `json:"triggers,omitempty"`
+	Card          Card                 `json:"card"`
+	Parent        *Card                `json:"parent,omitempty"`
+	Subtasks      []Card               `json:"subtasks"`
+	Blocks        []string             `json:"blocks"`
+	Comments      []Comment            `json:"comments"`
+	StatusHistory []StatusHistoryEntry `json:"status_history"`
+	Triggers      []Trigger            `json:"triggers,omitempty"`
+}
+
+// StatusHistoryEntry records one timestamped status transition on a Kanban card.
+type StatusHistoryEntry struct {
+	ID         int64  `json:"id"`
+	CardSeq    int64  `json:"card_seq"`
+	CardID     string `json:"card_id"`
+	FromStatus Status `json:"from_status,omitempty"`
+	ToStatus   Status `json:"to_status"`
+	Actor      string `json:"actor"`
+	Note       string `json:"note,omitempty"`
+	CreatedAt  string `json:"created_at"`
 }
 
 // Comment represents one note, targeted question, answer, or system log entry.
@@ -223,6 +265,7 @@ type UpdateProjectInput struct {
 type CardFilter struct {
 	ProjectID string
 	Status    Status
+	Priority  Priority
 	Assignee  string
 	Creator   string
 	ParentSeq *int64
@@ -232,17 +275,18 @@ type CardFilter struct {
 
 // CreateCardInput creates a new Kanban card.
 type CreateCardInput struct {
-	ProjectID  string         `json:"project_id,omitempty"`
-	ParentID   string         `json:"parent_id,omitempty"`
-	Title      string         `json:"title"`
-	Description string        `json:"description,omitempty"`
-	Criteria   string         `json:"criteria,omitempty"`
-	Assignee   string         `json:"assignee,omitempty"`
-	Status     Status         `json:"status,omitempty"`
-	ProjectRef string         `json:"project_ref,omitempty"`
-	WorkingDir string         `json:"working_dir,omitempty"`
-	OriginChat *OriginChatRef `json:"origin_chat,omitempty"`
-	BlockedBy  []string       `json:"blocked_by,omitempty"`
+	ProjectID   string         `json:"project_id,omitempty"`
+	ParentID    string         `json:"parent_id,omitempty"`
+	Title       string         `json:"title"`
+	Description string         `json:"description,omitempty"`
+	Criteria    string         `json:"criteria,omitempty"`
+	Assignee    string         `json:"assignee,omitempty"`
+	Status      Status         `json:"status,omitempty"`
+	Priority    Priority       `json:"priority,omitempty"`
+	ProjectRef  string         `json:"project_ref,omitempty"`
+	WorkingDir  string         `json:"working_dir,omitempty"`
+	OriginChat  *OriginChatRef `json:"origin_chat,omitempty"`
+	BlockedBy   []string       `json:"blocked_by,omitempty"`
 }
 
 // UpdateCardInput mutates an existing Kanban card.
@@ -252,6 +296,7 @@ type UpdateCardInput struct {
 	Criteria      *string   `json:"criteria,omitempty"`
 	Assignee      *string   `json:"assignee,omitempty"`
 	Status        *Status   `json:"status,omitempty"`
+	Priority      *Priority `json:"priority,omitempty"`
 	ProjectRef    *string   `json:"project_ref,omitempty"`
 	WorkingDir    *string   `json:"working_dir,omitempty"`
 	BlockedBy     *[]string `json:"blocked_by,omitempty"`
