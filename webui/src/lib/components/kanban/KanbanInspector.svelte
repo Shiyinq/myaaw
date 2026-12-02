@@ -6,13 +6,17 @@
 		Check,
 		CheckCircle2,
 		ChevronDown,
+		ChevronUp,
+		ChevronsUp,
 		Clock,
 		CornerDownRight,
 		ExternalLink,
 		Eye,
 		GitBranch,
+		History,
 		Loader2,
 		MessageSquare,
+		Minus,
 		Paperclip,
 		Pencil,
 		Play,
@@ -31,16 +35,20 @@
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import TeamsAvatar from '$lib/components/teams/TeamsAvatar.svelte';
 	import { listActors, resolveActor } from './actors';
+	import { priorityBadgeClass, priorityIconClass } from './priority';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { askConfirm } from '$lib/stores/confirm.svelte';
 	import {
+		ALL_KANBAN_PRIORITIES,
 		CORE_KANBAN_STATUSES,
 		OUTCOME_KANBAN_STATUSES,
 		kanbanStore,
 		type KanbanCardPendingApproval,
+		type KanbanPriority,
 		type KanbanStatus
 	} from '$lib/stores/kanban.svelte';
 	import { agentSelection } from '$lib/stores/selectedAgent.svelte';
+	import { formatFullDateTime, formatShortDateTime } from '$lib/utils/format';
 	import type { ApprovalDecision } from '$lib/types';
 
 	const { t } = useTranslation();
@@ -55,6 +63,7 @@
 	let reviewFeedback = $state('');
 	let commentBody = $state('');
 	let startingAgent = $state(false);
+	let showStatusHistory = $state(false);
 
 	const open = $derived(Boolean(kanbanStore.selectedCard));
 	const card = $derived(kanbanStore.selectedCard);
@@ -64,6 +73,7 @@
 	const parentCard = $derived(card?.parentId ? kanbanStore.byId(card.parentId) : undefined);
 	const subtasks = $derived(card ? kanbanStore.subtasksOf(card.id) : []);
 	const comments = $derived(card ? kanbanStore.commentsOf(card.id) : []);
+	const statusHistory = $derived(card ? kanbanStore.statusHistoryOf(card.id) : []);
 	const runState = $derived(card ? kanbanStore.runStateOf(card.id) : undefined);
 	const pendingApprovals = $derived(runState?.pending_approvals ?? []);
 	const isReviewRun = $derived(
@@ -146,11 +156,53 @@
 			artifactInput = '';
 			reviewFeedback = '';
 			commentBody = '';
+			showStatusHistory = false;
 		});
 	});
 
 	function statusLabel(status: KanbanStatus): string {
 		return t(`myaaw.kanban.status_${status}`);
+	}
+
+	function priorityLabel(priority: KanbanPriority): string {
+		return t(`myaaw.kanban.priority_${priority}`);
+	}
+
+	function historyActorLabel(actor: string): string {
+		const clean = (actor ?? '').trim();
+		if (!clean || clean === 'system') return t('myaaw.kanban.history_actor_system');
+		if (clean === 'dispatcher') return t('myaaw.kanban.history_actor_dispatcher');
+		return actorLabel(clean);
+	}
+
+	function historyNoteLabel(note?: string): string {
+		const clean = (note ?? '').trim();
+		if (!clean || clean === 'created') return '';
+		if (clean.startsWith('unblocked_by:')) {
+			return t('myaaw.kanban.history_note_unblocked_by', {
+				id: clean.slice('unblocked_by:'.length)
+			});
+		}
+		switch (clean) {
+			case 'reopened':
+				return t('myaaw.kanban.history_note_reopened');
+			case 'submitted':
+				return t('myaaw.kanban.history_note_submitted');
+			case 'approved':
+				return t('myaaw.kanban.history_note_approved');
+			case 'changes_requested':
+				return t('myaaw.kanban.history_note_changes_requested');
+			case 'max_review_rounds':
+				return t('myaaw.kanban.history_note_max_review_rounds');
+			case 'execution_started':
+				return t('myaaw.kanban.history_note_execution_started');
+			case 'needs_attention':
+				return t('myaaw.kanban.history_note_needs_attention');
+			case 'manual_dispatch':
+				return t('myaaw.kanban.history_note_manual_dispatch');
+			default:
+				return clean;
+		}
 	}
 
 	function statusDotClass(status: KanbanStatus): string {
@@ -264,6 +316,24 @@
 					>
 						<span class={['size-1.5 rounded-full', statusDotClass(card.status)]}></span>
 						{statusLabel(card.status)}
+					</span>
+					<span
+						data-kanban-detail-priority={card.priority}
+						class={[
+							'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+							priorityBadgeClass(card.priority)
+						]}
+					>
+						{#if card.priority === 'urgent'}
+							<ChevronsUp class="size-3 shrink-0" />
+						{:else if card.priority === 'high'}
+							<ChevronUp class="size-3 shrink-0" />
+						{:else if card.priority === 'low'}
+							<ChevronDown class="size-3 shrink-0" />
+						{:else}
+							<Minus class="size-3 shrink-0" />
+						{/if}
+						{priorityLabel(card.priority)}
 					</span>
 					{#if pendingApprovals.length > 0}
 						<span
@@ -713,11 +783,21 @@
 								{#each comments as cm (cm.id)}
 									<li class="rounded-xl border bg-card/50 px-3.5 py-2.5 text-xs">
 										<div
-											class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"
+											class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground"
 										>
-											<span class="font-medium text-foreground">{actorLabel(cm.author)}</span>
-											{#if cm.target_actor}
-												<span>→ {actorLabel(cm.target_actor)}</span>
+											<div class="flex items-center gap-1.5">
+												<span class="font-medium text-foreground">{actorLabel(cm.author)}</span>
+												{#if cm.target_actor}
+													<span>→ {actorLabel(cm.target_actor)}</span>
+												{/if}
+											</div>
+											{#if cm.created_at}
+												<span
+													class="text-[10px] text-muted-foreground/80 tabular-nums"
+													title={formatFullDateTime(cm.created_at)}
+												>
+													{formatShortDateTime(cm.created_at)}
+												</span>
 											{/if}
 										</div>
 										<p class="mt-1 whitespace-pre-wrap text-foreground">{cm.body}</p>
@@ -803,6 +883,57 @@
 								{/each}
 							</DropdownMenu.Content>
 						</DropdownMenu.Root>
+
+						<div class="space-y-1.5 border-t border-border/60 pt-2.5">
+							<p class="text-[11px] font-medium text-muted-foreground">
+								{t('myaaw.kanban.field_priority')}
+							</p>
+							<DropdownMenu.Root>
+								<DropdownMenu.Trigger
+									data-kanban-priority-trigger
+									class="flex h-9 w-full items-center justify-between gap-2 rounded-lg border bg-background px-3 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+								>
+									<span class="flex min-w-0 items-center gap-2">
+										{#if card.priority === 'urgent'}
+											<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
+										{:else if card.priority === 'high'}
+											<ChevronUp class={`size-3.5 shrink-0 ${priorityIconClass('high')}`} />
+										{:else if card.priority === 'low'}
+											<ChevronDown class={`size-3.5 shrink-0 ${priorityIconClass('low')}`} />
+										{:else}
+											<Minus class={`size-3.5 shrink-0 ${priorityIconClass('medium')}`} />
+										{/if}
+										<span class="truncate">{priorityLabel(card.priority)}</span>
+									</span>
+									<ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
+								</DropdownMenu.Trigger>
+								<DropdownMenu.Content align="start" class="w-60">
+									{#each ALL_KANBAN_PRIORITIES as p (p)}
+										{@const active = card.priority === p}
+										<DropdownMenu.Item
+											class="flex items-center justify-between gap-2 text-xs"
+											onclick={() => kanbanStore.updateCard(card.id, { priority: p })}
+										>
+											<span class="flex items-center gap-2">
+												{#if p === 'urgent'}
+													<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
+												{:else if p === 'high'}
+													<ChevronUp class={`size-3.5 shrink-0 ${priorityIconClass('high')}`} />
+												{:else if p === 'low'}
+													<ChevronDown class={`size-3.5 shrink-0 ${priorityIconClass('low')}`} />
+												{:else}
+													<Minus class={`size-3.5 shrink-0 ${priorityIconClass('medium')}`} />
+												{/if}
+												<span>{priorityLabel(p)}</span>
+											</span>
+											{#if active}
+												<Check class="size-3.5 text-primary" />
+											{/if}
+										</DropdownMenu.Item>
+									{/each}
+								</DropdownMenu.Content>
+							</DropdownMenu.Root>
+						</div>
 
 						{#if runState?.running}
 							<button
@@ -982,6 +1113,120 @@
 								</button>
 							</div>
 						{/if}
+					</div>
+
+					<!-- Timestamps & collapsible status history (kept out of main content) -->
+					<div data-kanban-timeline-section class="space-y-2.5 rounded-xl border bg-background p-3">
+						<div class="space-y-1.5 text-[11px]">
+							{#if card.createdAt}
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-muted-foreground">{t('myaaw.kanban.created_at')}</span>
+									<span
+										data-kanban-detail-created
+										class="font-medium text-foreground tabular-nums"
+										title={formatFullDateTime(card.createdAt)}
+									>
+										{formatShortDateTime(card.createdAt)}
+									</span>
+								</div>
+							{/if}
+							{#if card.updatedAt}
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-muted-foreground">{t('myaaw.kanban.updated_at')}</span>
+									<span
+										class="font-medium text-foreground tabular-nums"
+										title={formatFullDateTime(card.updatedAt)}
+									>
+										{formatShortDateTime(card.updatedAt)}
+									</span>
+								</div>
+							{/if}
+						</div>
+
+						<div class="border-t border-border/60 pt-2">
+							<button
+								type="button"
+								data-kanban-status-history-toggle
+								aria-expanded={showStatusHistory}
+								class="flex w-full items-center justify-between gap-2 rounded-md py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+								onclick={() => (showStatusHistory = !showStatusHistory)}
+							>
+								<span class="flex items-center gap-1.5">
+									<History class="size-3.5 shrink-0" />
+									<span>{t('myaaw.kanban.status_history_title')}</span>
+									<span
+										class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
+									>
+										{statusHistory.length}
+									</span>
+								</span>
+								<ChevronDown
+									class={`size-3.5 shrink-0 transition-transform duration-150 ${showStatusHistory ? 'rotate-180' : ''}`}
+								/>
+							</button>
+
+							{#if showStatusHistory}
+								<div
+									data-kanban-status-history-list
+									class="mt-2 max-h-60 overflow-y-auto py-0.5 pr-1 pl-2"
+								>
+									{#if statusHistory.length === 0}
+										<p class="py-1.5 text-[11px] text-muted-foreground">
+											{t('myaaw.kanban.status_history_empty')}
+										</p>
+									{:else}
+										<ol class="relative space-y-2.5 border-l border-border/70 pl-3.5">
+											{#each statusHistory as entry (entry.id)}
+												{@const noteText = historyNoteLabel(entry.note)}
+												<li class="relative text-[11px] leading-snug">
+													<span
+														class={[
+															'absolute top-1 -left-[18.5px] size-2 rounded-full ring-2 ring-background',
+															statusDotClass(entry.to_status)
+														]}
+													></span>
+													<div
+														class="flex flex-wrap items-center gap-1 font-medium text-foreground"
+													>
+														{#if entry.from_status}
+															<span class="text-muted-foreground">
+																{statusLabel(entry.from_status)}
+															</span>
+															<span class="text-muted-foreground/70">→</span>
+															<span>{statusLabel(entry.to_status)}</span>
+														{:else}
+															<span class="text-muted-foreground">
+																{t('myaaw.kanban.history_created_in')}
+															</span>
+															<span>{statusLabel(entry.to_status)}</span>
+														{/if}
+														{#if noteText}
+															<span
+																class={[
+																	'rounded-full px-1.5 py-0.25 text-[9px] font-semibold',
+																	entry.note === 'reopened'
+																		? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+																		: 'bg-muted text-muted-foreground'
+																]}
+															>
+																{noteText}
+															</span>
+														{/if}
+													</div>
+													<div
+														class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10px] text-muted-foreground tabular-nums"
+													>
+														<span>{formatFullDateTime(entry.created_at)}</span>
+														<span>·</span>
+														<span class="truncate">{historyActorLabel(entry.actor)}</span>
+													</div>
+												</li>
+											{/each}
+										</ol>
+									{/if}
+								</div>
+							{/if}
+						</div>
 					</div>
 
 					<!-- Delete card -->

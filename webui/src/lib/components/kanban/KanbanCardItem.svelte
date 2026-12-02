@@ -2,18 +2,24 @@
 	import {
 		AlertTriangle,
 		CheckCircle2,
+		ChevronDown,
+		ChevronUp,
+		ChevronsUp,
 		Clock,
 		CornerDownRight,
 		GitBranch,
 		Loader2,
+		Minus,
 		Paperclip,
 		ShieldAlert,
 		WifiOff
 	} from 'lucide-svelte';
 	import TeamsAvatar from '$lib/components/teams/TeamsAvatar.svelte';
 	import { resolveActor } from './actors';
+	import { priorityBadgeClass } from './priority';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { KANBAN_CARD_DRAG_TYPE, kanbanStore, type KanbanCard } from '$lib/stores/kanban.svelte';
+	import { formatFullDateTime, formatShortDateTime } from '$lib/utils/format';
 
 	let { card }: { card: KanbanCard } = $props();
 	const { t } = useTranslation();
@@ -76,9 +82,27 @@
 	}}
 	onclick={() => kanbanStore.selectCard(card.id)}
 >
-	<!-- Top row: ID + parent + live status pill -->
+	<!-- Top row: ID + priority + parent + live status pill -->
 	<div class="flex flex-wrap items-center gap-1.5 text-[11px]">
 		<span class="font-mono font-semibold text-muted-foreground">{card.id}</span>
+		<span
+			data-kanban-priority={card.priority}
+			class={[
+				'inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-medium',
+				priorityBadgeClass(card.priority)
+			]}
+		>
+			{#if card.priority === 'urgent'}
+				<ChevronsUp class="size-2.5 shrink-0" />
+			{:else if card.priority === 'high'}
+				<ChevronUp class="size-2.5 shrink-0" />
+			{:else if card.priority === 'low'}
+				<ChevronDown class="size-2.5 shrink-0" />
+			{:else}
+				<Minus class="size-2.5 shrink-0" />
+			{/if}
+			<span>{t(`myaaw.kanban.priority_${card.priority}`)}</span>
+		</span>
 		{#if card.parentId}
 			<span
 				class="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
@@ -176,22 +200,34 @@
 		</div>
 	{/if}
 
-	<!-- Footer: assignee + creator -->
-	<div class="mt-2.5 flex items-center justify-between gap-2 border-t border-border/50 pt-2">
-		<div class="flex min-w-0 items-center gap-1.5">
-			{#if assignee}
-				<TeamsAvatar node={assignee} size={22} />
-				<span class="min-w-0 truncate text-xs font-medium text-foreground">
-					{actorLabel(assignee)}
-				</span>
-			{:else}
-				<span class="truncate text-xs text-muted-foreground">
-					{t('myaaw.kanban.unassigned')}
-				</span>
-			{/if}
+	<!-- Footer: assignee + creator + created timestamp -->
+	<div class="mt-2.5 space-y-1 border-t border-border/50 pt-2">
+		<div class="flex items-center justify-between gap-2">
+			<div class="flex min-w-0 items-center gap-1.5">
+				{#if assignee}
+					<TeamsAvatar node={assignee} size={22} />
+					<span class="min-w-0 truncate text-xs font-medium text-foreground">
+						{actorLabel(assignee)}
+					</span>
+				{:else}
+					<span class="truncate text-xs text-muted-foreground">
+						{t('myaaw.kanban.unassigned')}
+					</span>
+				{/if}
+			</div>
+			<span class="shrink-0 truncate text-[10px] text-muted-foreground">
+				{t('myaaw.kanban.from_creator', { name: actorLabel(creator) })}
+			</span>
 		</div>
-		<span class="shrink-0 truncate text-[10px] text-muted-foreground">
-			{t('myaaw.kanban.from_creator', { name: actorLabel(creator) })}
-		</span>
+		{#if card.createdAt}
+			<div
+				data-kanban-card-created
+				class="flex items-center gap-1 text-[10px] text-muted-foreground/80 tabular-nums"
+				title={`${t('myaaw.kanban.created_at')}: ${formatFullDateTime(card.createdAt)}`}
+			>
+				<Clock class="size-2.5 shrink-0 opacity-75" />
+				<span class="truncate">{formatShortDateTime(card.createdAt)}</span>
+			</div>
+		{/if}
 	</div>
 </button>

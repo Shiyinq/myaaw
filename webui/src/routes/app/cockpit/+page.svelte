@@ -17,12 +17,14 @@
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import { resolveActor } from '$lib/components/kanban/actors';
+	import { priorityBadgeClass } from '$lib/components/kanban/priority';
 	import TeamsAvatar from '$lib/components/teams/TeamsAvatar.svelte';
 	import { colorOf } from '$lib/bloub';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { agentSelection } from '$lib/stores';
 	import { kanbanStore, type KanbanCard } from '$lib/stores/kanban.svelte';
 	import { teamsStore } from '$lib/stores/teams.svelte';
+	import { formatShortDateTime } from '$lib/utils/format';
 	import type { ApprovalDecision } from '$lib/types';
 
 	const { t } = useTranslation();
@@ -456,8 +458,21 @@
 										<p class="truncate text-xs font-medium text-foreground">{card.title}</p>
 										<p class="truncate text-[11px] text-muted-foreground">
 											{project?.name ?? card.projectRef} · {t(`myaaw.kanban.status_${card.status}`)}
+											{#if card.createdAt}
+												· {formatShortDateTime(card.createdAt)}
+											{/if}
 										</p>
 									</div>
+									{#if card.priority === 'urgent' || card.priority === 'high'}
+										<span
+											class={[
+												'shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium',
+												priorityBadgeClass(card.priority)
+											]}
+										>
+											{t(`myaaw.kanban.priority_${card.priority}`)}
+										</span>
+									{/if}
 									{#if cardPendingCount > 0}
 										<span
 											class="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"

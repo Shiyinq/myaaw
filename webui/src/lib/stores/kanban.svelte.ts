@@ -5,8 +5,10 @@ import {
 	type ApiCardRunState,
 	type ApiKanbanCard,
 	type ApiKanbanComment,
+	type ApiKanbanPriority,
 	type ApiKanbanProject,
 	type ApiKanbanStatus,
+	type ApiKanbanStatusHistoryEntry,
 	type ApiOriginChatRef
 } from '$lib/apis/kanban';
 import { server as serverApi } from '$lib/apis/server';
@@ -18,6 +20,23 @@ import { toastStore } from '$lib/stores/toast.svelte';
 import type { ApprovalDecision } from '$lib/types';
 
 export type KanbanStatus = ApiKanbanStatus;
+export type KanbanPriority = ApiKanbanPriority;
+export type KanbanStatusHistoryEntry = ApiKanbanStatusHistoryEntry;
+
+export const ALL_KANBAN_PRIORITIES: KanbanPriority[] = ['urgent', 'high', 'medium', 'low'];
+
+export function normalizeKanbanPriority(raw?: string): KanbanPriority {
+	switch ((raw ?? '').toLowerCase().trim()) {
+		case 'urgent':
+			return 'urgent';
+		case 'high':
+			return 'high';
+		case 'low':
+			return 'low';
+		default:
+			return 'medium';
+	}
+}
 
 export type KanbanProject = {
 	id: string;
@@ -43,6 +62,7 @@ export type KanbanCard = {
 	creator: string;
 	assignee: string;
 	status: KanbanStatus;
+	priority: KanbanPriority;
 	projectRef: string;
 	workingDir: string;
 	originChatRef: string;
@@ -77,6 +97,7 @@ export type CreateKanbanCardInput = {
 	criteria?: string;
 	assignee?: string;
 	status?: KanbanStatus;
+	priority?: KanbanPriority;
 	parentId?: string | null;
 	blockedBy?: string[];
 	workingDir?: string;
@@ -146,6 +167,7 @@ function mapCard(c: ApiKanbanCard): KanbanCard {
 		creator: toUiActor(c.creator),
 		assignee: toUiActor(c.assignee),
 		status: c.status,
+		priority: normalizeKanbanPriority(c.priority),
 		projectRef: c.project_ref ?? '',
 		workingDir: c.working_dir ?? '',
 		originChatRef: formatOriginChat(c.origin_chat),
@@ -167,14 +189,21 @@ let projects = $state<KanbanProject[]>([]);
 let cardsByProject = $state<Record<string, KanbanCard[]>>({});
 let runStates = $state<Record<string, KanbanCardRunState>>({});
 let commentsByCard = $state<Record<string, KanbanComment[]>>({});
+let statusHistoryByCard = $state<Record<string, KanbanStatusHistoryEntry[]>>({});
 let activeProjectId = $state<string | null>(null);
 let selectedCardId = $state<string | null>(null);
 let search = $state('');
 let assigneeFilter = $state<string | null>(null);
+let statusFilter = $state<KanbanStatus | null>(null);
+let priorityFilter = $state<KanbanPriority | null>(null);
 let showOutcomes = $state(false);
 let loading = $state(false);
 let loaded = $state(false);
+let loadedBoards = $state<Record<string, boolean>>({});
+let loadingBoards = $state<Record<string, boolean>>({});
 
+let projectsInFlight: Promise<void> | null = null;
+const boardInFlight = new Map<string, Promise<void>>();
 const pendingCardEdits = new Map<string, Partial<KanbanCard>>();
 
 function allCards(): KanbanCard[] {
@@ -216,6 +245,10 @@ function commentsOf(cardId: string): KanbanComment[] {
 	return commentsByCard[cardId] ?? [];
 }
 
+function statusHistoryOf(cardId: string): KanbanStatusHistoryEntry[] {
+	return statusHistoryByCard[cardId] ?? [];
+}
+
 function isDelegationValid(creator: string, assignee: string): boolean {
 	if (!assignee) return true;
 	if (creator === assignee) return true;
@@ -230,64 +263,89 @@ function upsertCardLocal(card: KanbanCard) {
 	cardsByProject = { ...cardsByProject, [card.projectId]: next };
 }
 
+function isBoardLoaded(projectId: string | null): boolean {
+	if (!projectId) return false;
+	return Boolean(loadedBoards[projectId]);
+}
+
+function isBoardLoading(projectId: string | null): boolean {
+	if (!projectId) return false;
+	return Boolean(loadingBoards[projectId]);
+}
+
 async function fetchProjects(): Promise<void> {
 	if (!browser) return;
+	if (projectsInFlight) return projectsInFlight;
 	loading = true;
-	try {
-		const res = await kanbanApi.listProjects();
-		projects = (res.projects ?? []).map(mapProject);
-		loaded = true;
-	} catch (err) {
-		console.warn('[kanban] failed to load projects:', err);
-	} finally {
-		loading = false;
-	}
+	const task = (async () => {
+		try {
+			const res = await kanbanApi.listProjects();
+			projects = (res.projects ?? []).map(mapProject);
+		} catch (err) {
+			console.warn('[kanban] failed to load projects:', err);
+		} finally {
+			loaded = true;
+			loading = false;
+			projectsInFlight = null;
+		}
+	})();
+	projectsInFlight = task;
+	return task;
 }
 
 async function fetchProjectBoard(projectId: string): Promise<void> {
 	if (!browser || !projectId) return;
-	try {
-		const board = await kanbanApi.getProject(projectId);
-		const mapped = mapProject(board.project);
-		const existingIdx = projects.findIndex((p) => p.id === mapped.id);
-		if (existingIdx >= 0) {
-			// Preserve summary counts if present.
-			const cards = (board.cards ?? []).map(mapCard);
+	const existing = boardInFlight.get(projectId);
+	if (existing) return existing;
+	loadingBoards = { ...loadingBoards, [projectId]: true };
+	const task = (async () => {
+		try {
+			const board = await kanbanApi.getProject(projectId);
+			const mapped = mapProject(board.project);
+			const mappedCards = (board.cards ?? []).map(mapCard);
 			const counts: Record<string, number> = {};
 			const assignees = new Set<string>();
-			for (const c of cards) {
+			for (const c of mappedCards) {
 				counts[c.status] = (counts[c.status] ?? 0) + 1;
 				if (c.assignee) assignees.add(c.assignee);
 			}
 			mapped.cardCounts = counts;
-			mapped.totalCards = cards.length;
+			mapped.totalCards = mappedCards.length;
 			mapped.assignees = [...assignees];
-			projects = projects.map((p, i) => (i === existingIdx ? mapped : p));
-		} else {
-			projects = [...projects, mapped];
-		}
-		const mappedCards = (board.cards ?? []).map(mapCard);
-		const previousProjectCardIds = new Set(
-			(cardsByProject[projectId] ?? []).map((entry) => entry.id)
-		);
-		for (const entry of mappedCards) previousProjectCardIds.add(entry.id);
-		cardsByProject = {
-			...cardsByProject,
-			[projectId]: mappedCards
-		};
-		const nextRunStates: Record<string, ApiCardRunState> = {};
-		for (const [id, state] of Object.entries(runStates)) {
-			if (!previousProjectCardIds.has(id)) {
+			const existingIdx = projects.findIndex((p) => p.id === mapped.id);
+			if (existingIdx >= 0) {
+				projects = projects.map((p, i) => (i === existingIdx ? mapped : p));
+			} else {
+				projects = [...projects, mapped];
+			}
+			const previousProjectCardIds = new Set(
+				(cardsByProject[projectId] ?? []).map((entry) => entry.id)
+			);
+			for (const entry of mappedCards) previousProjectCardIds.add(entry.id);
+			cardsByProject = {
+				...cardsByProject,
+				[projectId]: mappedCards
+			};
+			const nextRunStates: Record<string, ApiCardRunState> = {};
+			for (const [id, state] of Object.entries(runStates)) {
+				if (!previousProjectCardIds.has(id)) {
+					nextRunStates[id] = state;
+				}
+			}
+			for (const [id, state] of Object.entries(board.run_states ?? {})) {
 				nextRunStates[id] = state;
 			}
+			runStates = nextRunStates;
+		} catch (err) {
+			console.warn('[kanban] failed to load project board:', err);
+		} finally {
+			loadedBoards = { ...loadedBoards, [projectId]: true };
+			loadingBoards = { ...loadingBoards, [projectId]: false };
+			boardInFlight.delete(projectId);
 		}
-		for (const [id, state] of Object.entries(board.run_states ?? {})) {
-			nextRunStates[id] = state;
-		}
-		runStates = nextRunStates;
-	} catch (err) {
-		console.warn('[kanban] failed to load project board:', err);
-	}
+	})();
+	boardInFlight.set(projectId, task);
+	return task;
 }
 
 async function fetchCardDetail(cardId: string): Promise<void> {
@@ -297,6 +355,7 @@ async function fetchCardDetail(cardId: string): Promise<void> {
 		const card = mapCard(detail.card);
 		upsertCardLocal(card);
 		commentsByCard = { ...commentsByCard, [card.id]: detail.comments ?? [] };
+		statusHistoryByCard = { ...statusHistoryByCard, [card.id]: detail.status_history ?? [] };
 		const rs = detail.run_state;
 		const hasActiveState = Boolean(
 			rs &&
@@ -320,19 +379,21 @@ async function fetchCardDetail(cardId: string): Promise<void> {
 
 async function hydrate(projectId?: string) {
 	if (!browser) return;
-	await fetchProjects();
 	if (projectId) {
 		activeProjectId = projectId;
-		await fetchProjectBoard(projectId);
-	} else {
-		// Preload default/first few boards for Overview spotlight without hammering.
-		await Promise.all(projects.slice(0, 4).map((p) => fetchProjectBoard(p.id)));
+		await Promise.all([fetchProjects(), fetchProjectBoard(projectId)]);
+		return;
 	}
+	await fetchProjects();
+	// Preload default/first few boards for Overview spotlight without hammering.
+	await Promise.all(projects.slice(0, 4).map((p) => fetchProjectBoard(p.id)));
 }
 
 function selectProject(id: string) {
 	activeProjectId = id;
 	assigneeFilter = null;
+	statusFilter = null;
+	priorityFilter = null;
 	search = '';
 	if (selectedCardId) {
 		const current = byId(selectedCardId);
@@ -345,6 +406,8 @@ function exitProject() {
 	activeProjectId = null;
 	selectedCardId = null;
 	assigneeFilter = null;
+	statusFilter = null;
+	priorityFilter = null;
 	search = '';
 }
 
@@ -361,6 +424,7 @@ async function addProject(input: CreateKanbanProjectInput): Promise<KanbanProjec
 		const mapped = mapProject(created);
 		projects = [...projects, mapped];
 		cardsByProject = { ...cardsByProject, [mapped.id]: [] };
+		loadedBoards = { ...loadedBoards, [mapped.id]: true };
 		return mapped;
 	} catch (err) {
 		toastStore.error(err instanceof Error ? err.message : 'Failed to create project');
@@ -395,6 +459,12 @@ async function removeProject(id: string) {
 		const nextCards = { ...cardsByProject };
 		delete nextCards[id];
 		cardsByProject = nextCards;
+		const nextLoaded = { ...loadedBoards };
+		delete nextLoaded[id];
+		loadedBoards = nextLoaded;
+		const nextLoading = { ...loadingBoards };
+		delete nextLoading[id];
+		loadingBoards = nextLoading;
 		if (activeProjectId === id) {
 			activeProjectId = null;
 			selectedCardId = null;
@@ -426,6 +496,7 @@ async function addCard(input: CreateKanbanCardInput): Promise<KanbanCard | null>
 			criteria: input.criteria?.trim() ?? '',
 			assignee: input.assignee ? toApiActor(input.assignee) : '',
 			status: input.status,
+			priority: input.priority,
 			parent_id: input.parentId ?? undefined,
 			blocked_by: input.blockedBy,
 			working_dir: input.workingDir
@@ -450,6 +521,7 @@ function updateCard(
 			| 'criteria'
 			| 'assignee'
 			| 'status'
+			| 'priority'
 			| 'blockedBy'
 			| 'resultSummary'
 			| 'artifacts'
@@ -479,12 +551,16 @@ async function flushCardPatch(id: string, patch: Partial<KanbanCard>) {
 			criteria: patch.criteria,
 			assignee: patch.assignee !== undefined ? toApiActor(patch.assignee) : undefined,
 			status: patch.status,
+			priority: patch.priority,
 			blocked_by: patch.blockedBy,
 			result_summary: patch.resultSummary,
 			artifacts: patch.artifacts
 		});
 		const mapped = mapCard(updated);
 		upsertCardLocal(mapped);
+		if (patch.status !== undefined && selectedCardId === id) {
+			void fetchCardDetail(id);
+		}
 		void fetchProjects();
 	} catch (err) {
 		toastStore.error(err instanceof Error ? err.message : 'Failed to update card');
@@ -732,6 +808,12 @@ export const kanbanStore = {
 	get assigneeFilter() {
 		return assigneeFilter;
 	},
+	get statusFilter() {
+		return statusFilter;
+	},
+	get priorityFilter() {
+		return priorityFilter;
+	},
 	get showOutcomes() {
 		return showOutcomes;
 	},
@@ -746,6 +828,8 @@ export const kanbanStore = {
 	},
 	projectById,
 	cardsForProject,
+	isBoardLoaded,
+	isBoardLoading,
 	selectProject,
 	exitProject,
 	addProject,
@@ -755,6 +839,7 @@ export const kanbanStore = {
 	subtasksOf,
 	runStateOf,
 	commentsOf,
+	statusHistoryOf,
 	isDelegationValid,
 	selectCard,
 	clearSelection,
@@ -766,6 +851,24 @@ export const kanbanStore = {
 	},
 	clearAssigneeFilter: () => {
 		assigneeFilter = null;
+	},
+	setStatusFilter: (status: KanbanStatus | null) => {
+		statusFilter = status;
+	},
+	toggleStatusFilter: (status: KanbanStatus) => {
+		statusFilter = statusFilter === status ? null : status;
+	},
+	clearStatusFilter: () => {
+		statusFilter = null;
+	},
+	setPriorityFilter: (priority: KanbanPriority | null) => {
+		priorityFilter = priority;
+	},
+	togglePriorityFilter: (priority: KanbanPriority) => {
+		priorityFilter = priorityFilter === priority ? null : priority;
+	},
+	clearPriorityFilter: () => {
+		priorityFilter = null;
 	},
 	toggleOutcomes: () => {
 		showOutcomes = !showOutcomes;

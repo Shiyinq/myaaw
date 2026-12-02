@@ -10,6 +10,19 @@ export type ApiKanbanStatus =
 	| 'failed'
 	| 'cancelled';
 
+export type ApiKanbanPriority = 'low' | 'medium' | 'high' | 'urgent';
+
+export interface ApiKanbanStatusHistoryEntry {
+	id: number;
+	card_seq: number;
+	card_id: string;
+	from_status?: ApiKanbanStatus | '';
+	to_status: ApiKanbanStatus;
+	actor: string;
+	note?: string;
+	created_at: string;
+}
+
 export interface ApiOriginChatRef {
 	agent: string;
 	channel: string;
@@ -47,6 +60,7 @@ export interface ApiKanbanCard {
 	creator: string;
 	assignee: string;
 	status: ApiKanbanStatus;
+	priority?: ApiKanbanPriority;
 	project_ref?: string;
 	working_dir?: string;
 	origin_chat?: ApiOriginChatRef;
@@ -115,6 +129,7 @@ export interface ApiCardDetail {
 	subtasks: ApiKanbanCard[];
 	blocks: string[];
 	comments: ApiKanbanComment[];
+	status_history?: ApiKanbanStatusHistoryEntry[];
 	run_state: ApiCardRunState;
 }
 
@@ -157,6 +172,7 @@ export const kanbanApi = {
 			criteria?: string;
 			assignee?: string;
 			status?: ApiKanbanStatus;
+			priority?: ApiKanbanPriority;
 			parent_id?: string;
 			blocked_by?: string[];
 			working_dir?: string;
@@ -175,6 +191,7 @@ export const kanbanApi = {
 			criteria?: string;
 			assignee?: string;
 			status?: ApiKanbanStatus;
+			priority?: ApiKanbanPriority;
 			blocked_by?: string[];
 			result_summary?: string;
 			artifacts?: string[];

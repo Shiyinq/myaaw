@@ -9,7 +9,7 @@
 	let { node, size = 36 }: { node: TeamsNode; size?: number } = $props();
 	const agent = $derived(agentSelection.agents.find((entry) => node.id === `agent:${entry.name}`));
 	const iconSize = $derived(Math.max(12, Math.round(size * 0.48)));
-	const badgeSize = $derived(size >= 48 ? 'md' : 'sm');
+	const badgeSize = $derived<'xs' | 'sm' | 'md'>(size >= 48 ? 'md' : size <= 24 ? 'xs' : 'sm');
 </script>
 
 <span
@@ -29,12 +29,12 @@
 				runtimeType={agent.runtime_type}
 				runtimePreset={agent.runtime_preset}
 				size={badgeSize}
-				class={size <= 24 ? '-top-1.5 -left-1.5 scale-75' : '-top-1 -left-1'}
+				class="-top-1 -left-1"
 			/>
 			<span
 				class={[
-					'absolute right-0 bottom-0 rounded-full ring-2 ring-card',
-					size >= 48 ? 'size-3' : 'size-2.5',
+					'absolute right-[6%] bottom-[14%] rounded-full ring-card',
+					size >= 48 ? 'size-3 ring-2' : size <= 24 ? 'size-1.5 ring-[1.5px]' : 'size-2 ring-2',
 					agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
 				]}
 			></span>

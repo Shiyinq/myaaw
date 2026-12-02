@@ -251,17 +251,17 @@
 								: 'text-muted-foreground hover:bg-muted hover:text-foreground'
 					]}
 				>
-					<span class="relative inline-flex shrink-0 items-center justify-center">
-						<Bloub mood="attentif" size={22} tight color={agent.color} />
+					<span class="relative grid size-7 shrink-0 place-items-center">
+						<Bloub mood="attentif" size={28} color={agent.color} />
 						<RuntimeBadge
 							runtimeType={agent.runtimeType}
 							runtimePreset={agent.runtimePreset}
-							class="-top-1 -left-1"
+							class="-top-1.5 -left-1.5"
 						/>
 						<span
 							aria-hidden="true"
 							class={[
-								'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card',
+								'absolute right-0 bottom-0 size-2.5 rounded-full ring-2 ring-card',
 								agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
 							]}
 						></span>
@@ -340,7 +340,7 @@
 							aria-label={agent.name}
 							aria-current={active ? 'page' : undefined}
 							class={[
-								'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors',
+								'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors',
 								active
 									? 'bg-accent font-medium text-accent-foreground'
 									: unread > 0 || pendingApprovals > 0
@@ -348,12 +348,17 @@
 										: 'text-muted-foreground hover:bg-muted hover:text-foreground'
 							]}
 						>
-							<span class="relative inline-flex shrink-0 items-center justify-center">
-								<Bloub mood="attentif" size={18} tight color={agent.color} />
+							<span class="relative grid size-7 shrink-0 place-items-center">
+								<Bloub mood="attentif" size={28} color={agent.color} />
+								<RuntimeBadge
+									runtimeType={agent.runtimeType}
+									runtimePreset={agent.runtimePreset}
+									class="-top-1.5 -left-1.5"
+								/>
 								<span
 									aria-hidden="true"
 									class={[
-										'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-card',
+										'absolute right-0 bottom-0 size-2.5 rounded-full ring-2 ring-card',
 										agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
 									]}
 								></span>

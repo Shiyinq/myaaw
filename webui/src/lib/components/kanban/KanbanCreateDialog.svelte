@@ -6,7 +6,13 @@
 	import { Label } from '$lib/components/ui/label';
 	import { listActors, resolveActor } from './actors';
 	import { useTranslation } from '$lib/i18n/useTranslation';
-	import { ALL_KANBAN_STATUSES, kanbanStore, type KanbanStatus } from '$lib/stores/kanban.svelte';
+	import {
+		ALL_KANBAN_PRIORITIES,
+		ALL_KANBAN_STATUSES,
+		kanbanStore,
+		type KanbanPriority,
+		type KanbanStatus
+	} from '$lib/stores/kanban.svelte';
 
 	interface Props {
 		open: boolean;
@@ -22,6 +28,7 @@
 	let criteria = $state('');
 	let assignee = $state('');
 	let status = $state<KanbanStatus>('todo');
+	let priority = $state<KanbanPriority>('medium');
 	let parentId = $state('');
 	let submitting = $state(false);
 
@@ -57,12 +64,14 @@
 				criteria,
 				assignee: assignee || undefined,
 				status,
+				priority,
 				parentId: parentId || null
 			});
 			if (!created) return;
 			title = '';
 			description = '';
 			criteria = '';
+			priority = 'medium';
 			parentId = '';
 			open = false;
 			onClose();
@@ -106,7 +115,7 @@
 					/>
 				</div>
 
-				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 					<div class="space-y-1.5">
 						<Label for="kanban-card-assignee">{t('myaaw.kanban.field_assignee')}</Label>
 						<select
@@ -130,6 +139,19 @@
 						>
 							{#each ALL_KANBAN_STATUSES as st (st)}
 								<option value={st}>{t(`myaaw.kanban.status_${st}`)}</option>
+							{/each}
+						</select>
+					</div>
+
+					<div class="space-y-1.5">
+						<Label for="kanban-card-priority">{t('myaaw.kanban.field_priority')}</Label>
+						<select
+							id="kanban-card-priority"
+							class="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+							bind:value={priority}
+						>
+							{#each ALL_KANBAN_PRIORITIES as p (p)}
+								<option value={p}>{t(`myaaw.kanban.priority_${p}`)}</option>
 							{/each}
 						</select>
 					</div>
