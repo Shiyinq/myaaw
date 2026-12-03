@@ -69,6 +69,7 @@
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import ShortcutHelp from '$lib/components/app/ShortcutHelp.svelte';
+	import KeyboardHints from '$lib/components/app/KeyboardHints.svelte';
 	import CommandPalette from '$lib/components/app/CommandPalette.svelte';
 	import CreateGroupDialog from '$lib/components/groups/CreateGroupDialog.svelte';
 	import CreateAgentDialog from '$lib/components/onboard/CreateAgentDialog.svelte';
@@ -1060,6 +1061,7 @@
 
 	<!-- The shortcut list opens from `?` or from any button that calls shortcutHelp.show(). -->
 	<ShortcutHelp />
+	<KeyboardHints />
 
 	<!-- Mod+K walks every page, and every agent, without touching the sidebar. -->
 	<CommandPalette {commands} />

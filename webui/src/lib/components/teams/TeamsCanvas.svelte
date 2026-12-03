@@ -320,11 +320,15 @@
 			window.removeEventListener('pointermove', onMove);
 			window.removeEventListener('pointerup', onUp);
 			if (moved) teamsStore.save();
-			else if (teamsStore.selectedNodeId === node.id) teamsStore.clearSelection();
-			else teamsStore.selectNode(node.id);
+			else toggleNode(node.id);
 		};
 		window.addEventListener('pointermove', onMove);
 		window.addEventListener('pointerup', onUp);
+	}
+
+	function toggleNode(id: string) {
+		if (teamsStore.selectedNodeId === id) teamsStore.clearSelection();
+		else teamsStore.selectNode(id);
 	}
 
 	function hitNodeId(clientX: number, clientY: number): string | null {
@@ -778,9 +782,17 @@
 					<TeamsAvatar {node} size={34} />
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-1.5">
-							<p class="truncate text-sm leading-tight font-semibold text-foreground">
+							<button
+								type="button"
+								class="cursor-grab truncate rounded-sm text-left text-sm leading-tight font-semibold text-foreground"
+								aria-pressed={active}
+								onclick={(event) => {
+									// Pointer taps are resolved by startDrag so dragging the title still moves the card.
+									if (event.detail === 0) toggleNode(node.id);
+								}}
+							>
 								{displayTitle}
-							</p>
+							</button>
 							{#if hasInstructions}
 								<span
 									class="shrink-0 text-primary"
@@ -848,6 +860,10 @@
 					aria-label={t('myaaw.teams.connect_from', { name: displayTitle })}
 					title={t('myaaw.teams.connect_hint')}
 					onpointerdown={(event) => startConnect(event, node)}
+					onclick={(event) => {
+						// Keyboard users can choose a report in the node's relations inspector.
+						if (event.detail === 0) teamsStore.selectNode(node.id);
+					}}
 				>
 					<span
 						class={[

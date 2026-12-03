@@ -4502,7 +4502,7 @@
 	/** Turns the page shortcuts into actions; the composer keeps its own keys. */
 	function onShortcutKey(event: KeyboardEvent) {
 		// The composer already consumed Enter (with or without a modifier).
-		if (event.defaultPrevented) return;
+		if (event.defaultPrevented || event.isComposing) return;
 
 		if (matchesShortcut(event, 'escape')) {
 			// An open dialog or menu owns Esc, so interrupting waits its turn.
@@ -4518,8 +4518,14 @@
 				stopSpeech();
 				return;
 			}
-			openStats = false;
-			openUsage = false;
+			if (openStats || openUsage) {
+				event.preventDefault();
+				openStats = false;
+				openUsage = false;
+				return;
+			}
+			// Esc in a field leaves typing mode. A subsequent Esc can stop the run.
+			if (isTypingTarget(event.target)) return;
 			const run = activeRun;
 			if (run?.streaming) {
 				event.preventDefault();

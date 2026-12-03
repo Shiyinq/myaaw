@@ -1377,6 +1377,7 @@
 	}
 
 	function handleComposerKeydown(event: KeyboardEvent) {
+		if (event.isComposing) return;
 		if (mentionOpen && mentionCandidates.length > 0) {
 			if (event.key === 'ArrowDown') {
 				event.preventDefault();
@@ -1394,14 +1395,14 @@
 				if (picked) insertMention(picked);
 				return;
 			}
-			if (event.key === 'Escape') {
+			if (matchesShortcut(event, 'escape')) {
 				event.preventDefault();
 				mentionOpen = false;
 				return;
 			}
 		}
 
-		if (event.key === 'Escape') {
+		if (matchesShortcut(event, 'escape')) {
 			if (listening) {
 				event.preventDefault();
 				stopSpeech();
@@ -1412,14 +1413,9 @@
 				replyTo = null;
 				return;
 			}
-			if (runState.running) {
-				event.preventDefault();
-				void handleStop();
-				return;
-			}
 		}
 
-		if (event.key === 'Enter' && !event.isComposing) {
+		if (event.key === 'Enter') {
 			const modEnter = preferences.value.sendKey === 'mod-enter';
 			const shouldSend = modEnter
 				? event.metaKey || event.ctrlKey
@@ -1709,7 +1705,12 @@
 	$effect(() => {
 		if (!browser) return;
 		const onKey = (event: KeyboardEvent) => {
-			if (event.defaultPrevented || isOverlayOpen()) return;
+			if (event.defaultPrevented || event.isComposing || isOverlayOpen()) return;
+			if (matchesShortcut(event, 'escape') && !isTypingTarget(event.target) && runState.running) {
+				event.preventDefault();
+				void handleStop();
+				return;
+			}
 			if (matchesShortcut(event, '/') && !isTypingTarget(event.target)) {
 				event.preventDefault();
 				if (composer) {
@@ -3045,10 +3046,8 @@
 										type="button"
 										role="option"
 										aria-selected={idx === mentionIndex}
-										onmousedown={(e) => {
-											e.preventDefault();
-											insertMention(candidate);
-										}}
+										onmousedown={(e) => e.preventDefault()}
+										onclick={() => insertMention(candidate)}
 										onmouseenter={() => (mentionIndex = idx)}
 										class={[
 											'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors',
