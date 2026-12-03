@@ -18427,6 +18427,9 @@
                 "shell_mode": {
                     "type": "string"
                 },
+                "show_app_nav_rail": {
+                    "type": "boolean"
+                },
                 "show_connection_badge": {
                     "type": "boolean"
                 },
@@ -18512,6 +18515,9 @@
                 },
                 "shell_mode": {
                     "type": "string"
+                },
+                "show_app_nav_rail": {
+                    "type": "boolean"
                 },
                 "show_connection_badge": {
                     "type": "boolean"

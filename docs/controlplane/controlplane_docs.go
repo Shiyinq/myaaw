@@ -18433,6 +18433,9 @@ const docTemplatecontrolplane = `{
                 "shell_mode": {
                     "type": "string"
                 },
+                "show_app_nav_rail": {
+                    "type": "boolean"
+                },
                 "show_connection_badge": {
                     "type": "boolean"
                 },
@@ -18518,6 +18521,9 @@ const docTemplatecontrolplane = `{
                 },
                 "shell_mode": {
                     "type": "string"
+                },
+                "show_app_nav_rail": {
+                    "type": "boolean"
                 },
                 "show_connection_badge": {
                     "type": "boolean"

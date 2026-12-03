@@ -1950,7 +1950,7 @@ Dashboard preferences are stored in `~/.myaaw/controlplane/controlplane.db` (`se
 
 ### Key fields
 
-- **Appearance & Shell:** `locale` (`"en"` | `"id"`), `theme_mode` (`"light"` | `"dark"` | `"system"`), `theme`, `density` (`"comfortable"` | `"compact"`), `text_scale` (`100`–`125`), `reduce_motion`, `shell_mode` (`"bots"` | `"studio"` | `"focus"` | `"classic"`), `focus_agent`, `show_host_badge`, `show_connection_badge`, `show_run_mascot`.
+- **Appearance & Shell:** `locale` (`"en"` | `"id"`), `theme_mode` (`"light"` | `"dark"` | `"system"`), `theme`, `density` (`"comfortable"` | `"compact"`), `text_scale` (`100`–`125`), `reduce_motion`, `shell_mode` (`"bots"` | `"studio"` | `"focus"` | `"classic"`), `focus_agent`, `show_host_badge`, `show_connection_badge`, `show_run_mascot`, `show_app_nav_rail` (defaults to `false` and applies in Bots, Studio, and Classic modes). When the mini sidebar is hidden, the sidebar provides the profile dropdown in every shell mode.
 - **Chat & Speech:** `send_key` (`"enter"` | `"mod-enter"`), `auto_scroll`, `steps` (`"summary"` | `"expanded"`), `keep_drafts`, `queue_messages`, `interrupt_on_send` (mutually exclusive with `queue_messages`), `speak_responses`, `speech_rate` (`0.75`–`1.5`), `speech_lang`, `speech_voice`, `dictation_lang`.
 - **Notifications:** `notify_enabled`, `notify_browser`, `notify_sound`, `notify_volume` (`0`–`1`).
 - **Bots Mode Sidebar (`bots_sidebar`):** persists custom mixed sections (Agents + Groups) and section ordering across devices.

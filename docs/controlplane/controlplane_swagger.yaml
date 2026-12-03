@@ -4412,6 +4412,8 @@ definitions:
         type: string
       shell_mode:
         type: string
+      show_app_nav_rail:
+        type: boolean
       show_connection_badge:
         type: boolean
       show_host_badge:
@@ -4469,6 +4471,8 @@ definitions:
         type: string
       shell_mode:
         type: string
+      show_app_nav_rail:
+        type: boolean
       show_connection_badge:
         type: boolean
       show_host_badge:
