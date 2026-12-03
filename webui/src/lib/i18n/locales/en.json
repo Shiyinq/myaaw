@@ -330,7 +330,13 @@
 			"group_by_assignee": "Assignee",
 			"sort_by_label": "Sort by",
 			"col_id": "ID",
-			"table_empty": "No cards match the current filters."
+			"table_empty": "No cards match the current filters.",
+			"pagination_showing": "Showing {start}–{end} of {total}",
+			"pagination_per_page": "Per page",
+			"pagination_prev": "Prev",
+			"pagination_next": "Next",
+			"load_more_cards": "Load more ({count} left)",
+			"load_more_projects": "Load more ({count} left)"
 		},
 		"teams": {
 			"relations_tab": "Links",

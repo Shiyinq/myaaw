@@ -7,6 +7,7 @@
 		ArrowLeft,
 		Columns3,
 		FolderKanban,
+		Loader2,
 		Maximize2,
 		Minimize2,
 		Plus,
@@ -15,6 +16,7 @@
 		Table2,
 		X
 	} from 'lucide-svelte';
+	import { infiniteScroll } from '$lib/actions/infiniteScroll';
 	import KanbanCardItem from '$lib/components/kanban/KanbanCardItem.svelte';
 	import KanbanCreateDialog from '$lib/components/kanban/KanbanCreateDialog.svelte';
 	import KanbanInspector from '$lib/components/kanban/KanbanInspector.svelte';
@@ -40,20 +42,40 @@
 		return localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'table' ? 'table' : 'board';
 	}
 
-	let viewMode = $state<'board' | 'table'>(readInitialViewMode());
+	const initialViewMode = readInitialViewMode();
+	let viewMode = $state<'board' | 'table'>(initialViewMode);
 	let createCardOpen = $state(false);
 	let createDefaultStatus = $state<KanbanStatus>('todo');
 	let dragOverStatus = $state<KanbanStatus | null>(null);
 	let hydrated = $state(false);
+	let searchInput = $state(kanbanStore.search);
+	let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 	/** Per-column manual collapse overrides; undefined follows auto-minimize when empty. */
 	let columnOverrides = $state<Partial<Record<KanbanStatus, boolean>>>({});
 	let lastProjectId = '';
+	let lastQuerySignature = '';
+
+	kanbanStore.setActiveViewMode(initialViewMode);
 
 	function setViewMode(next: 'board' | 'table') {
 		viewMode = next;
+		kanbanStore.setActiveViewMode(next);
 		if (browser) {
 			localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
 		}
+	}
+
+	function handleSearchInput(value: string) {
+		searchInput = value;
+		if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+		if (value.trim() === '') {
+			kanbanStore.setSearch('');
+			return;
+		}
+		searchDebounceTimer = setTimeout(() => {
+			searchDebounceTimer = null;
+			kanbanStore.setSearch(value);
+		}, 220);
 	}
 
 	const colorDots: Record<string, string> = {
@@ -85,16 +107,24 @@
 
 	const projectCards = $derived(kanbanStore.cardsForProject(routeProjectId));
 	const projectApprovals = $derived(kanbanStore.pendingApprovalsForProject(routeProjectId));
+	const serverBacked = $derived(kanbanStore.isServerBacked(routeProjectId));
+	const serverFacets = $derived(kanbanStore.facetsForProject(routeProjectId));
+	const serverPagination = $derived(kanbanStore.paginationForProject(routeProjectId));
 
-	const outcomesCount = $derived(
-		isBoardReady
-			? projectCards.filter((card) => card.status === 'failed' || card.status === 'cancelled')
-					.length
-			: (activeProject?.cardCounts.failed ?? 0) + (activeProject?.cardCounts.cancelled ?? 0)
-	);
+	const outcomesCount = $derived.by(() => {
+		if (serverBacked && serverFacets) {
+			return (serverFacets.statusCounts.failed ?? 0) + (serverFacets.statusCounts.cancelled ?? 0);
+		}
+		if (isBoardReady) {
+			return projectCards.filter((card) => card.status === 'failed' || card.status === 'cancelled')
+				.length;
+		}
+		return (activeProject?.cardCounts.failed ?? 0) + (activeProject?.cardCounts.cancelled ?? 0);
+	});
 
-	/** Cards filtered by search & assignee (used as base for Table faceted status/priority counts). */
+	/** Cards filtered by search & assignee (used as base for client fallback when not server-backed). */
 	const baseCards = $derived.by(() => {
+		if (serverBacked) return projectCards;
 		const q = kanbanStore.search.trim().toLowerCase();
 		const assignee = kanbanStore.assigneeFilter;
 		return projectCards.filter((card) => {
@@ -125,6 +155,25 @@
 			return true;
 		});
 	});
+
+	const headerTotalCount = $derived.by(() => {
+		if (!isBoardReady) return activeProject?.totalCards ?? 0;
+		if (serverBacked && serverFacets) {
+			if (kanbanStore.statusFilter) {
+				return serverFacets.statusCounts[kanbanStore.statusFilter] ?? 0;
+			}
+			return Object.values(serverFacets.statusCounts).reduce((sum, n) => sum + n, 0);
+		}
+		if (serverBacked && serverPagination) return serverPagination.total;
+		return filteredCards.length;
+	});
+
+	function columnTotalCount(status: KanbanStatus, loadedCount: number): number {
+		if (serverBacked && serverFacets) {
+			return Math.max(loadedCount, serverFacets.statusCounts[status] ?? 0);
+		}
+		return loadedCount;
+	}
 
 	function cardsInColumn(status: KanbanStatus) {
 		const list = filteredCards.filter((card) => card.status === status);
@@ -214,6 +263,28 @@
 		kanbanStore.moveCard(cardId, status);
 	}
 
+	function currentQuerySignature(id: string): string {
+		const mode = viewMode;
+		const base = [
+			id,
+			mode,
+			kanbanStore.search.trim(),
+			kanbanStore.statusFilter ?? '',
+			kanbanStore.priorityFilter ?? '',
+			kanbanStore.assigneeFilter ?? '',
+			kanbanStore.showOutcomes ? '1' : '0'
+		];
+		if (mode === 'table') {
+			base.push(
+				String(kanbanStore.tablePage),
+				String(kanbanStore.tablePageSize),
+				kanbanStore.tableSortKey,
+				kanbanStore.tableSortDir
+			);
+		}
+		return base.join('|');
+	}
+
 	// Keep store selection synchronized with `/app/cockpit/kanban/[project]` route param.
 	$effect(() => {
 		const id = routeProjectId;
@@ -221,17 +292,45 @@
 		untrack(() => {
 			if (lastProjectId && lastProjectId !== id) {
 				columnOverrides = {};
+				searchInput = '';
 			}
 			lastProjectId = id;
 			if (hydrated && kanbanStore.activeProjectId !== id) {
-				kanbanStore.selectProject(id);
+				kanbanStore.selectProject(id, { mode: viewMode });
+				lastQuerySignature = currentQuerySignature(id);
 			}
 		});
 	});
 
-	onMount(async () => {
-		await kanbanStore.hydrate(routeProjectId || undefined);
-		hydrated = true;
+	// Server-backed query sync for filters, search, sort, pagination, and Board/Table switch.
+	$effect(() => {
+		const id = routeProjectId;
+		const sig = currentQuerySignature(id);
+		if (!hydrated || !id) return;
+		if (sig === lastQuerySignature) return;
+		lastQuerySignature = sig;
+		untrack(() => {
+			void kanbanStore.fetchProjectBoard(id, { mode: viewMode });
+		});
+	});
+
+	onMount(() => {
+		let cancelled = false;
+		void (async () => {
+			kanbanStore.setActiveViewMode(viewMode);
+			const id = routeProjectId || undefined;
+			if (id) {
+				lastQuerySignature = currentQuerySignature(id);
+			}
+			await kanbanStore.hydrate(id, { mode: viewMode });
+			if (!cancelled) {
+				hydrated = true;
+			}
+		})();
+		return () => {
+			cancelled = true;
+			if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+		};
 	});
 </script>
 
@@ -261,7 +360,7 @@
 				<span
 					class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
 				>
-					{isBoardReady ? filteredCards.length : activeProject.totalCards}
+					{headerTotalCount}
 				</span>
 			</div>
 
@@ -309,8 +408,8 @@
 					type="search"
 					class="h-8 w-full rounded-md border bg-background pr-2.5 pl-8 text-xs outline-none focus:ring-2 focus:ring-primary/30"
 					placeholder={t('myaaw.kanban.search_placeholder')}
-					value={kanbanStore.search}
-					oninput={(event) => kanbanStore.setSearch(event.currentTarget.value)}
+					value={searchInput}
+					oninput={(event) => handleSearchInput(event.currentTarget.value)}
 				/>
 			</div>
 
@@ -414,6 +513,7 @@
 		{:else if viewMode === 'table'}
 			{#key activeProject.id}
 				<KanbanTableView
+					projectId={activeProject.id}
 					cards={baseCards}
 					showOutcomes={kanbanStore.showOutcomes}
 					onCreateCard={openCreateCard}
@@ -425,8 +525,11 @@
 				<div class="flex h-full min-h-0 items-stretch gap-3">
 					{#each visibleColumns as status (status)}
 						{@const colCards = cardsInColumn(status)}
+						{@const colTotal = columnTotalCount(status, colCards.length)}
+						{@const remainingInCol = Math.max(0, colTotal - colCards.length)}
+						{@const loadingMoreCol = kanbanStore.isLoadingColumnMore(activeProject.id, status)}
 						{@const isDropTarget = dragOverStatus === status}
-						{@const collapsed = isColumnCollapsed(status, colCards.length)}
+						{@const collapsed = isColumnCollapsed(status, colTotal)}
 						{@const live = collapsed ? columnLiveSummary(colCards) : null}
 						<section
 							data-kanban-column={status}
@@ -455,13 +558,13 @@
 									aria-label={`${t('myaaw.kanban.expand_column')}: ${t(`myaaw.kanban.status_${status}`)}`}
 									title={t('myaaw.kanban.expand_column')}
 									class="flex min-h-0 w-full flex-1 flex-col items-center gap-2.5 px-1.5 pt-3 pb-2 text-muted-foreground transition-colors hover:text-foreground"
-									onclick={() => toggleColumnCollapsed(status, colCards.length)}
+									onclick={() => toggleColumnCollapsed(status, colTotal)}
 								>
 									<span class={['size-2 shrink-0 rounded-full', statusDotClass(status)]}></span>
 									<span
 										class="rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums"
 									>
-										{colCards.length}
+										{colTotal}
 									</span>
 									{#if live && live.approvalCount > 0}
 										<ShieldAlert
@@ -503,7 +606,7 @@
 										<span
 											class="rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums"
 										>
-											{colCards.length}
+											{colTotal}
 										</span>
 									</div>
 									<div class="flex shrink-0 items-center gap-0.5">
@@ -513,7 +616,7 @@
 											aria-label={`${t('myaaw.kanban.collapse_column')}: ${t(`myaaw.kanban.status_${status}`)}`}
 											title={t('myaaw.kanban.collapse_column')}
 											class="grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
-											onclick={() => toggleColumnCollapsed(status, colCards.length)}
+											onclick={() => toggleColumnCollapsed(status, colTotal)}
 										>
 											<Minimize2 class="size-3.5" />
 										</button>
@@ -540,6 +643,35 @@
 											{t('myaaw.kanban.empty_column')}
 										</div>
 									{/each}
+									{#if remainingInCol > 0}
+										<div
+											use:infiniteScroll={{
+												useScrollParent: true,
+												rootMargin: '140px',
+												onIntersect: () => {
+													if (!loadingMoreCol) {
+														void kanbanStore.loadMoreColumn(activeProject.id, status);
+													}
+												}
+											}}
+											class="pt-1"
+										>
+											<button
+												type="button"
+												data-kanban-column-load-more={status}
+												disabled={loadingMoreCol}
+												class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/80 bg-background/60 px-3 py-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-background hover:text-foreground disabled:opacity-60"
+												onclick={() => void kanbanStore.loadMoreColumn(activeProject.id, status)}
+											>
+												{#if loadingMoreCol}
+													<Loader2 class="size-3 animate-spin" />
+												{/if}
+												<span>
+													{t('myaaw.kanban.load_more_cards', { count: remainingInCol })}
+												</span>
+											</button>
+										</div>
+									{/if}
 								</div>
 							{/if}
 						</section>

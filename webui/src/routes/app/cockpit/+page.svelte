@@ -22,7 +22,7 @@
 	import { colorOf } from '$lib/bloub';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { agentSelection } from '$lib/stores';
-	import { kanbanStore, type KanbanCard } from '$lib/stores/kanban.svelte';
+	import { kanbanStore, type KanbanCard, type KanbanProject } from '$lib/stores/kanban.svelte';
 	import { teamsStore } from '$lib/stores/teams.svelte';
 	import { formatShortDateTime } from '$lib/utils/format';
 	import type { ApprovalDecision } from '$lib/types';
@@ -41,19 +41,31 @@
 	const runningAgents = $derived(agentSelection.agents.filter((agent) => agent.running).length);
 	const totalAgents = $derived(agentSelection.agents.length);
 
-	const activeTasksCount = $derived(
-		kanbanStore.cards.filter(
+	const activeTasksCount = $derived.by(() => {
+		if (kanbanStore.overviewCounts) {
+			return kanbanStore.overviewCounts.active_cards;
+		}
+		return kanbanStore.cards.filter(
 			(card) =>
 				card.status === 'backlog' ||
 				card.status === 'todo' ||
 				card.status === 'in_progress' ||
 				card.status === 'review'
-		).length
-	);
+		).length;
+	});
 	const pendingApprovals = $derived(kanbanStore.pendingApprovals);
-	const attentionTasksCount = $derived(
-		kanbanStore.cards.filter((card) => card.status === 'blocked' || card.status === 'failed')
-			.length + pendingApprovals.length
+	const attentionTasksCount = $derived.by(() => {
+		if (kanbanStore.overviewCounts) {
+			return kanbanStore.overviewCounts.attention_cards + pendingApprovals.length;
+		}
+		return (
+			kanbanStore.cards.filter((card) => card.status === 'blocked' || card.status === 'failed')
+				.length + pendingApprovals.length
+		);
+	});
+	const totalProjectsCount = $derived(
+		kanbanStore.overviewCounts?.total_projects ??
+			(kanbanStore.projectsTotal || kanbanStore.projects.length)
 	);
 
 	const rootRelations = $derived(
@@ -69,8 +81,11 @@
 			)
 	);
 
-	const spotlightCards = $derived(
-		kanbanStore.cards
+	const spotlightCards = $derived.by(() => {
+		if (kanbanStore.overviewCounts) {
+			return kanbanStore.overviewSpotlight.slice(0, 4);
+		}
+		return kanbanStore.cards
 			.filter(
 				(card) =>
 					card.status === 'in_progress' ||
@@ -78,11 +93,28 @@
 					card.status === 'blocked' ||
 					card.status === 'failed'
 			)
-			.slice(0, 4)
-	);
+			.slice(0, 4);
+	});
 
-	function projectProgress(projectId: string) {
-		const list = kanbanStore.cardsForProject(projectId);
+	function projectProgress(project: KanbanProject) {
+		const counts = project.cardCounts ?? {};
+		const hasServerCounts = (project.totalCards ?? 0) > 0 || Object.keys(counts).length > 0;
+		if (hasServerCounts) {
+			const total = project.totalCards ?? 0;
+			const done = counts.done ?? 0;
+			const inProgress = counts.in_progress ?? 0;
+			const blocked = counts.blocked ?? 0;
+			const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+			return {
+				total,
+				done,
+				inProgress,
+				blocked,
+				pct,
+				assignees: (project.assignees ?? []).slice(0, 4)
+			};
+		}
+		const list = kanbanStore.cardsForProject(project.id);
 		const done = list.filter((c) => c.status === 'done').length;
 		const inProgress = list.filter((c) => c.status === 'in_progress').length;
 		const blocked = list.filter((c) => c.status === 'blocked').length;
@@ -137,7 +169,7 @@
 
 	onMount(() => {
 		teamsStore.hydrate();
-		void kanbanStore.hydrate();
+		void kanbanStore.fetchOverview();
 	});
 </script>
 
@@ -219,7 +251,7 @@
 				<div class="mt-1 flex items-baseline gap-1.5">
 					<span class="text-lg font-semibold text-foreground tabular-nums">{activeTasksCount}</span>
 					<span class="text-xs text-muted-foreground">
-						{t('myaaw.cockpit.stat_projects_meta', { count: kanbanStore.projects.length })}
+						{t('myaaw.cockpit.stat_projects_meta', { count: totalProjectsCount })}
 					</span>
 				</div>
 			</a>
@@ -361,7 +393,7 @@
 
 				<div class="mt-3.5 space-y-2.5">
 					{#each kanbanStore.projects as project (project.id)}
-						{@const progress = projectProgress(project.id)}
+						{@const progress = projectProgress(project)}
 						<a
 							href={`/app/cockpit/kanban/${encodeURIComponent(project.id)}`}
 							class="group block rounded-xl border bg-background/60 p-3.5 transition-all hover:border-primary/50 hover:bg-background"

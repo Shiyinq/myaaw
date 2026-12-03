@@ -65,8 +65,12 @@ export interface ApiKanbanCard {
 	working_dir?: string;
 	origin_chat?: ApiOriginChatRef;
 	blocked_by: string[];
+	open_blocked_by?: string[];
 	result_summary: string;
 	artifacts: string[];
+	artifact_count?: number;
+	subtask_count?: number;
+	done_subtask_count?: number;
 	review_feedback?: string;
 	review_rounds: number;
 	execution_conv_id?: string;
@@ -117,10 +121,69 @@ export interface ApiCardRunState {
 	pending_approvals?: ApiCardPendingApproval[];
 }
 
+export interface ApiCardFacets {
+	status_counts: Record<string, number>;
+	priority_counts: Record<string, number>;
+	assignee_counts: Record<string, number>;
+}
+
+export interface ApiCardPagination {
+	total: number;
+	limit?: number;
+	offset?: number;
+	per_status_limit?: number;
+	has_more: boolean;
+}
+
+export interface ApiProjectPage {
+	projects: ApiKanbanProject[];
+	total?: number;
+	limit?: number;
+	offset?: number;
+	has_more?: boolean;
+}
+
 export interface ApiProjectBoard {
 	project: ApiKanbanProject;
 	cards: ApiKanbanCard[];
 	run_states: Record<string, ApiCardRunState>;
+	pagination?: ApiCardPagination;
+	facets?: ApiCardFacets;
+}
+
+export interface ApiOverviewCounts {
+	total_projects: number;
+	total_cards: number;
+	active_cards: number;
+	attention_cards: number;
+	status_counts: Record<string, number>;
+}
+
+export interface ApiKanbanOverview {
+	counts: ApiOverviewCounts;
+	spotlight_cards: ApiKanbanCard[];
+	run_states: Record<string, ApiCardRunState>;
+}
+
+export interface ListProjectsParams {
+	q?: string;
+	limit?: number;
+	offset?: number;
+	include_id?: string;
+}
+
+export interface GetProjectBoardParams {
+	status?: ApiKanbanStatus | '';
+	exclude_outcomes?: boolean;
+	priority?: ApiKanbanPriority | '';
+	assignee?: string;
+	q?: string;
+	sort?: string;
+	dir?: 'asc' | 'desc';
+	limit?: number;
+	offset?: number;
+	per_status_limit?: number;
+	compact?: boolean;
 }
 
 export interface ApiCardDetail {
@@ -138,8 +201,29 @@ function cardPath(cardId: string, suffix = ''): string {
 	return `/cockpit/kanban/cards/${encodeURIComponent(cleaned)}${suffix}`;
 }
 
+function buildQuery(entries: Record<string, string | number | boolean | undefined>): string {
+	const qs = new URLSearchParams();
+	for (const [key, val] of Object.entries(entries)) {
+		if (val === undefined || val === '' || val === false) continue;
+		qs.set(key, String(val));
+	}
+	const str = qs.toString();
+	return str ? `?${str}` : '';
+}
+
 export const kanbanApi = {
-	listProjects: () => client<{ projects: ApiKanbanProject[] }>('/cockpit/kanban/projects'),
+	getOverview: (limit = 12, signal?: AbortSignal) =>
+		client<ApiKanbanOverview>(`/cockpit/kanban/overview${buildQuery({ limit })}`, { signal }),
+	listProjects: (params?: ListProjectsParams, signal?: AbortSignal) =>
+		client<ApiProjectPage>(
+			`/cockpit/kanban/projects${buildQuery({
+				q: params?.q,
+				limit: params?.limit && params.limit > 0 ? params.limit : undefined,
+				offset: params?.offset && params.offset > 0 ? params.offset : undefined,
+				include_id: params?.include_id
+			})}`,
+			{ signal }
+		),
 	createProject: (payload: {
 		name: string;
 		description?: string;
@@ -150,8 +234,26 @@ export const kanbanApi = {
 			method: 'POST',
 			body: payload
 		}),
-	getProject: (projectId: string) =>
-		client<ApiProjectBoard>(`/cockpit/kanban/projects/${encodeURIComponent(projectId)}`),
+	getProject: (projectId: string, params?: GetProjectBoardParams, signal?: AbortSignal) =>
+		client<ApiProjectBoard>(
+			`/cockpit/kanban/projects/${encodeURIComponent(projectId)}${buildQuery({
+				status: params?.status,
+				exclude_outcomes: params?.exclude_outcomes ? 'true' : undefined,
+				priority: params?.priority,
+				assignee: params?.assignee,
+				q: params?.q,
+				sort: params?.sort,
+				dir: params?.dir,
+				limit: params?.limit && params.limit > 0 ? params.limit : undefined,
+				offset: params?.offset && params.offset > 0 ? params.offset : undefined,
+				per_status_limit:
+					params?.per_status_limit && params.per_status_limit > 0
+						? params.per_status_limit
+						: undefined,
+				compact: params?.compact ? 'true' : undefined
+			})}`,
+			{ signal }
+		),
 	updateProject: (
 		projectId: string,
 		payload: { name?: string; description?: string; working_dir?: string; color?: string }

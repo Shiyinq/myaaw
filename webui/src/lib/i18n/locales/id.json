@@ -330,7 +330,13 @@
 			"group_by_assignee": "Assignee",
 			"sort_by_label": "Urutkan",
 			"col_id": "ID",
-			"table_empty": "Tidak ada kartu yang cocok dengan filter saat ini."
+			"table_empty": "Tidak ada kartu yang cocok dengan filter saat ini.",
+			"pagination_showing": "Menampilkan {start}–{end} dari {total}",
+			"pagination_per_page": "Per halaman",
+			"pagination_prev": "Sebelumnya",
+			"pagination_next": "Berikutnya",
+			"load_more_cards": "Muat lagi ({count} tersisa)",
+			"load_more_projects": "Muat lagi ({count} tersisa)"
 		},
 		"teams": {
 			"relations_tab": "Relasi",

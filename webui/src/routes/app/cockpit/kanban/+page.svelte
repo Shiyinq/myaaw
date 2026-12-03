@@ -1,7 +1,15 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { ArrowUpRight, FolderKanban, FolderOpen, Plus, Search, Trash2 } from 'lucide-svelte';
+	import {
+		ArrowUpRight,
+		FolderKanban,
+		FolderOpen,
+		Loader2,
+		Plus,
+		Search,
+		Trash2
+	} from 'lucide-svelte';
 	import KanbanProjectDialog from '$lib/components/kanban/KanbanProjectDialog.svelte';
 	import { resolveActor } from '$lib/components/kanban/actors';
 	import TeamsAvatar from '$lib/components/teams/TeamsAvatar.svelte';
@@ -14,6 +22,33 @@
 
 	let createProjectOpen = $state(false);
 	let projectQuery = $state('');
+	let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+	onDestroy(() => {
+		if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+	});
+
+	function handleProjectQueryInput(value: string) {
+		projectQuery = value;
+		if (
+			!kanbanStore.projectsHasMore &&
+			!kanbanStore.projectsSearch &&
+			kanbanStore.projectsTotal <= kanbanStore.projects.length
+		) {
+			return;
+		}
+		if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+		if (value.trim() === '') {
+			kanbanStore.setProjectsSearch('');
+			void kanbanStore.fetchProjects({ q: '', offset: 0 });
+			return;
+		}
+		searchDebounceTimer = setTimeout(() => {
+			searchDebounceTimer = null;
+			kanbanStore.setProjectsSearch(value);
+			void kanbanStore.fetchProjects({ q: value, offset: 0 });
+		}, 220);
+	}
 
 	const colorDots: Record<string, string> = {
 		violet: 'bg-violet-500',
@@ -35,33 +70,44 @@
 		);
 	});
 
+	const totalProjectsBadge = $derived(
+		kanbanStore.projectsHasMore || kanbanStore.projectsSearch
+			? kanbanStore.projectsTotal
+			: filteredProjects.length
+	);
+	const remainingProjects = $derived(
+		Math.max(0, kanbanStore.projectsTotal - kanbanStore.projects.length)
+	);
+
 	function projectStats(project: KanbanProject) {
-		const loadedCards = kanbanStore.cardsForProject(project.id);
-		if (loadedCards.length > 0) {
-			const assignees = [
-				...new Set(loadedCards.map((card) => card.assignee).filter(Boolean))
-			].slice(0, 4);
+		const counts = project.cardCounts ?? {};
+		const hasServerCounts = (project.totalCards ?? 0) > 0 || Object.keys(counts).length > 0;
+		if (hasServerCounts) {
 			return {
-				total: loadedCards.length,
-				backlog: loadedCards.filter((c) => c.status === 'backlog').length,
-				todo: loadedCards.filter((c) => c.status === 'todo').length,
-				in_progress: loadedCards.filter((c) => c.status === 'in_progress').length,
-				blocked: loadedCards.filter((c) => c.status === 'blocked').length,
-				review: loadedCards.filter((c) => c.status === 'review').length,
-				done: loadedCards.filter((c) => c.status === 'done').length,
-				assignees
+				total: project.totalCards ?? 0,
+				backlog: counts.backlog ?? 0,
+				todo: counts.todo ?? 0,
+				in_progress: counts.in_progress ?? 0,
+				blocked: counts.blocked ?? 0,
+				review: counts.review ?? 0,
+				done: counts.done ?? 0,
+				assignees: (project.assignees ?? []).slice(0, 4)
 			};
 		}
-		const counts = project.cardCounts ?? {};
+		const loadedCards = kanbanStore.cardsForProject(project.id);
+		const assignees = [...new Set(loadedCards.map((card) => card.assignee).filter(Boolean))].slice(
+			0,
+			4
+		);
 		return {
-			total: project.totalCards ?? 0,
-			backlog: counts.backlog ?? 0,
-			todo: counts.todo ?? 0,
-			in_progress: counts.in_progress ?? 0,
-			blocked: counts.blocked ?? 0,
-			review: counts.review ?? 0,
-			done: counts.done ?? 0,
-			assignees: (project.assignees ?? []).slice(0, 4)
+			total: loadedCards.length,
+			backlog: loadedCards.filter((c) => c.status === 'backlog').length,
+			todo: loadedCards.filter((c) => c.status === 'todo').length,
+			in_progress: loadedCards.filter((c) => c.status === 'in_progress').length,
+			blocked: loadedCards.filter((c) => c.status === 'blocked').length,
+			review: loadedCards.filter((c) => c.status === 'review').length,
+			done: loadedCards.filter((c) => c.status === 'done').length,
+			assignees
 		};
 	}
 
@@ -83,7 +129,8 @@
 
 	onMount(() => {
 		kanbanStore.exitProject();
-		void kanbanStore.fetchProjects();
+		kanbanStore.setProjectsSearch('');
+		void kanbanStore.fetchOverview();
 	});
 </script>
 
@@ -97,7 +144,7 @@
 			<span
 				class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
 			>
-				{filteredProjects.length}
+				{totalProjectsBadge}
 			</span>
 		</div>
 
@@ -109,7 +156,8 @@
 				type="search"
 				class="h-8 w-full rounded-md border bg-background pr-2.5 pl-8 text-xs outline-none focus:ring-2 focus:ring-primary/30"
 				placeholder={t('myaaw.kanban.search_projects')}
-				bind:value={projectQuery}
+				value={projectQuery}
+				oninput={(event) => handleProjectQueryInput(event.currentTarget.value)}
 			/>
 		</div>
 
@@ -334,6 +382,23 @@
 						</span>
 					</button>
 				</div>
+
+				{#if kanbanStore.projectsHasMore}
+					<div class="flex justify-center pt-2">
+						<button
+							type="button"
+							data-kanban-load-more-projects
+							disabled={kanbanStore.loadingMoreProjects}
+							class="inline-flex h-9 items-center gap-2 rounded-lg border border-border/80 bg-card px-4 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-muted disabled:opacity-60"
+							onclick={() => void kanbanStore.loadMoreProjects()}
+						>
+							{#if kanbanStore.loadingMoreProjects}
+								<Loader2 class="size-3.5 animate-spin" />
+							{/if}
+							<span>{t('myaaw.kanban.load_more_projects', { count: remainingProjects })}</span>
+						</button>
+					</div>
+				{/if}
 			{/if}
 		</div>
 	</div>

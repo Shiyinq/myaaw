@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { page } from '$app/state';
-	import { ChevronDown, ChevronRight, Search, ShieldAlert } from 'lucide-svelte';
+	import { ChevronDown, ChevronRight, Loader2, Search, ShieldAlert } from 'lucide-svelte';
 	import { Skeleton } from '$lib/components/ui/skeleton';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { kanbanStore } from '$lib/stores/kanban.svelte';
@@ -19,7 +20,34 @@
 	const { t } = useTranslation();
 
 	let collapsed = $state(false);
-	let query = $state('');
+	let query = $state(kanbanStore.projectsSearch);
+	let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+	onDestroy(() => {
+		if (searchTimer) clearTimeout(searchTimer);
+	});
+
+	function handleQueryInput(value: string) {
+		query = value;
+		if (
+			!kanbanStore.projectsHasMore &&
+			!kanbanStore.projectsSearch &&
+			kanbanStore.projectsTotal <= kanbanStore.projects.length
+		) {
+			return;
+		}
+		if (searchTimer) clearTimeout(searchTimer);
+		if (value.trim() === '') {
+			kanbanStore.setProjectsSearch('');
+			void kanbanStore.fetchProjects({ q: '', offset: 0 });
+			return;
+		}
+		searchTimer = setTimeout(() => {
+			searchTimer = null;
+			kanbanStore.setProjectsSearch(value);
+			void kanbanStore.fetchProjects({ q: value, offset: 0 });
+		}, 220);
+	}
 
 	const colorDots: Record<string, string> = {
 		violet: 'bg-violet-500',
@@ -31,7 +59,12 @@
 	};
 
 	const onKanbanBoard = $derived(page.url.pathname.startsWith('/app/cockpit/kanban/'));
-	const showSearch = $derived(kanbanStore.projects.length > 6);
+	const showSearch = $derived(
+		kanbanStore.projectsTotal > 6 || kanbanStore.projects.length > 6 || Boolean(query.trim())
+	);
+	const remainingProjects = $derived(
+		Math.max(0, kanbanStore.projectsTotal - kanbanStore.projects.length)
+	);
 
 	const visibleProjects = $derived.by(() => {
 		const q = query.trim().toLowerCase();
@@ -39,10 +72,16 @@
 			.map((project) => ({
 				project,
 				active: onKanbanBoard && kanbanStore.activeProjectId === project.id,
-				count: kanbanStore.cardsForProject(project.id).length || project.totalCards,
+				count: project.totalCards || kanbanStore.cardsForProject(project.id).length,
 				pendingCount: kanbanStore.pendingApprovalsForProject(project.id).length
 			}))
-			.filter((entry) => !q || entry.project.name.toLowerCase().includes(q));
+			.filter(
+				(entry) =>
+					!q ||
+					entry.project.name.toLowerCase().includes(q) ||
+					entry.project.description.toLowerCase().includes(q) ||
+					entry.project.workingDir.toLowerCase().includes(q)
+			);
 
 		list.sort((a, b) => {
 			if (b.pendingCount !== a.pendingCount) return b.pendingCount - a.pendingCount;
@@ -74,11 +113,11 @@
 				<ChevronDown class="size-3.5 shrink-0" />
 			{/if}
 			<span class="truncate">{t('myaaw.kanban.projects_heading')}</span>
-			{#if collapsed && kanbanStore.projects.length > 0}
+			{#if collapsed && kanbanStore.projectsTotal > 0}
 				<span
 					class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums"
 				>
-					{kanbanStore.projects.length}
+					{kanbanStore.projectsTotal}
 				</span>
 			{/if}
 		</button>
@@ -101,7 +140,8 @@
 				/>
 				<input
 					type="search"
-					bind:value={query}
+					value={query}
+					oninput={(event) => handleQueryInput(event.currentTarget.value)}
 					placeholder={t('myaaw.kanban.projects_heading') + '…'}
 					class="h-7 w-full rounded-md border bg-background pr-2 pl-7 text-[11px] outline-none focus:ring-2 focus:ring-primary/30"
 				/>
@@ -162,6 +202,22 @@
 						</a>
 					</li>
 				{/each}
+				{#if kanbanStore.projectsHasMore}
+					<li class="pt-1">
+						<button
+							type="button"
+							data-kanban-sidebar-load-more-projects
+							disabled={kanbanStore.loadingMoreProjects}
+							class="flex w-full items-center justify-center gap-1 rounded-md border border-dashed px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60"
+							onclick={() => void kanbanStore.loadMoreProjects()}
+						>
+							{#if kanbanStore.loadingMoreProjects}
+								<Loader2 class="size-3 animate-spin" />
+							{/if}
+							<span>{t('myaaw.kanban.load_more_projects', { count: remainingProjects })}</span>
+						</button>
+					</li>
+				{/if}
 			</ul>
 		{/if}
 	{/if}

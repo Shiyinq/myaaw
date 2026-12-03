@@ -164,8 +164,14 @@
 		if (!teamsStore.loaded && !teamsStore.loading) {
 			void teamsStore.hydrate();
 		}
-		if (!kanbanStore.loaded && !kanbanStore.loading) {
-			void kanbanStore.hydrate();
+		if (
+			!kanbanStore.loaded &&
+			!kanbanStore.loading &&
+			!page.params.project &&
+			page.url.pathname !== '/app/cockpit' &&
+			page.url.pathname !== '/app/cockpit/kanban'
+		) {
+			void kanbanStore.fetchOverview();
 		}
 	});
 

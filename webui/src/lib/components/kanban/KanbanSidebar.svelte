@@ -53,11 +53,27 @@
 	const boardLoaded = $derived(
 		sidebarProject ? kanbanStore.isBoardLoaded(sidebarProject.id) : false
 	);
+	const serverFacets = $derived(
+		sidebarProject ? kanbanStore.facetsForProject(sidebarProject.id) : undefined
+	);
 	const scopedCards = $derived(
 		sidebarProject ? kanbanStore.cardsForProject(sidebarProject.id) : kanbanStore.activeCards
 	);
 
 	const statusCounts = $derived.by<Record<KanbanStatus, number>>(() => {
+		if (serverFacets) {
+			const counts = serverFacets.statusCounts;
+			return {
+				backlog: counts.backlog ?? 0,
+				todo: counts.todo ?? 0,
+				in_progress: counts.in_progress ?? 0,
+				blocked: counts.blocked ?? 0,
+				review: counts.review ?? 0,
+				done: counts.done ?? 0,
+				failed: counts.failed ?? 0,
+				cancelled: counts.cancelled ?? 0
+			};
+		}
 		if (sidebarProject && !boardLoaded) {
 			const counts = sidebarProject.cardCounts ?? {};
 			return {
@@ -84,6 +100,15 @@
 	});
 
 	const priorityCounts = $derived.by<Record<KanbanPriority, number>>(() => {
+		if (serverFacets) {
+			const counts = serverFacets.priorityCounts;
+			return {
+				urgent: counts.urgent ?? 0,
+				high: counts.high ?? 0,
+				medium: counts.medium ?? 0,
+				low: counts.low ?? 0
+			};
+		}
 		const counts: Record<KanbanPriority, number> = {
 			urgent: 0,
 			high: 0,
@@ -98,9 +123,15 @@
 
 	const assignees = $derived.by(() => {
 		const countById = new Map<string, number>();
-		for (const card of scopedCards) {
-			if (!card.assignee) continue;
-			countById.set(card.assignee, (countById.get(card.assignee) ?? 0) + 1);
+		if (serverFacets) {
+			for (const [actorId, count] of Object.entries(serverFacets.assigneeCounts)) {
+				if (actorId) countById.set(actorId, count);
+			}
+		} else {
+			for (const card of scopedCards) {
+				if (!card.assignee) continue;
+				countById.set(card.assignee, (countById.get(card.assignee) ?? 0) + 1);
+			}
 		}
 		const all = listActors(false);
 		const seen = new Set(all.map((actor) => actor.id));

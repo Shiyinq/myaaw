@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { MediaQuery } from 'svelte/reactivity';
 	import { browser } from '$app/environment';
 	import {
 		AlertTriangle,
@@ -7,6 +8,7 @@
 		ArrowUpDown,
 		Check,
 		ChevronDown,
+		ChevronLeft,
 		ChevronRight,
 		ChevronUp,
 		ChevronsUp,
@@ -35,24 +37,27 @@
 		kanbanStore,
 		type KanbanCard,
 		type KanbanPriority,
+		type KanbanSortDir,
+		type KanbanSortKey,
 		type KanbanStatus
 	} from '$lib/stores/kanban.svelte';
 	import { formatFullDateTime, formatShortDateTime } from '$lib/utils/format';
 
-	type SortKey = 'seq' | 'title' | 'status' | 'priority' | 'assignee' | 'createdAt' | 'updatedAt';
-	type SortDir = 'asc' | 'desc';
+	type SortKey = KanbanSortKey;
 	type GroupBy = 'none' | 'status' | 'priority' | 'assignee';
 
 	interface Props {
+		projectId: string;
 		cards: KanbanCard[];
 		showOutcomes?: boolean;
 		onCreateCard: (status?: KanbanStatus) => void;
 	}
 
-	let { cards, showOutcomes = false, onCreateCard }: Props = $props();
+	let { projectId, cards, showOutcomes = false, onCreateCard }: Props = $props();
 	const { t } = useTranslation();
 
 	const GROUP_STORAGE_KEY = 'myaaw_kanban_table_group_by';
+	const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
 	const STATUS_ORDER: Record<KanbanStatus, number> = {
 		backlog: 0,
 		todo: 1,
@@ -74,15 +79,40 @@
 	}
 
 	let groupBy = $state<GroupBy>(readInitialGroupBy());
-	let sortKey = $state<SortKey>('updatedAt');
-	let sortDir = $state<SortDir>('desc');
 	let collapsedGroups = $state<Record<string, boolean>>({});
+	let openInlineMenu = $state<{
+		cardId: string;
+		kind: 'status' | 'priority' | 'assignee';
+	} | null>(null);
+
+	const isDesktop = new MediaQuery('(min-width: 1024px)', true);
+
+	function isMenuOpen(cardId: string, kind: 'status' | 'priority' | 'assignee'): boolean {
+		return openInlineMenu?.cardId === cardId && openInlineMenu?.kind === kind;
+	}
+
+	function closeMenu(cardId: string, kind: 'status' | 'priority' | 'assignee') {
+		if (openInlineMenu?.cardId === cardId && openInlineMenu?.kind === kind) {
+			openInlineMenu = null;
+		}
+	}
 
 	const assignees = $derived(listActors(false));
 	const activeStatusFilter = $derived(kanbanStore.statusFilter);
 	const activePriorityFilter = $derived(kanbanStore.priorityFilter);
+	const sortKey = $derived(kanbanStore.tableSortKey);
+	const sortDir = $derived(kanbanStore.tableSortDir);
+	const page = $derived(kanbanStore.tablePage);
+	const pageSize = $derived(kanbanStore.tablePageSize);
+	const serverBacked = $derived(kanbanStore.isServerBacked(projectId));
+	const serverFacets = $derived(kanbanStore.facetsForProject(projectId));
+	const serverPagination = $derived(kanbanStore.paginationForProject(projectId));
+	const queryLoading = $derived(kanbanStore.isBoardQueryLoading(projectId));
 
 	const statusCounts = $derived.by(() => {
+		if (serverBacked && serverFacets) {
+			return serverFacets.statusCounts as Partial<Record<KanbanStatus, number>>;
+		}
 		const counts: Partial<Record<KanbanStatus, number>> = {};
 		for (const c of cards) {
 			if (activePriorityFilter && c.priority !== activePriorityFilter) continue;
@@ -91,6 +121,9 @@
 		return counts;
 	});
 	const priorityCounts = $derived.by(() => {
+		if (serverBacked && serverFacets) {
+			return serverFacets.priorityCounts as Partial<Record<KanbanPriority, number>>;
+		}
 		const counts: Partial<Record<KanbanPriority, number>> = {};
 		for (const c of cards) {
 			if (activeStatusFilter && c.status !== activeStatusFilter) continue;
@@ -116,12 +149,14 @@
 
 	function toggleSort(key: SortKey) {
 		if (sortKey === key) {
-			sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+			const nextDir: KanbanSortDir = sortDir === 'asc' ? 'desc' : 'asc';
+			kanbanStore.setTableSort(key, nextDir);
 			return;
 		}
-		sortKey = key;
 		// Dates and IDs naturally default to newest-first; text/ranks default ascending.
-		sortDir = key === 'createdAt' || key === 'updatedAt' || key === 'seq' ? 'desc' : 'asc';
+		const defaultDir: KanbanSortDir =
+			key === 'createdAt' || key === 'updatedAt' || key === 'seq' ? 'desc' : 'asc';
+		kanbanStore.setTableSort(key, defaultDir);
 	}
 
 	function toggleGroup(key: string) {
@@ -192,7 +227,21 @@
 		return sortDir === 'asc' ? cmp : -cmp;
 	}
 
-	const sortedCards = $derived([...visibleTableCards].sort(compareCards));
+	const sortedAllCards = $derived(
+		serverBacked ? visibleTableCards : [...visibleTableCards].sort(compareCards)
+	);
+	const totalMatching = $derived(
+		serverBacked && serverPagination ? serverPagination.total : sortedAllCards.length
+	);
+	const totalPages = $derived(Math.max(1, Math.ceil(totalMatching / pageSize)));
+	const currentPage = $derived(Math.min(page, totalPages - 1));
+	const sortedCards = $derived(
+		serverBacked
+			? sortedAllCards
+			: sortedAllCards.slice(currentPage * pageSize, (currentPage + 1) * pageSize)
+	);
+	const pageStart = $derived(totalMatching === 0 ? 0 : currentPage * pageSize + 1);
+	const pageEnd = $derived(Math.min(totalMatching, currentPage * pageSize + sortedCards.length));
 
 	type TableGroup = {
 		key: string;
@@ -277,10 +326,25 @@
 	});
 
 	function openBlockersOf(card: KanbanCard): string[] {
+		if (card.openBlockedBy !== undefined) return card.openBlockedBy;
 		return card.blockedBy.filter((blockerId) => {
 			const blocker = kanbanStore.byId(blockerId);
 			return blocker && blocker.status !== 'done';
 		});
+	}
+
+	function subtaskSummaryOf(card: KanbanCard): { total: number; done: number } {
+		const loaded = kanbanStore.subtasksOf(card.id);
+		const total = Math.max(card.subtaskCount, loaded.length);
+		const done =
+			card.subtaskCount > loaded.length
+				? card.doneSubtaskCount
+				: loaded.filter((s) => s.status === 'done').length;
+		return { total, done };
+	}
+
+	function artifactCountOf(card: KanbanCard): number {
+		return Math.max(card.artifactCount, card.artifacts.length);
 	}
 
 	function liveBadgeOf(card: KanbanCard): {
@@ -339,57 +403,134 @@
 {/snippet}
 
 {#snippet inlineStatusMenu(card: KanbanCard)}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger
+	{@const triggerClass =
+		'inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none'}
+	{#if isMenuOpen(card.id, 'status')}
+		<DropdownMenu.Root
+			open={true}
+			onOpenChange={(next) => {
+				if (!next) closeMenu(card.id, 'status');
+			}}
+		>
+			<DropdownMenu.Trigger data-kanban-table-status={card.id} class={triggerClass}>
+				<span class={['size-1.5 shrink-0 rounded-full', statusDotClass(card.status)]}></span>
+				<span class="truncate">{t(`myaaw.kanban.status_${card.status}`)}</span>
+				<ChevronDown class="size-2.5 shrink-0 text-muted-foreground" />
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="start" class="w-44">
+				{#each CORE_KANBAN_STATUSES as st (st)}
+					<DropdownMenu.Item
+						class="flex items-center justify-between gap-2 text-xs"
+						onclick={() => {
+							closeMenu(card.id, 'status');
+							void kanbanStore.moveCard(card.id, st);
+						}}
+					>
+						<span class="flex items-center gap-2">
+							<span class={['size-2 shrink-0 rounded-full', statusDotClass(st)]}></span>
+							<span>{t(`myaaw.kanban.status_${st}`)}</span>
+						</span>
+						{#if card.status === st}
+							<Check class="size-3.5 text-primary" />
+						{/if}
+					</DropdownMenu.Item>
+				{/each}
+				<DropdownMenu.Separator />
+				{#each OUTCOME_KANBAN_STATUSES as st (st)}
+					<DropdownMenu.Item
+						class="flex items-center justify-between gap-2 text-xs"
+						onclick={() => {
+							closeMenu(card.id, 'status');
+							void kanbanStore.moveCard(card.id, st);
+						}}
+					>
+						<span class="flex items-center gap-2">
+							<span class={['size-2 shrink-0 rounded-full', statusDotClass(st)]}></span>
+							<span>{t(`myaaw.kanban.status_${st}`)}</span>
+						</span>
+						{#if card.status === st}
+							<Check class="size-3.5 text-primary" />
+						{/if}
+					</DropdownMenu.Item>
+				{/each}
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
+	{:else}
+		<button
+			type="button"
+			aria-haspopup="menu"
+			aria-expanded="false"
 			data-kanban-table-status={card.id}
-			class="inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+			class={triggerClass}
+			onclick={() => (openInlineMenu = { cardId: card.id, kind: 'status' })}
 		>
 			<span class={['size-1.5 shrink-0 rounded-full', statusDotClass(card.status)]}></span>
 			<span class="truncate">{t(`myaaw.kanban.status_${card.status}`)}</span>
 			<ChevronDown class="size-2.5 shrink-0 text-muted-foreground" />
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="start" class="w-44">
-			{#each CORE_KANBAN_STATUSES as st (st)}
-				<DropdownMenu.Item
-					class="flex items-center justify-between gap-2 text-xs"
-					onclick={() => kanbanStore.moveCard(card.id, st)}
-				>
-					<span class="flex items-center gap-2">
-						<span class={['size-2 shrink-0 rounded-full', statusDotClass(st)]}></span>
-						<span>{t(`myaaw.kanban.status_${st}`)}</span>
-					</span>
-					{#if card.status === st}
-						<Check class="size-3.5 text-primary" />
-					{/if}
-				</DropdownMenu.Item>
-			{/each}
-			<DropdownMenu.Separator />
-			{#each OUTCOME_KANBAN_STATUSES as st (st)}
-				<DropdownMenu.Item
-					class="flex items-center justify-between gap-2 text-xs"
-					onclick={() => kanbanStore.moveCard(card.id, st)}
-				>
-					<span class="flex items-center gap-2">
-						<span class={['size-2 shrink-0 rounded-full', statusDotClass(st)]}></span>
-						<span>{t(`myaaw.kanban.status_${st}`)}</span>
-					</span>
-					{#if card.status === st}
-						<Check class="size-3.5 text-primary" />
-					{/if}
-				</DropdownMenu.Item>
-			{/each}
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+		</button>
+	{/if}
 {/snippet}
 
 {#snippet inlinePriorityMenu(card: KanbanCard)}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger
+	{@const triggerClass = [
+		'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none',
+		priorityBadgeClass(card.priority)
+	]}
+	{#if isMenuOpen(card.id, 'priority')}
+		<DropdownMenu.Root
+			open={true}
+			onOpenChange={(next) => {
+				if (!next) closeMenu(card.id, 'priority');
+			}}
+		>
+			<DropdownMenu.Trigger data-kanban-table-priority={card.id} class={triggerClass}>
+				{#if card.priority === 'urgent'}
+					<ChevronsUp class="size-3 shrink-0" />
+				{:else if card.priority === 'high'}
+					<ChevronUp class="size-3 shrink-0" />
+				{:else if card.priority === 'low'}
+					<ChevronDown class="size-3 shrink-0" />
+				{:else}
+					<Minus class="size-3 shrink-0" />
+				{/if}
+				<span>{t(`myaaw.kanban.priority_${card.priority}`)}</span>
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="start" class="w-40">
+				{#each ALL_KANBAN_PRIORITIES as p (p)}
+					<DropdownMenu.Item
+						class="flex items-center justify-between gap-2 text-xs"
+						onclick={() => {
+							closeMenu(card.id, 'priority');
+							void kanbanStore.updateCard(card.id, { priority: p });
+						}}
+					>
+						<span class="flex items-center gap-2">
+							{#if p === 'urgent'}
+								<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
+							{:else if p === 'high'}
+								<ChevronUp class={`size-3.5 shrink-0 ${priorityIconClass('high')}`} />
+							{:else if p === 'low'}
+								<ChevronDown class={`size-3.5 shrink-0 ${priorityIconClass('low')}`} />
+							{:else}
+								<Minus class={`size-3.5 shrink-0 ${priorityIconClass('medium')}`} />
+							{/if}
+							<span>{t(`myaaw.kanban.priority_${p}`)}</span>
+						</span>
+						{#if card.priority === p}
+							<Check class="size-3.5 text-primary" />
+						{/if}
+					</DropdownMenu.Item>
+				{/each}
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
+	{:else}
+		<button
+			type="button"
+			aria-haspopup="menu"
+			aria-expanded="false"
 			data-kanban-table-priority={card.id}
-			class={[
-				'inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none',
-				priorityBadgeClass(card.priority)
-			]}
+			class={triggerClass}
+			onclick={() => (openInlineMenu = { cardId: card.id, kind: 'priority' })}
 		>
 			{#if card.priority === 'urgent'}
 				<ChevronsUp class="size-3 shrink-0" />
@@ -401,39 +542,71 @@
 				<Minus class="size-3 shrink-0" />
 			{/if}
 			<span>{t(`myaaw.kanban.priority_${card.priority}`)}</span>
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="start" class="w-40">
-			{#each ALL_KANBAN_PRIORITIES as p (p)}
-				<DropdownMenu.Item
-					class="flex items-center justify-between gap-2 text-xs"
-					onclick={() => kanbanStore.updateCard(card.id, { priority: p })}
-				>
-					<span class="flex items-center gap-2">
-						{#if p === 'urgent'}
-							<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
-						{:else if p === 'high'}
-							<ChevronUp class={`size-3.5 shrink-0 ${priorityIconClass('high')}`} />
-						{:else if p === 'low'}
-							<ChevronDown class={`size-3.5 shrink-0 ${priorityIconClass('low')}`} />
-						{:else}
-							<Minus class={`size-3.5 shrink-0 ${priorityIconClass('medium')}`} />
-						{/if}
-						<span>{t(`myaaw.kanban.priority_${p}`)}</span>
-					</span>
-					{#if card.priority === p}
-						<Check class="size-3.5 text-primary" />
-					{/if}
-				</DropdownMenu.Item>
-			{/each}
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+		</button>
+	{/if}
 {/snippet}
 
 {#snippet inlineAssigneeMenu(card: KanbanCard)}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger
+	{@const triggerClass =
+		'inline-flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none'}
+	{#if isMenuOpen(card.id, 'assignee')}
+		<DropdownMenu.Root
+			open={true}
+			onOpenChange={(next) => {
+				if (!next) closeMenu(card.id, 'assignee');
+			}}
+		>
+			<DropdownMenu.Trigger data-kanban-table-assignee={card.id} class={triggerClass}>
+				{#if card.assignee}
+					<TeamsAvatar node={resolveActor(card.assignee)} size={22} />
+					<span class="truncate font-medium text-foreground">{actorLabel(card.assignee)}</span>
+				{:else}
+					<span class="truncate text-muted-foreground">{t('myaaw.kanban.unassigned')}</span>
+				{/if}
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="start" class="w-48">
+				<DropdownMenu.Item
+					class="flex items-center justify-between gap-2 text-xs"
+					onclick={() => {
+						closeMenu(card.id, 'assignee');
+						void kanbanStore.updateCard(card.id, { assignee: '' });
+					}}
+				>
+					<span class="text-muted-foreground">{t('myaaw.kanban.unassigned')}</span>
+					{#if !card.assignee}
+						<Check class="size-3.5 text-primary" />
+					{/if}
+				</DropdownMenu.Item>
+				{#if assignees.length > 0}
+					<DropdownMenu.Separator />
+				{/if}
+				{#each assignees as actor (actor.id)}
+					<DropdownMenu.Item
+						class="flex items-center justify-between gap-2 text-xs"
+						onclick={() => {
+							closeMenu(card.id, 'assignee');
+							void kanbanStore.updateCard(card.id, { assignee: actor.id });
+						}}
+					>
+						<span class="flex min-w-0 items-center gap-2">
+							<TeamsAvatar node={actor} size={18} />
+							<span class="truncate">{actorLabel(actor.id)}</span>
+						</span>
+						{#if card.assignee === actor.id}
+							<Check class="size-3.5 shrink-0 text-primary" />
+						{/if}
+					</DropdownMenu.Item>
+				{/each}
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
+	{:else}
+		<button
+			type="button"
+			aria-haspopup="menu"
+			aria-expanded="false"
 			data-kanban-table-assignee={card.id}
-			class="inline-flex h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+			class={triggerClass}
+			onclick={() => (openInlineMenu = { cardId: card.id, kind: 'assignee' })}
 		>
 			{#if card.assignee}
 				<TeamsAvatar node={resolveActor(card.assignee)} size={22} />
@@ -441,36 +614,8 @@
 			{:else}
 				<span class="truncate text-muted-foreground">{t('myaaw.kanban.unassigned')}</span>
 			{/if}
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="start" class="w-48">
-			<DropdownMenu.Item
-				class="flex items-center justify-between gap-2 text-xs"
-				onclick={() => kanbanStore.updateCard(card.id, { assignee: '' })}
-			>
-				<span class="text-muted-foreground">{t('myaaw.kanban.unassigned')}</span>
-				{#if !card.assignee}
-					<Check class="size-3.5 text-primary" />
-				{/if}
-			</DropdownMenu.Item>
-			{#if assignees.length > 0}
-				<DropdownMenu.Separator />
-			{/if}
-			{#each assignees as actor (actor.id)}
-				<DropdownMenu.Item
-					class="flex items-center justify-between gap-2 text-xs"
-					onclick={() => kanbanStore.updateCard(card.id, { assignee: actor.id })}
-				>
-					<span class="flex min-w-0 items-center gap-2">
-						<TeamsAvatar node={actor} size={18} />
-						<span class="truncate">{actorLabel(actor.id)}</span>
-					</span>
-					{#if card.assignee === actor.id}
-						<Check class="size-3.5 shrink-0 text-primary" />
-					{/if}
-				</DropdownMenu.Item>
-			{/each}
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+		</button>
+	{/if}
 {/snippet}
 
 <div
@@ -581,9 +726,9 @@
 					value={sortKey}
 					onchange={(event) => {
 						const next = event.currentTarget.value as SortKey;
-						sortKey = next;
-						sortDir =
+						const nextDir: KanbanSortDir =
 							next === 'createdAt' || next === 'updatedAt' || next === 'seq' ? 'desc' : 'asc';
+						kanbanStore.setTableSort(next, nextDir);
 					}}
 				>
 					<option value="updatedAt">{t('myaaw.kanban.updated_at')}</option>
@@ -597,7 +742,7 @@
 					type="button"
 					aria-label={t('myaaw.kanban.sort_by_label')}
 					class="grid size-7 place-items-center rounded-md border bg-background text-muted-foreground hover:text-foreground"
-					onclick={() => (sortDir = sortDir === 'asc' ? 'desc' : 'asc')}
+					onclick={() => kanbanStore.setTableSort(sortKey, sortDir === 'asc' ? 'desc' : 'asc')}
 				>
 					{#if sortDir === 'asc'}
 						<ArrowUp class="size-3.5" />
@@ -606,6 +751,9 @@
 					{/if}
 				</button>
 			</div>
+			{#if queryLoading}
+				<Loader2 class="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+			{/if}
 		</div>
 	</div>
 
@@ -692,220 +840,290 @@
 					{/if}
 
 					{#if !collapsed}
-						<!-- Desktop Table (lg+) -->
-						<div class="hidden overflow-x-auto lg:block">
-							<table class="w-full table-fixed border-collapse text-left">
-								<thead class="border-b bg-muted/25">
-									<tr>
-										{@render sortHeader('seq', t('myaaw.kanban.col_id'), 'w-14')}
-										{@render sortHeader('title', t('myaaw.kanban.field_title'))}
-										{@render sortHeader('status', t('myaaw.kanban.field_status'), 'w-28')}
-										{@render sortHeader('priority', t('myaaw.kanban.field_priority'), 'w-26')}
-										{@render sortHeader('assignee', t('myaaw.kanban.field_assignee'), 'w-32')}
-										<th
-											class="hidden w-28 px-3 py-2 text-left text-[11px] font-semibold text-muted-foreground xl:table-cell"
-										>
-											{t('myaaw.kanban.field_creator')}
-										</th>
-										{@render sortHeader(
-											'createdAt',
-											t('myaaw.kanban.created_at'),
-											'hidden w-30 xl:table-cell'
-										)}
-										{@render sortHeader(
-											'updatedAt',
-											t('myaaw.kanban.updated_at'),
-											'hidden w-30 xl:table-cell'
-										)}
-									</tr>
-								</thead>
-								<tbody class="divide-y divide-border/60">
-									{#each group.cards as card (card.id)}
-										{@const subtasks = kanbanStore.subtasksOf(card.id)}
-										{@const doneSubtasks = subtasks.filter((s) => s.status === 'done').length}
-										{@const blockers = openBlockersOf(card)}
-										{@const live = liveBadgeOf(card)}
-										{@const selected = kanbanStore.selectedCardId === card.id}
-										<tr
-											data-kanban-table-row={card.id}
-											class={['transition-colors hover:bg-muted/35', selected && 'bg-primary/5']}
-										>
-											<td class="px-3 py-2.5 align-middle font-mono text-xs text-muted-foreground">
-												<button
-													type="button"
-													class="hover:text-primary hover:underline"
-													onclick={() => kanbanStore.selectCard(card.id)}
+						{#if isDesktop.current}
+							<!-- Desktop Table (lg+) -->
+							<div class="overflow-x-auto">
+								<table class="w-full table-fixed border-collapse text-left">
+									<thead class="border-b bg-muted/25">
+										<tr>
+											{@render sortHeader('seq', t('myaaw.kanban.col_id'), 'w-14')}
+											{@render sortHeader('title', t('myaaw.kanban.field_title'))}
+											{@render sortHeader('status', t('myaaw.kanban.field_status'), 'w-28')}
+											{@render sortHeader('priority', t('myaaw.kanban.field_priority'), 'w-26')}
+											{@render sortHeader('assignee', t('myaaw.kanban.field_assignee'), 'w-32')}
+											<th
+												class="hidden w-28 px-3 py-2 text-left text-[11px] font-semibold text-muted-foreground xl:table-cell"
+											>
+												{t('myaaw.kanban.field_creator')}
+											</th>
+											{@render sortHeader(
+												'createdAt',
+												t('myaaw.kanban.created_at'),
+												'hidden w-30 xl:table-cell'
+											)}
+											{@render sortHeader(
+												'updatedAt',
+												t('myaaw.kanban.updated_at'),
+												'hidden w-30 xl:table-cell'
+											)}
+										</tr>
+									</thead>
+									<tbody class="divide-y divide-border/60">
+										{#each group.cards as card (card.id)}
+											{@const sub = subtaskSummaryOf(card)}
+											{@const artifacts = artifactCountOf(card)}
+											{@const blockers = openBlockersOf(card)}
+											{@const live = liveBadgeOf(card)}
+											{@const selected = kanbanStore.selectedCardId === card.id}
+											<tr
+												data-kanban-table-row={card.id}
+												class={['transition-colors hover:bg-muted/35', selected && 'bg-primary/5']}
+											>
+												<td
+													class="px-3 py-2.5 align-middle font-mono text-xs text-muted-foreground"
 												>
-													{card.id}
-												</button>
-											</td>
-											<td class="px-3 py-2.5 align-middle">
-												<div class="min-w-0 space-y-1">
 													<button
 														type="button"
-														class="block w-full truncate text-left text-xs font-medium text-foreground transition-colors hover:text-primary"
-														title={card.title}
+														class="hover:text-primary hover:underline"
 														onclick={() => kanbanStore.selectCard(card.id)}
 													>
-														{card.title}
+														{card.id}
 													</button>
-													{#if card.parentId || live || blockers.length > 0 || subtasks.length > 0 || card.artifacts.length > 0}
-														<div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-															{#if card.parentId}
-																<span
-																	class="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.25 text-muted-foreground"
-																>
-																	<CornerDownRight class="size-2.5" />
-																	{card.parentId}
-																</span>
-															{/if}
-															{#if live}
-																<span
-																	class={[
-																		'inline-flex items-center gap-1 rounded-full px-1.5 py-0.25 font-medium',
-																		live.kind === 'approval'
-																			? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-																			: live.kind === 'running'
-																				? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
-																				: live.kind === 'queued'
-																					? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
-																					: live.kind === 'offline'
-																						? 'bg-amber-500/12 text-amber-700 dark:text-amber-400'
-																						: 'bg-destructive/12 text-destructive'
-																	]}
-																>
-																	{#if live.kind === 'approval'}
-																		<ShieldAlert class="size-2.5" />
-																	{:else if live.kind === 'running'}
-																		<Loader2 class="size-2.5 animate-spin" />
-																	{:else if live.kind === 'queued'}
-																		<Clock class="size-2.5" />
-																	{:else if live.kind === 'offline'}
-																		<WifiOff class="size-2.5" />
-																	{:else}
+												</td>
+												<td class="px-3 py-2.5 align-middle">
+													<div class="min-w-0 space-y-1">
+														<button
+															type="button"
+															class="block w-full truncate text-left text-xs font-medium text-foreground transition-colors hover:text-primary"
+															title={card.title}
+															onclick={() => kanbanStore.selectCard(card.id)}
+														>
+															{card.title}
+														</button>
+														{#if card.parentId || live || blockers.length > 0 || sub.total > 0 || artifacts > 0}
+															<div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+																{#if card.parentId}
+																	<span
+																		class="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.25 text-muted-foreground"
+																	>
+																		<CornerDownRight class="size-2.5" />
+																		{card.parentId}
+																	</span>
+																{/if}
+																{#if live}
+																	<span
+																		class={[
+																			'inline-flex items-center gap-1 rounded-full px-1.5 py-0.25 font-medium',
+																			live.kind === 'approval'
+																				? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+																				: live.kind === 'running'
+																					? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
+																					: live.kind === 'queued'
+																						? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
+																						: live.kind === 'offline'
+																							? 'bg-amber-500/12 text-amber-700 dark:text-amber-400'
+																							: 'bg-destructive/12 text-destructive'
+																		]}
+																	>
+																		{#if live.kind === 'approval'}
+																			<ShieldAlert class="size-2.5" />
+																		{:else if live.kind === 'running'}
+																			<Loader2 class="size-2.5 animate-spin" />
+																		{:else if live.kind === 'queued'}
+																			<Clock class="size-2.5" />
+																		{:else if live.kind === 'offline'}
+																			<WifiOff class="size-2.5" />
+																		{:else}
+																			<AlertTriangle class="size-2.5" />
+																		{/if}
+																		<span>{live.label}</span>
+																	</span>
+																{/if}
+																{#if blockers.length > 0}
+																	<span
+																		class="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.25 font-medium text-amber-700 dark:text-amber-400"
+																	>
 																		<AlertTriangle class="size-2.5" />
-																	{/if}
-																	<span>{live.label}</span>
-																</span>
-															{/if}
-															{#if blockers.length > 0}
-																<span
-																	class="inline-flex items-center gap-0.5 rounded-full bg-amber-500/10 px-1.5 py-0.25 font-medium text-amber-700 dark:text-amber-400"
-																>
-																	<AlertTriangle class="size-2.5" />
-																	{blockers.join(', ')}
-																</span>
-															{/if}
-															{#if subtasks.length > 0}
-																<span
-																	class="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums"
-																>
-																	<GitBranch class="size-2.5" />
-																	{doneSubtasks}/{subtasks.length}
-																</span>
-															{/if}
-															{#if card.artifacts.length > 0}
-																<span
-																	class="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums"
-																>
-																	<Paperclip class="size-2.5" />
-																	{card.artifacts.length}
-																</span>
-															{/if}
-														</div>
-													{/if}
-												</div>
-											</td>
-											<td class="px-3 py-2 align-middle">
-												{@render inlineStatusMenu(card)}
-											</td>
-											<td class="px-3 py-2 align-middle">
-												{@render inlinePriorityMenu(card)}
-											</td>
-											<td class="px-2 py-2 align-middle">
-												{@render inlineAssigneeMenu(card)}
-											</td>
-											<td
-												data-kanban-table-creator={card.id}
-												class="hidden px-3 py-2 align-middle text-xs text-muted-foreground xl:table-cell"
-											>
-												<div class="flex min-w-0 items-center gap-2">
-													<TeamsAvatar node={resolveActor(card.creator || 'user')} size={22} />
-													<span class="truncate">{actorLabel(card.creator || 'user')}</span>
-												</div>
-											</td>
-											<td
-												class="hidden px-3 py-2.5 align-middle text-[11px] whitespace-nowrap text-muted-foreground tabular-nums xl:table-cell"
-												title={formatFullDateTime(card.createdAt)}
-											>
-												{formatShortDateTime(card.createdAt)}
-											</td>
-											<td
-												class="hidden px-3 py-2.5 align-middle text-[11px] whitespace-nowrap text-muted-foreground tabular-nums xl:table-cell"
-												title={formatFullDateTime(card.updatedAt)}
-											>
-												{formatShortDateTime(card.updatedAt)}
-											</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
-
-						<!-- Adaptive Mobile & Tablet List Rows (< lg) -->
-						<ul class="divide-y divide-border/60 lg:hidden">
-							{#each group.cards as card (card.id)}
-								{@const live = liveBadgeOf(card)}
-								{@const selected = kanbanStore.selectedCardId === card.id}
-								<li
-									data-kanban-table-mobile-row={card.id}
-									class={['space-y-2 px-3 py-2.5', selected && 'bg-primary/5']}
-								>
-									<button
-										type="button"
-										class="flex w-full items-start gap-2 text-left"
-										onclick={() => kanbanStore.selectCard(card.id)}
+																		{blockers.join(', ')}
+																	</span>
+																{/if}
+																{#if sub.total > 0}
+																	<span
+																		class="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums"
+																	>
+																		<GitBranch class="size-2.5" />
+																		{sub.done}/{sub.total}
+																	</span>
+																{/if}
+																{#if artifacts > 0}
+																	<span
+																		class="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums"
+																	>
+																		<Paperclip class="size-2.5" />
+																		{artifacts}
+																	</span>
+																{/if}
+															</div>
+														{/if}
+													</div>
+												</td>
+												<td class="px-3 py-2 align-middle">
+													{@render inlineStatusMenu(card)}
+												</td>
+												<td class="px-3 py-2 align-middle">
+													{@render inlinePriorityMenu(card)}
+												</td>
+												<td class="px-2 py-2 align-middle">
+													{@render inlineAssigneeMenu(card)}
+												</td>
+												<td
+													data-kanban-table-creator={card.id}
+													class="hidden px-3 py-2 align-middle text-xs text-muted-foreground xl:table-cell"
+												>
+													<div class="flex min-w-0 items-center gap-2">
+														<TeamsAvatar node={resolveActor(card.creator || 'user')} size={22} />
+														<span class="truncate">{actorLabel(card.creator || 'user')}</span>
+													</div>
+												</td>
+												<td
+													class="hidden px-3 py-2.5 align-middle text-[11px] whitespace-nowrap text-muted-foreground tabular-nums xl:table-cell"
+													title={formatFullDateTime(card.createdAt)}
+												>
+													{formatShortDateTime(card.createdAt)}
+												</td>
+												<td
+													class="hidden px-3 py-2.5 align-middle text-[11px] whitespace-nowrap text-muted-foreground tabular-nums xl:table-cell"
+													title={formatFullDateTime(card.updatedAt)}
+												>
+													{formatShortDateTime(card.updatedAt)}
+												</td>
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							</div>
+						{:else}
+							<!-- Adaptive Mobile & Tablet List Rows (< lg) -->
+							<ul class="divide-y divide-border/60">
+								{#each group.cards as card (card.id)}
+									{@const live = liveBadgeOf(card)}
+									{@const selected = kanbanStore.selectedCardId === card.id}
+									<li
+										data-kanban-table-mobile-row={card.id}
+										class={[
+											'space-y-2 px-3 py-2.5 [content-visibility:auto] [contain-intrinsic-size:auto_76px]',
+											selected && 'bg-primary/5'
+										]}
 									>
-										<span class="mt-0.5 shrink-0 font-mono text-[11px] text-muted-foreground">
-											{card.id}
-										</span>
-										<span class="min-w-0 flex-1 text-xs leading-snug font-medium text-foreground">
-											{card.title}
-										</span>
-									</button>
-									<div class="flex flex-wrap items-center gap-1.5">
-										{@render inlineStatusMenu(card)}
-										{@render inlinePriorityMenu(card)}
-										{#if live}
-											<span
-												class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
-											>
-												{live.label}
+										<button
+											type="button"
+											class="flex w-full items-start gap-2 text-left"
+											onclick={() => kanbanStore.selectCard(card.id)}
+										>
+											<span class="mt-0.5 shrink-0 font-mono text-[11px] text-muted-foreground">
+												{card.id}
 											</span>
-										{/if}
-									</div>
-									<div
-										class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"
-									>
-										<div class="min-w-0">
-											{@render inlineAssigneeMenu(card)}
+											<span class="min-w-0 flex-1 text-xs leading-snug font-medium text-foreground">
+												{card.title}
+											</span>
+										</button>
+										<div class="flex flex-wrap items-center gap-1.5">
+											{@render inlineStatusMenu(card)}
+											{@render inlinePriorityMenu(card)}
+											{#if live}
+												<span
+													class="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+												>
+													{live.label}
+												</span>
+											{/if}
 										</div>
-										{#if card.createdAt}
-											<span
-												class="inline-flex shrink-0 items-center gap-1 text-[10px] tabular-nums"
-												title={formatFullDateTime(card.createdAt)}
-											>
-												<Clock class="size-2.5 opacity-75" />
-												{formatShortDateTime(card.createdAt)}
-											</span>
-										{/if}
-									</div>
-								</li>
-							{/each}
-						</ul>
+										<div
+											class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"
+										>
+											<div class="min-w-0">
+												{@render inlineAssigneeMenu(card)}
+											</div>
+											{#if card.createdAt}
+												<span
+													class="inline-flex shrink-0 items-center gap-1 text-[10px] tabular-nums"
+													title={formatFullDateTime(card.createdAt)}
+												>
+													<Clock class="size-2.5 opacity-75" />
+													{formatShortDateTime(card.createdAt)}
+												</span>
+											{/if}
+										</div>
+									</li>
+								{/each}
+							</ul>
+						{/if}
 					{/if}
 				</section>
 			{/each}
 		</div>
+
+		{#if totalMatching > 0}
+			<div
+				data-kanban-table-pagination
+				class="mt-2.5 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground"
+			>
+				<span class="tabular-nums">
+					{t('myaaw.kanban.pagination_showing', {
+						start: pageStart,
+						end: pageEnd,
+						total: totalMatching
+					})}
+				</span>
+
+				<div class="flex items-center gap-2">
+					<label class="inline-flex items-center gap-1.5">
+						<span class="hidden sm:inline">{t('myaaw.kanban.pagination_per_page')}</span>
+						<select
+							aria-label={t('myaaw.kanban.pagination_per_page')}
+							data-kanban-table-page-size
+							class="h-7 rounded-md border bg-background px-1.5 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+							value={String(pageSize)}
+							onchange={(event) => {
+								const next = Number.parseInt(event.currentTarget.value, 10);
+								if (!Number.isNaN(next)) kanbanStore.setTablePageSize(next);
+							}}
+						>
+							{#each PAGE_SIZE_OPTIONS as size (size)}
+								<option value={String(size)}>{size}</option>
+							{/each}
+						</select>
+					</label>
+
+					<div class="inline-flex items-center gap-1">
+						<button
+							type="button"
+							data-kanban-table-prev
+							aria-label={t('myaaw.kanban.pagination_prev')}
+							disabled={currentPage <= 0}
+							class="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-40"
+							onclick={() => kanbanStore.setTablePage(currentPage - 1)}
+						>
+							<ChevronLeft class="size-3.5" />
+							<span class="hidden sm:inline">{t('myaaw.kanban.pagination_prev')}</span>
+						</button>
+						<span class="px-1.5 font-medium text-foreground tabular-nums">
+							{currentPage + 1} / {totalPages}
+						</span>
+						<button
+							type="button"
+							data-kanban-table-next
+							aria-label={t('myaaw.kanban.pagination_next')}
+							disabled={currentPage + 1 >= totalPages}
+							class="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-40"
+							onclick={() => kanbanStore.setTablePage(currentPage + 1)}
+						>
+							<span class="hidden sm:inline">{t('myaaw.kanban.pagination_next')}</span>
+							<ChevronRight class="size-3.5" />
+						</button>
+					</div>
+				</div>
+			</div>
+		{/if}
 	{/if}
 </div>

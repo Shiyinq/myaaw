@@ -28,7 +28,13 @@
 	const assignee = $derived(card.assignee ? resolveActor(card.assignee) : null);
 	const creator = $derived(resolveActor(card.creator || 'user'));
 	const subtasks = $derived(kanbanStore.subtasksOf(card.id));
-	const doneSubtasks = $derived(subtasks.filter((entry) => entry.status === 'done').length);
+	const totalSubtasks = $derived(Math.max(card.subtaskCount, subtasks.length));
+	const doneSubtasks = $derived(
+		card.subtaskCount > subtasks.length
+			? card.doneSubtaskCount
+			: subtasks.filter((entry) => entry.status === 'done').length
+	);
+	const artifactCount = $derived(Math.max(card.artifactCount, card.artifacts.length));
 	const runState = $derived(kanbanStore.runStateOf(card.id));
 	const pendingApprovals = $derived(runState?.pending_approvals ?? []);
 	const runningBadgeLabel = $derived.by(() => {
@@ -49,12 +55,13 @@
 		}
 		return t('myaaw.kanban.agent_running');
 	});
-	const openBlockers = $derived(
-		card.blockedBy.filter((blockerId) => {
+	const openBlockers = $derived.by(() => {
+		if (card.openBlockedBy !== undefined) return card.openBlockedBy;
+		return card.blockedBy.filter((blockerId) => {
 			const blocker = kanbanStore.byId(blockerId);
 			return blocker && blocker.status !== 'done';
-		})
-	);
+		});
+	});
 
 	function actorLabel(actor: ReturnType<typeof resolveActor>): string {
 		return actor.kind === 'user'
@@ -68,7 +75,7 @@
 	draggable="true"
 	data-kanban-card={card.id}
 	class={[
-		'group block w-full cursor-grab rounded-xl border bg-card p-3 text-left shadow-xs transition-all active:cursor-grabbing',
+		'group block w-full cursor-grab rounded-xl border bg-card p-3 text-left shadow-xs transition-all [content-visibility:auto] [contain-intrinsic-size:auto_124px] active:cursor-grabbing',
 		selected
 			? 'border-primary ring-2 ring-primary/30 shadow-sm'
 			: pendingApprovals.length > 0
@@ -183,18 +190,18 @@
 	{/if}
 
 	<!-- Subtasks / artifacts counters -->
-	{#if subtasks.length > 0 || card.artifacts.length > 0}
+	{#if totalSubtasks > 0 || artifactCount > 0}
 		<div class="mt-2 flex items-center gap-2.5 text-[11px] text-muted-foreground">
-			{#if subtasks.length > 0}
+			{#if totalSubtasks > 0}
 				<span class="inline-flex items-center gap-1 tabular-nums">
 					<GitBranch class="size-3 shrink-0" />
-					{doneSubtasks}/{subtasks.length}
+					{doneSubtasks}/{totalSubtasks}
 				</span>
 			{/if}
-			{#if card.artifacts.length > 0}
+			{#if artifactCount > 0}
 				<span class="inline-flex items-center gap-1 tabular-nums">
 					<Paperclip class="size-3 shrink-0" />
-					{card.artifacts.length}
+					{artifactCount}
 				</span>
 			{/if}
 		</div>
