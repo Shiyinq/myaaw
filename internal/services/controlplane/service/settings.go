@@ -171,6 +171,7 @@ type Settings struct {
 	ShowConnectionBadge bool              `json:"show_connection_badge"`
 	ShowHostBadge       bool              `json:"show_host_badge"`
 	ShowRunMascot       bool              `json:"show_run_mascot"`
+	ShowAppNavRail      bool              `json:"show_app_nav_rail"`
 	BotsSidebar         BotsSidebarConfig `json:"bots_sidebar"`
 }
 
@@ -203,6 +204,7 @@ type SettingsPatch struct {
 	ShowConnectionBadge *bool              `json:"show_connection_badge,omitempty"`
 	ShowHostBadge       *bool              `json:"show_host_badge,omitempty"`
 	ShowRunMascot       *bool              `json:"show_run_mascot,omitempty"`
+	ShowAppNavRail      *bool              `json:"show_app_nav_rail,omitempty"`
 	BotsSidebar         *BotsSidebarConfig `json:"bots_sidebar,omitempty"`
 }
 
@@ -234,6 +236,7 @@ func DefaultSettings() Settings {
 		NotifyVolume:    0.7,
 		ShowHostBadge:   true,
 		ShowRunMascot:   true,
+		ShowAppNavRail:  false,
 		BotsSidebar:     DefaultBotsSidebarConfig(),
 	}
 }
@@ -324,6 +327,9 @@ func (s Settings) Apply(patch SettingsPatch) Settings {
 	}
 	if patch.ShowRunMascot != nil {
 		next.ShowRunMascot = *patch.ShowRunMascot
+	}
+	if patch.ShowAppNavRail != nil {
+		next.ShowAppNavRail = *patch.ShowAppNavRail
 	}
 	if patch.BotsSidebar != nil {
 		next.BotsSidebar = patch.BotsSidebar.clone()

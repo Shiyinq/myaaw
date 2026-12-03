@@ -35,12 +35,15 @@ func TestSettingsEndpoints(t *testing.T) {
 		"PATCH",
 		"/settings",
 		token,
-		`{"shell_mode":"studio","locale":"id","theme":"obsidian","theme_mode":"dark","density":"compact","bots_sidebar":{"section_order":["work","agents","groups"],"sections":[{"id":"work","name":"Work","items":[{"kind":"agent","id":"myaagy"},{"kind":"group","id":"grp-1"}]}]}}`,
+		`{"shell_mode":"studio","locale":"id","theme":"obsidian","theme_mode":"dark","density":"compact","show_app_nav_rail":true,"bots_sidebar":{"section_order":["work","agents","groups"],"sections":[{"id":"work","name":"Work","items":[{"kind":"agent","id":"agent-1"},{"kind":"group","id":"grp-1"}]}]}}`,
 		fiber.StatusOK,
 		&updated,
 	)
 	if updated.ShellMode != "studio" || updated.Locale != "id" || updated.Theme != "obsidian" || updated.ThemeMode != "dark" || updated.Density != "compact" {
 		t.Fatalf("updated settings = %+v", updated)
+	}
+	if !updated.ShowAppNavRail {
+		t.Fatal("PATCH show_app_nav_rail=true must show the app navigation rail")
 	}
 	if !reflect.DeepEqual(updated.BotsSidebar.SectionOrder, []string{"work", "agents", "groups"}) || len(updated.BotsSidebar.Sections) != 1 || len(updated.BotsSidebar.Sections[0].Items) != 2 {
 		t.Fatalf("unexpected bots_sidebar = %+v", updated.BotsSidebar)
