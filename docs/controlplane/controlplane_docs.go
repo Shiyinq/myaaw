@@ -9220,6 +9220,44 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "/cockpit/kanban/overview": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Get Kanban overview summary",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Max spotlight cards (default 12, max 50)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.KanbanOverviewResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/cockpit/kanban/projects": {
             "get": {
                 "security": [
@@ -9234,17 +9272,37 @@ const docTemplatecontrolplane = `{
                     "Cockpit"
                 ],
                 "summary": "List Kanban projects",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Search by project name, description, or working_dir",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (0 = all projects)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Pagination offset",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Ensure this project ID is included on page 0",
+                        "name": "include_id",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "array",
-                                "items": {
-                                    "$ref": "#/definitions/kanban.Project"
-                                }
-                            }
+                            "$ref": "#/definitions/kanban.ProjectPage"
                         }
                     },
                     "401": {
@@ -9333,6 +9391,12 @@ const docTemplatecontrolplane = `{
                         "in": "query"
                     },
                     {
+                        "type": "boolean",
+                        "description": "Exclude failed and cancelled cards when status is empty",
+                        "name": "exclude_outcomes",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "Filter by card priority (low, medium, high, urgent)",
                         "name": "priority",
@@ -9348,6 +9412,42 @@ const docTemplatecontrolplane = `{
                         "type": "string",
                         "description": "Search query",
                         "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field (updated_at, created_at, seq, title, status, priority, assignee)",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort direction (asc, desc)",
+                        "name": "dir",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (0 = all matching cards)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Pagination offset",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Cap returned cards per status column (for Board view)",
+                        "name": "per_status_limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Return lightweight card summaries without description/criteria/result_summary",
+                        "name": "compact",
                         "in": "query"
                     }
                 ],
@@ -13274,6 +13374,9 @@ const docTemplatecontrolplane = `{
         "kanban.Card": {
             "type": "object",
             "properties": {
+                "artifact_count": {
+                    "type": "integer"
+                },
                 "artifacts": {
                     "type": "array",
                     "items": {
@@ -13307,6 +13410,9 @@ const docTemplatecontrolplane = `{
                 "description": {
                     "type": "string"
                 },
+                "done_subtask_count": {
+                    "type": "integer"
+                },
                 "execution_agent": {
                     "type": "string"
                 },
@@ -13315,6 +13421,12 @@ const docTemplatecontrolplane = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "open_blocked_by": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "origin_chat": {
                     "$ref": "#/definitions/kanban.OriginChatRef"
@@ -13349,6 +13461,9 @@ const docTemplatecontrolplane = `{
                 "status": {
                     "$ref": "#/definitions/kanban.Status"
                 },
+                "subtask_count": {
+                    "type": "integer"
+                },
                 "title": {
                     "type": "string"
                 },
@@ -13360,6 +13475,49 @@ const docTemplatecontrolplane = `{
                 },
                 "working_dir": {
                     "type": "string"
+                }
+            }
+        },
+        "kanban.CardFacets": {
+            "type": "object",
+            "properties": {
+                "assignee_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "priority_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "status_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "kanban.CardPagination": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "per_status_limit": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         },
@@ -13494,6 +13652,29 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "kanban.OverviewCounts": {
+            "type": "object",
+            "properties": {
+                "active_cards": {
+                    "type": "integer"
+                },
+                "attention_cards": {
+                    "type": "integer"
+                },
+                "status_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "total_cards": {
+                    "type": "integer"
+                },
+                "total_projects": {
+                    "type": "integer"
+                }
+            }
+        },
         "kanban.Priority": {
             "type": "string",
             "enum": [
@@ -13552,6 +13733,29 @@ const docTemplatecontrolplane = `{
                 },
                 "working_dir": {
                     "type": "string"
+                }
+            }
+        },
+        "kanban.ProjectPage": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "projects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.Project"
+                    }
+                },
+                "total": {
+                    "type": "integer"
                 }
             }
         },
@@ -17002,6 +17206,26 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "service.KanbanOverviewResponse": {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "$ref": "#/definitions/kanban.OverviewCounts"
+                },
+                "run_states": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/service.CardRunState"
+                    }
+                },
+                "spotlight_cards": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.Card"
+                    }
+                }
+            }
+        },
         "service.LogFile": {
             "type": "object",
             "properties": {
@@ -17440,6 +17664,12 @@ const docTemplatecontrolplane = `{
                     "items": {
                         "$ref": "#/definitions/kanban.Card"
                     }
+                },
+                "facets": {
+                    "$ref": "#/definitions/kanban.CardFacets"
+                },
+                "pagination": {
+                    "$ref": "#/definitions/kanban.CardPagination"
                 },
                 "project": {
                     "$ref": "#/definitions/kanban.Project"

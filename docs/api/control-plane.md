@@ -1985,7 +1985,7 @@ curl -X PATCH http://localhost:9000/settings \
 
 ## 26. Cockpit (Teams & Kanban)
 
-Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v11). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v12). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
 
 ### Team endpoints
 
@@ -2004,9 +2004,10 @@ Cockpit manages the single Team delegation DAG (`default-team`) and multi-projec
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/cockpit/kanban/projects` | list all Kanban projects (including seeded default `General`) with card status counts |
+| `GET` | `/cockpit/kanban/overview` | lightweight global Kanban overview (`counts` with `total_projects`, `active_cards`, `attention_cards`, `status_counts`; top compact `spotlight_cards` via `?spotlight_limit=`; live `run_states`) |
+| `GET` | `/cockpit/kanban/projects` | list Kanban projects (including seeded default `General`) with card status counts; supports `?q=`, `?limit=`, `?offset=`, `?include_id=`, returning `{projects, total, limit, offset, has_more}` |
 | `POST` | `/cockpit/kanban/projects` | create a Kanban project `{name, description?, working_dir?, color?}` |
-| `GET` | `/cockpit/kanban/projects/:projectId` | fetch project board (`project`, filtered `cards` supporting `?status=`, `?priority=`, `?assignee=`, `?q=`, and live `run_states` including `pending_approvals`) |
+| `GET` | `/cockpit/kanban/projects/:projectId` | fetch project board (`project`, `cards`, `pagination`, cross-filtered `facets`, and live `run_states` including `pending_approvals`); supports `?status=`, `?exclude_outcomes=`, `?priority=`, `?assignee=`, `?q=`, `?sort=`, `?dir=`, `?limit=`, `?offset=`, `?per_status_limit=`, `?compact=` |
 | `PATCH` | `/cockpit/kanban/projects/:projectId` | update project metadata or `working_dir` |
 | `DELETE` | `/cockpit/kanban/projects/:projectId` | delete a non-default project and its cards |
 | `POST` | `/cockpit/kanban/projects/:projectId/cards` | create a card `{title, description?, criteria?, assignee?, status?, priority?, parent_id?, blocked_by?, working_dir?}` (`priority`: `low` \| `medium` \| `high` \| `urgent`, default `medium`) |

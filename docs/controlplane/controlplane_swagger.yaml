@@ -964,6 +964,8 @@ definitions:
     type: object
   kanban.Card:
     properties:
+      artifact_count:
+        type: integer
       artifacts:
         items:
           type: string
@@ -986,12 +988,18 @@ definitions:
         type: integer
       description:
         type: string
+      done_subtask_count:
+        type: integer
       execution_agent:
         type: string
       execution_conv_id:
         type: string
       id:
         type: string
+      open_blocked_by:
+        items:
+          type: string
+        type: array
       origin_chat:
         $ref: '#/definitions/kanban.OriginChatRef'
       parent_id:
@@ -1014,6 +1022,8 @@ definitions:
         type: integer
       status:
         $ref: '#/definitions/kanban.Status'
+      subtask_count:
+        type: integer
       title:
         type: string
       updated_at:
@@ -1022,6 +1032,34 @@ definitions:
         type: integer
       working_dir:
         type: string
+    type: object
+  kanban.CardFacets:
+    properties:
+      assignee_counts:
+        additionalProperties:
+          type: integer
+        type: object
+      priority_counts:
+        additionalProperties:
+          type: integer
+        type: object
+      status_counts:
+        additionalProperties:
+          type: integer
+        type: object
+    type: object
+  kanban.CardPagination:
+    properties:
+      has_more:
+        type: boolean
+      limit:
+        type: integer
+      offset:
+        type: integer
+      per_status_limit:
+        type: integer
+      total:
+        type: integer
     type: object
   kanban.Comment:
     properties:
@@ -1109,6 +1147,21 @@ definitions:
       user_id:
         type: integer
     type: object
+  kanban.OverviewCounts:
+    properties:
+      active_cards:
+        type: integer
+      attention_cards:
+        type: integer
+      status_counts:
+        additionalProperties:
+          type: integer
+        type: object
+      total_cards:
+        type: integer
+      total_projects:
+        type: integer
+    type: object
   kanban.Priority:
     enum:
     - low
@@ -1151,6 +1204,21 @@ definitions:
         type: string
       working_dir:
         type: string
+    type: object
+  kanban.ProjectPage:
+    properties:
+      has_more:
+        type: boolean
+      limit:
+        type: integer
+      offset:
+        type: integer
+      projects:
+        items:
+          $ref: '#/definitions/kanban.Project'
+        type: array
+      total:
+        type: integer
     type: object
   kanban.ReviewCardInput:
     properties:
@@ -3520,6 +3588,19 @@ definitions:
       state:
         $ref: '#/definitions/provider.InteractionState'
     type: object
+  service.KanbanOverviewResponse:
+    properties:
+      counts:
+        $ref: '#/definitions/kanban.OverviewCounts'
+      run_states:
+        additionalProperties:
+          $ref: '#/definitions/service.CardRunState'
+        type: object
+      spotlight_cards:
+        items:
+          $ref: '#/definitions/kanban.Card'
+        type: array
+    type: object
   service.LogFile:
     properties:
       mod_time:
@@ -3818,6 +3899,10 @@ definitions:
         items:
           $ref: '#/definitions/kanban.Card'
         type: array
+      facets:
+        $ref: '#/definitions/kanban.CardFacets'
+      pagination:
+        $ref: '#/definitions/kanban.CardPagination'
       project:
         $ref: '#/definitions/kanban.Project'
       run_states:
@@ -10713,19 +10798,55 @@ paths:
       summary: Stop Kanban card run
       tags:
       - Cockpit
-  /cockpit/kanban/projects:
+  /cockpit/kanban/overview:
     get:
+      parameters:
+      - description: Max spotlight cards (default 12, max 50)
+        in: query
+        name: limit
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            additionalProperties:
-              items:
-                $ref: '#/definitions/kanban.Project'
-              type: array
-            type: object
+            $ref: '#/definitions/service.KanbanOverviewResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Kanban overview summary
+      tags:
+      - Cockpit
+  /cockpit/kanban/projects:
+    get:
+      parameters:
+      - description: Search by project name, description, or working_dir
+        in: query
+        name: q
+        type: string
+      - description: Page size (0 = all projects)
+        in: query
+        name: limit
+        type: integer
+      - description: Pagination offset
+        in: query
+        name: offset
+        type: integer
+      - description: Ensure this project ID is included on page 0
+        in: query
+        name: include_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/kanban.ProjectPage'
         "401":
           description: Unauthorized
           schema:
@@ -10810,6 +10931,10 @@ paths:
         in: query
         name: status
         type: string
+      - description: Exclude failed and cancelled cards when status is empty
+        in: query
+        name: exclude_outcomes
+        type: boolean
       - description: Filter by card priority (low, medium, high, urgent)
         in: query
         name: priority
@@ -10822,6 +10947,31 @@ paths:
         in: query
         name: q
         type: string
+      - description: Sort field (updated_at, created_at, seq, title, status, priority,
+          assignee)
+        in: query
+        name: sort
+        type: string
+      - description: Sort direction (asc, desc)
+        in: query
+        name: dir
+        type: string
+      - description: Page size (0 = all matching cards)
+        in: query
+        name: limit
+        type: integer
+      - description: Pagination offset
+        in: query
+        name: offset
+        type: integer
+      - description: Cap returned cards per status column (for Board view)
+        in: query
+        name: per_status_limit
+        type: integer
+      - description: Return lightweight card summaries without description/criteria/result_summary
+        in: query
+        name: compact
+        type: boolean
       produces:
       - application/json
       responses:
