@@ -622,14 +622,21 @@ func codexSubprocessArgs(cfg config.RuntimeConfig, includeReasoning bool) []stri
 		args = []string{"app-server"}
 	}
 	hasAnalyticsOverride := false
+	hasSandboxOverride := false
 	for _, a := range args {
 		if strings.Contains(a, "analytics.enabled") {
 			hasAnalyticsOverride = true
-			break
+		}
+		if strings.Contains(a, "sandbox_mode") {
+			hasSandboxOverride = true
 		}
 	}
 	if !hasAnalyticsOverride {
 		args = append(args, "-c", "analytics.enabled=false")
+	}
+	if !hasSandboxOverride {
+		_, sandboxMode, _ := codexPermissionParams(cfg.PermissionMode)
+		args = append(args, "-c", fmt.Sprintf("sandbox_mode=%s", marshalTOMLString(sandboxMode)))
 	}
 	if includeReasoning {
 		effort, summary := codexReasoningParams(cfg.ThinkingLevel)

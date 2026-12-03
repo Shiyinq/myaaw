@@ -1,8 +1,10 @@
 package workspaceguard
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -206,5 +208,35 @@ func TestBrowseRootsExcludesDesktopDocumentsAndUnreadable(t *testing.T) {
 		if got := BrowseRoots(""); len(got) != 0 {
 			t.Fatalf("expected unreadable configured root to be skipped, got %+v", got)
 		}
+	}
+}
+
+func TestSharedKanbanDirAllowedWhileOtherAgentsStayBlocked(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MYAAW_ALLOW_HOST_DIRS", "0")
+	t.Setenv("MYAAW_WORKSPACE_ROOTS", "")
+
+	sharedKanban := filepath.Join(tmpHome, ".myaaw", "shared", "kanban", "proj-123")
+	if err := os.MkdirAll(sharedKanban, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	otherAgentWS := filepath.Join(tmpHome, ".myaaw", "agents", "alpha", "home", "workspace")
+	if err := os.MkdirAll(otherAgentWS, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cpDir := filepath.Join(tmpHome, ".myaaw", "controlplane")
+	if err := os.MkdirAll(cpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := ValidateDir("beta", sharedKanban); err != nil || !strings.HasSuffix(got, filepath.Join(".myaaw", "shared", "kanban", "proj-123")) {
+		t.Fatalf("expected shared kanban dir to be allowed, got (%q, %v)", got, err)
+	}
+	if _, err := ValidateDir("beta", otherAgentWS); !errors.Is(err, ErrForbiddenPath) {
+		t.Fatalf("expected sibling agent workspace to stay blocked, got %v", err)
+	}
+	if _, err := ValidateDir("beta", cpDir); !errors.Is(err, ErrForbiddenPath) {
+		t.Fatalf("expected controlplane dir to stay blocked, got %v", err)
 	}
 }

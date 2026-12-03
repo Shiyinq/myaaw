@@ -305,6 +305,10 @@ func TestBuildUserMessageTagsTriggerTurns(t *testing.T) {
 }
 
 func TestBuildUserMessageWrapsUploadPathsInAttachedBlock(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	svc := &BotServiceImpl{llmProvider: provider.NewOpenAIProvider("http://127.0.0.1:1", "sk-test", "test-model")}
 
 	uploads := []provider.Upload{
@@ -394,6 +398,10 @@ func TestBuildConversationMessagesStoresUploads(t *testing.T) {
 }
 
 func TestBuildUserMessageImagesWithoutText(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	svc := &BotServiceImpl{llmProvider: provider.NewOpenAIProvider("http://127.0.0.1:1", "sk-test", "test-model")}
 
 	msg := svc.buildUserMessage(&channel.IncomingMessage{Images: []string{"AAAA"}}, nil)

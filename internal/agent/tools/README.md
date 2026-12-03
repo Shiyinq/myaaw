@@ -70,6 +70,14 @@ The Myaaw Tools package contains a set of specialized tools that can be used wit
 - Atomic single-use locking and structured `<interaction>` round-trips across WebUI (DM & Group), Telegram, Discord, and CLI
 - Reuses the `@attach(...)` local path sandbox; see [Extra Messages Guide](../../../docs/agents/extra-messages.md)
 
+### 9. [Kanban Tool](./kanban/README.md)
+
+**Function**: `kanban`
+
+- Manage Cockpit Kanban projects and task cards for multi-agent Team delegation, subtasks (`parent_id`), default parallel execution (with agentic `blocked_by` self-blocking), review gates, and lateral teammate questions
+- Works identically from native agents and external CLI runtimes via `myaaw mcp-bridge` (`mcp:myaaw:kanban`), writing directly to `~/.myaaw/controlplane/controlplane.db` (SQLite WAL)
+- Auto-captures caller identity, `origin_chat_ref`, and `working_dir` from the active turn; see [Multi-Agent Teams & Kanban](../../../docs/agents/teams-and-kanban.md)
+
 ## Tool Integration
 
 ### Factory Pattern

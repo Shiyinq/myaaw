@@ -21,9 +21,10 @@ import (
 // ProxyService forwards chat requests from the control plane to the selected
 // agent server. Streaming responses are relayed chunk by chunk.
 type ProxyService struct {
-	agents *AgentService
-	groups *GroupService
-	client *http.Client
+	agents  *AgentService
+	groups  *GroupService
+	cockpit *CockpitService
+	client  *http.Client
 }
 
 func NewProxyService(agents *AgentService) *ProxyService {
@@ -37,6 +38,12 @@ func NewProxyService(agents *AgentService) *ProxyService {
 // group status and message previews stay updated across all dashboard routes.
 func (p *ProxyService) SetGroups(groups *GroupService) {
 	p.groups = groups
+}
+
+// SetCockpit wires CockpitService into the multiplexed GET /events stream so
+// Teams and Kanban boards update live across open dashboard tabs.
+func (p *ProxyService) SetCockpit(cockpit *CockpitService) {
+	p.cockpit = cockpit
 }
 
 func (p *ProxyService) Chat(c fiber.Ctx, agentName string, userID int) error {
@@ -135,6 +142,36 @@ func (p *ProxyService) EventsAll(c fiber.Ctx, agentNames []string) error {
 							continue
 						}
 						block := []byte(fmt.Sprintf("event: group.updated\ndata: %s\n\n", encoded))
+						select {
+						case out <- block:
+						case <-ctx.Done():
+							return
+						}
+					}
+				}
+			}()
+		}
+		if p.cockpit != nil {
+			cockpitCh, unsubCockpit := p.cockpit.SubscribeGlobal()
+			defer unsubCockpit()
+			go func() {
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case ev, ok := <-cockpitCh:
+						if !ok {
+							return
+						}
+						encoded, err := json.Marshal(ev.Data)
+						if err != nil {
+							continue
+						}
+						eventName := ev.Name
+						if eventName == "" {
+							eventName = "kanban.updated"
+						}
+						block := []byte(fmt.Sprintf("event: %s\ndata: %s\n\n", eventName, encoded))
 						select {
 						case out <- block:
 						case <-ctx.Done():

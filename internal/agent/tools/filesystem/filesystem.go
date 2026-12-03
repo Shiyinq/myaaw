@@ -157,6 +157,9 @@ func configureAllowedDirectories(agentRoot, cwd string) string {
 
 	defaultBaseDir = agentHome
 	allowedDirectories = []string{agentHome, agentUser, agentSkills, agentJobs}
+	if sharedDir, err := agentdir.SharedDir(); err == nil && sharedDir != "" {
+		allowedDirectories = append(allowedDirectories, sharedDir)
+	}
 
 	projectRoot := detectProjectRoot(cwd)
 	if homeDir, err := os.UserHomeDir(); err == nil && filepath.Clean(projectRoot) == filepath.Clean(homeDir) {
@@ -259,10 +262,13 @@ func SetProjectDirectory(dir string) error {
 	}
 
 	// Keep agents isolated: never register another agent's directory as a
-	// project, even if the user launches chat from inside it.
+	// project, even if the user launches chat from inside it. ~/.myaaw/shared is
+	// explicitly allowed for cross-agent collaboration.
 	if myaawRoot, err := agentdir.MyaawRoot(); err == nil {
 		activeRoot, activeErr := agentdir.ActiveRoot()
-		if activeErr == nil && isWithinBase(myaawRoot, absDir) && !isWithinBase(activeRoot, absDir) {
+		sharedDir, _ := agentdir.SharedDir()
+		inShared := sharedDir != "" && isWithinBase(sharedDir, absDir)
+		if activeErr == nil && isWithinBase(myaawRoot, absDir) && !isWithinBase(activeRoot, absDir) && !inShared {
 			return fmt.Errorf("refusing to use another agent's directory as a project root")
 		}
 	}

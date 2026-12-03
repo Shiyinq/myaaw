@@ -25,23 +25,23 @@ func NewApp() (*fiber.App, error) {
 }
 
 func newApp(version string) (*fiber.App, error) {
-	app, _, _, _, err := newAppWithServices(version)
+	app, _, _, _, _, err := newAppWithServices(version)
 	return app, err
 }
 
-func newAppWithServices(version string) (*fiber.App, *service.GroupService, *service.RuntimeManageService, *service.ConfigService, error) {
+func newAppWithServices(version string) (*fiber.App, *service.GroupService, *service.RuntimeManageService, *service.ConfigService, *service.CockpitService, error) {
 	if err := agentdir.EnsureLayout(); err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 
 	cpdb, err := service.OpenControlPlaneDB()
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	auth, err := service.NewAuthServiceWithDB(cpdb)
 	if err != nil {
 		_ = cpdb.Close()
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	agents := service.NewAgentService()
 	proxy := service.NewProxyService(agents)
@@ -61,11 +61,17 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 	backups := service.NewBackupService(serverSvc)
 	groupsSvc := service.NewGroupServiceWithDB(cpdb, agents)
 	runtimeMgr := service.NewRuntimeManageService(cpdb, agents)
+	cockpitSvc := service.NewCockpitServiceWithDB(cpdb, agents, auth)
 	agents.SetRuntimeManager(runtimeMgr)
+	agents.SetOnDelete(func(name string) {
+		_ = cockpitSvc.RemoveAgent(name)
+	})
 	configSvc.SetRuntimeManager(runtimeMgr)
 	proxy.SetGroups(groupsSvc)
+	proxy.SetCockpit(cockpitSvc)
 	h := handler.New(auth, agents, proxy, files, projects, configSvc, conversations, logs, serverSvc, cronSvc, skillsSvc, toolsSvc, contactsSvc, observabilitySvc, approvalsSvc, terminals, backups, groupsSvc)
 	h.SetRuntimeManager(runtimeMgr)
+	h.SetCockpit(cockpitSvc)
 
 	app := fiber.New(fiber.Config{
 		AppName:   "myaaw api",
@@ -293,17 +299,43 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 	app.Get("/groups/:id/uploads/:msgId/:file", h.DownloadGroupUpload)
 	app.Get("/groups/:id/stream", h.StreamGroup)
 
-	return app, groupsSvc, runtimeMgr, configSvc, nil
+	// Cockpit: single Team delegation map and multi-project autonomous Kanban.
+	app.Get("/cockpit/teams", h.GetCockpitTeam)
+	app.Patch("/cockpit/teams/settings", h.UpdateCockpitTeamSettings)
+	app.Put("/cockpit/teams/nodes/:nodeId", h.UpsertCockpitTeamNode)
+	app.Delete("/cockpit/teams/nodes/:nodeId", h.DeleteCockpitTeamNode)
+	app.Patch("/cockpit/teams/layout", h.SaveCockpitTeamLayout)
+	app.Post("/cockpit/teams/edges", h.CreateCockpitTeamEdge)
+	app.Patch("/cockpit/teams/edges/:edgeId", h.UpdateCockpitTeamEdge)
+	app.Delete("/cockpit/teams/edges/:edgeId", h.DeleteCockpitTeamEdge)
+
+	app.Get("/cockpit/kanban/overview", h.GetKanbanOverview)
+	app.Get("/cockpit/kanban/projects", h.ListKanbanProjects)
+	app.Post("/cockpit/kanban/projects", h.CreateKanbanProject)
+	app.Get("/cockpit/kanban/projects/:projectId", h.GetKanbanProject)
+	app.Patch("/cockpit/kanban/projects/:projectId", h.UpdateKanbanProject)
+	app.Delete("/cockpit/kanban/projects/:projectId", h.DeleteKanbanProject)
+	app.Post("/cockpit/kanban/projects/:projectId/cards", h.CreateKanbanCard)
+	app.Get("/cockpit/kanban/cards/:cardId", h.GetKanbanCard)
+	app.Patch("/cockpit/kanban/cards/:cardId", h.UpdateKanbanCard)
+	app.Delete("/cockpit/kanban/cards/:cardId", h.DeleteKanbanCard)
+	app.Post("/cockpit/kanban/cards/:cardId/review", h.ReviewKanbanCard)
+	app.Post("/cockpit/kanban/cards/:cardId/comments", h.AddKanbanCardComment)
+	app.Post("/cockpit/kanban/cards/:cardId/dispatch", h.DispatchKanbanCard)
+	app.Post("/cockpit/kanban/cards/:cardId/stop", h.StopKanbanCard)
+
+	return app, groupsSvc, runtimeMgr, configSvc, cockpitSvc, nil
 }
 
 func Run(addr, version string) error {
-	app, groupsSvc, runtimeMgr, configSvc, err := newAppWithServices(version)
+	app, groupsSvc, runtimeMgr, configSvc, cockpitSvc, err := newAppWithServices(version)
 	if err != nil {
 		return err
 	}
 	bridgeCtx, cancelBridge := context.WithCancel(context.Background())
 	defer cancelBridge()
 	groupsSvc.StartEventBridge(bridgeCtx)
+	cockpitSvc.StartDispatcher(bridgeCtx)
 	runtimeMgr.Warmup(bridgeCtx)
 	configSvc.WarmupProviderModels(bridgeCtx)
 	return app.Listen(addr)

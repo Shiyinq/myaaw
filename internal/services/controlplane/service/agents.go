@@ -42,6 +42,7 @@ type AgentInfo struct {
 type AgentService struct {
 	reachTimeout time.Duration
 	runtimeMgr   *RuntimeManageService
+	onDelete     func(string)
 }
 
 func NewAgentService() *AgentService {
@@ -52,6 +53,12 @@ func NewAgentService() *AgentService {
 // can inherit global runtime defaults stored in controlplane.db.
 func (s *AgentService) SetRuntimeManager(mgr *RuntimeManageService) {
 	s.runtimeMgr = mgr
+}
+
+// SetOnDelete registers a cleanup callback invoked after an agent is removed
+// (used by Cockpit Teams to drop deleted agent nodes and edges).
+func (s *AgentService) SetOnDelete(fn func(string)) {
+	s.onDelete = fn
 }
 
 // Delete removes an agent directory and unregisters it. The default agent is
@@ -95,7 +102,13 @@ func (s *AgentService) Delete(name string) error {
 	if err := os.RemoveAll(root); err != nil {
 		return err
 	}
-	return agentdir.UnregisterAgent(name)
+	if err := agentdir.UnregisterAgent(name); err != nil {
+		return err
+	}
+	if s.onDelete != nil {
+		s.onDelete(name)
+	}
+	return nil
 }
 
 // SetDefault marks an initialized agent as the registry default.

@@ -1,52 +1,15 @@
-<script lang="ts" module>
-	const MORE_ROUTE_PREFIXES = [
-		'/app/dashboard',
-		'/app/contacts',
-		'/app/terminal',
-		'/app/providers',
-		'/app/channels',
-		'/app/config',
-		'/app/server',
-		'/app/logs',
-		'/app/backups',
-		'/app/approvals',
-		'/app/observability'
-	];
-
-	/** True when `pathname` is one of the shared Configure / Operations / utility routes. */
-	export function isAgentMoreRoute(pathname: string): boolean {
-		return MORE_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
-	}
-</script>
-
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
-		Activity,
-		Archive,
-		Bot,
-		Brain,
-		Clock,
-		Cpu,
-		FolderOpen,
-		Layers,
-		LayoutDashboard,
 		MessageSquarePlus,
 		MessagesSquare,
 		Play,
-		Puzzle,
-		Radio,
 		RotateCw,
-		ScrollText,
-		Server,
-		Settings2,
-		ShieldCheck,
 		SlidersHorizontal,
-		Square,
-		SquareTerminal,
-		Wrench
+		Square
 	} from 'lucide-svelte';
+	import { agentWorkspaceLinks, agentMenuGroups, agentPageHref } from '$lib/utils/agentNav';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { agentSelection, toastStore } from '$lib/stores';
 	import { serverStore } from '$lib/stores/server.svelte';
@@ -68,6 +31,8 @@
 		includeChatLink?: boolean;
 		/** Show `Start` / `Restart` / `Stop` daemon controls. */
 		includeServerControls?: boolean;
+		/** Show the agent pages and Reconfigure below the chat and daemon actions. */
+		includeNavigation?: boolean;
 		/**
 		 * Show workspace links (`Context`, `Artifacts`, `Schedule`, `Plugins`, `Files`)
 		 * that Classic mode does not display in its sidebar.
@@ -96,6 +61,7 @@
 		includeChatActions = false,
 		includeChatLink = false,
 		includeServerControls = false,
+		includeNavigation = true,
 		includeWorkspaceLinks = false,
 		includeUtilityLinks = false,
 		passAgentParam = false,
@@ -112,52 +78,16 @@
 	const path = $derived(page.url.pathname);
 
 	const workspaceItems = $derived(
-		includeWorkspaceLinks
-			? [
-					{ href: '/app/dashboard', label: t('myaaw.nav.dashboard'), icon: LayoutDashboard },
-					{ href: '/app/context', label: t('myaaw.nav.context'), icon: Brain },
-					{ href: '/app/artifacts', label: t('myaaw.nav.artifacts'), icon: Layers },
-					{ href: '/app/schedule', label: t('myaaw.nav.schedule'), icon: Clock },
-					{ href: '/app/plugins', label: t('myaaw.plugins.title'), icon: Puzzle },
-					{ href: '/app/files', label: t('myaaw.nav.files'), icon: FolderOpen },
-					{ href: '/app/contacts', label: t('myaaw.nav.contacts'), icon: Bot },
-					{ href: '/app/terminal', label: t('myaaw.nav.terminal'), icon: SquareTerminal }
-				]
-			: includeUtilityLinks
-				? [
-						{ href: '/app/dashboard', label: t('myaaw.nav.dashboard'), icon: LayoutDashboard },
-						{ href: '/app/artifacts', label: t('myaaw.nav.artifacts'), icon: Layers },
-						{ href: '/app/schedule', label: t('myaaw.nav.schedule'), icon: Clock },
-						{ href: '/app/plugins', label: t('myaaw.plugins.title'), icon: Puzzle },
-						{ href: '/app/contacts', label: t('myaaw.nav.contacts'), icon: Bot },
-						{ href: '/app/terminal', label: t('myaaw.nav.terminal'), icon: SquareTerminal }
-					]
-				: [
-						{ href: '/app/dashboard', label: t('myaaw.nav.dashboard'), icon: LayoutDashboard },
-						{ href: '/app/contacts', label: t('myaaw.nav.contacts'), icon: Bot },
-						{ href: '/app/terminal', label: t('myaaw.nav.terminal'), icon: SquareTerminal }
-					]
+		agentWorkspaceLinks.filter(
+			(link) =>
+				!link.extra || includeWorkspaceLinks || (includeUtilityLinks && link.extra === 'utility')
+		)
 	);
-
-	const configureItems = $derived([
-		{ href: '/app/providers', label: t('myaaw.nav.providers'), icon: Cpu },
-		{ href: '/app/channels', label: t('myaaw.nav.channels'), icon: Radio },
-		{ href: '/app/config', label: t('myaaw.nav.config'), icon: SlidersHorizontal }
-	]);
-
-	const operationItems = $derived([
-		{ href: '/app/server', label: t('myaaw.nav.server'), icon: Server },
-		{ href: '/app/logs', label: t('myaaw.nav.logs'), icon: ScrollText },
-		{ href: '/app/backups', label: t('myaaw.nav.backups'), icon: Archive },
-		{ href: '/app/approvals', label: t('myaaw.nav.approvals'), icon: ShieldCheck },
-		{ href: '/app/observability', label: t('myaaw.nav.observability'), icon: Activity }
-	]);
 
 	function navigateTo(href: string) {
 		if (passAgentParam && agent) {
 			agentSelection.select(agent);
-			const sep = href.includes('?') ? '&' : '?';
-			void goto(`${href}${sep}agent=${encodeURIComponent(agent)}`);
+			void goto(agentPageHref(href, agent));
 		} else {
 			void goto(href);
 		}
@@ -258,64 +188,51 @@
 	{/if}
 {/if}
 
-{#if includeChatActions || (includeServerControls && agent)}
-	<DropdownMenu.Separator />
-{/if}
+{#if includeNavigation}
+	{#if includeChatActions || (includeServerControls && agent)}
+		<DropdownMenu.Separator />
+	{/if}
 
-{#each workspaceItems as item (item.href)}
-	{@const Icon = item.icon}
-	{@const active = !passAgentParam && path.startsWith(item.href)}
-	<DropdownMenu.Item
-		onclick={() => navigateTo(item.href)}
-		class={active ? 'gap-2 bg-accent font-medium text-accent-foreground' : 'gap-2'}
-	>
-		<Icon class="h-3.5 w-3.5" />
-		{item.label}
-	</DropdownMenu.Item>
-{/each}
+	{#each workspaceItems as item (item.href)}
+		{@const Icon = item.icon}
+		{@const active = !passAgentParam && path.startsWith(item.href)}
+		<DropdownMenu.Item
+			onclick={() => navigateTo(item.href)}
+			class={active ? 'gap-2 bg-accent font-medium text-accent-foreground' : 'gap-2'}
+		>
+			<Icon class="h-3.5 w-3.5" />
+			{t(item.label)}
+		</DropdownMenu.Item>
+	{/each}
 
-<DropdownMenu.Sub>
-	<DropdownMenu.SubTrigger class="gap-2">
-		<Settings2 class="h-3.5 w-3.5" />
-		{t('myaaw.nav.group_configure')}
-	</DropdownMenu.SubTrigger>
-	<DropdownMenu.SubContent class="w-44">
-		{#each configureItems as item (item.href)}
-			{@const Icon = item.icon}
-			<DropdownMenu.Item onclick={() => navigateTo(item.href)} class="gap-2">
-				<Icon class="h-3.5 w-3.5" />
-				{item.label}
-			</DropdownMenu.Item>
-		{/each}
-	</DropdownMenu.SubContent>
-</DropdownMenu.Sub>
+	{#each agentMenuGroups as group (group.label)}
+		<DropdownMenu.Sub>
+			<DropdownMenu.SubTrigger class="gap-2">
+				<group.icon class="h-3.5 w-3.5" />
+				{t(group.label)}
+			</DropdownMenu.SubTrigger>
+			<DropdownMenu.SubContent class="w-44">
+				{#each group.items as item (item.href)}
+					<DropdownMenu.Item onclick={() => navigateTo(item.href)} class="gap-2">
+						<item.icon class="h-3.5 w-3.5" />
+						{t(item.label)}
+					</DropdownMenu.Item>
+				{/each}
+			</DropdownMenu.SubContent>
+		</DropdownMenu.Sub>
+	{/each}
 
-<DropdownMenu.Sub>
-	<DropdownMenu.SubTrigger class="gap-2">
-		<Wrench class="h-3.5 w-3.5" />
-		{t('myaaw.nav.group_operations')}
-	</DropdownMenu.SubTrigger>
-	<DropdownMenu.SubContent class="w-44">
-		{#each operationItems as item (item.href)}
-			{@const Icon = item.icon}
-			<DropdownMenu.Item onclick={() => navigateTo(item.href)} class="gap-2">
-				<Icon class="h-3.5 w-3.5" />
-				{item.label}
-			</DropdownMenu.Item>
-		{/each}
-	</DropdownMenu.SubContent>
-</DropdownMenu.Sub>
-
-{#if agent}
-	<DropdownMenu.Separator />
-	<DropdownMenu.Item
-		onclick={() => {
-			void goto(`/app/new?agent=${encodeURIComponent(agent)}`);
-			onNavigate?.();
-		}}
-		class="gap-2"
-	>
-		<SlidersHorizontal class="h-3.5 w-3.5" />
-		{t('myaaw.bots.reconfigure')}
-	</DropdownMenu.Item>
+	{#if agent}
+		<DropdownMenu.Separator />
+		<DropdownMenu.Item
+			onclick={() => {
+				void goto(agentPageHref('/app/new', agent));
+				onNavigate?.();
+			}}
+			class="gap-2"
+		>
+			<SlidersHorizontal class="h-3.5 w-3.5" />
+			{t('myaaw.bots.reconfigure')}
+		</DropdownMenu.Item>
+	{/if}
 {/if}

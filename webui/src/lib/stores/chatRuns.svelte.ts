@@ -48,7 +48,7 @@ export interface ChatItem extends TimelineItem {
 	 * heartbeat tick, or a finished sub-agent. The stored text carries a
 	 * model-only <trigger> block; the row shows a badge and hides the block.
 	 */
-	trigger?: 'cron' | 'heartbeat' | 'subagent';
+	trigger?: 'cron' | 'heartbeat' | 'subagent' | 'kanban';
 	/**
 	 * Set when the user turn originated from clicking an interactive extra_messages
 	 * block (button, quick reply, form, or checklist).

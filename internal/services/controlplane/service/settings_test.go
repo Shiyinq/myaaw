@@ -146,6 +146,46 @@ func TestAuthServiceUpdateSettingsPersistsAndNormalizes(t *testing.T) {
 	}
 }
 
+func TestSettingsShowAppNavRailDefaultsOffAndPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "controlplane.db")
+	auth, err := NewAuthServiceAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer auth.Close()
+	if auth.Settings().ShowAppNavRail {
+		t.Fatal("show_app_nav_rail must default to false")
+	}
+	// Existing settings written before the rail was introduced.
+	if _, err := auth.db.DB().Exec(`UPDATE settings SET data_json = '{"locale":"id"}' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.loadOrSeedSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if got := auth.Settings(); got.Locale != "id" || got.ShowAppNavRail {
+		t.Fatalf("legacy settings lost the saved locale or mini rail default: %+v", got)
+	}
+
+	on, err := auth.UpdateSettings(SettingsPatch{ShowAppNavRail: boolPtr(true)})
+	if err != nil || !on.ShowAppNavRail {
+		t.Fatalf("show mini rail: shown=%v err=%v", on.ShowAppNavRail, err)
+	}
+	// An unrelated patch must not flip it back.
+	if kept, err := auth.UpdateSettings(SettingsPatch{Density: strPtr("compact")}); err != nil || !kept.ShowAppNavRail {
+		t.Fatalf("unrelated patch changed show_app_nav_rail: shown=%v err=%v", kept.ShowAppNavRail, err)
+	}
+
+	reloaded, err := NewAuthServiceAt(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	defer reloaded.Close()
+	if !reloaded.Settings().ShowAppNavRail {
+		t.Fatal("show_app_nav_rail=true was not persisted")
+	}
+}
+
 func TestBotsSidebarConfigNormalizationAndPersistence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "controlplane.db")
 	auth, err := NewAuthServiceAt(path)

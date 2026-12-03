@@ -24,9 +24,14 @@ definitions:
       scope:
         description: |-
           Scope optionally isolates a session from the default DM/API list, e.g.
-          "group:<group_id>" for control-plane multi-agent group chats.
+          "group:<group_id>" or "kanban:<project_id>:<card_seq>".
         type: string
       text:
+        type: string
+      trigger_type:
+        description: |-
+          TriggerType optionally tags autonomous background runs (e.g. "kanban") so
+          the agent wraps the prompt in a <trigger kind="..."> block.
         type: string
       user_id:
         type: integer
@@ -413,9 +418,10 @@ paths:
       - API
   /api/events:
     get:
-      description: A `conversation.updated` event is emitted when a cron, heartbeat,
-        or sub-agent turn lands. The payload names the conversation; read it for the
-        transcript. A `HEARTBEAT_OK` turn is not stored, so it emits nothing.
+      description: Server-Sent Events emitting `agent.activity` (initial snapshot
+        and live turn start/finish transitions), `conversation.updated` when a cron/heartbeat/sub-agent
+        turn lands, and `approval.required`/`approval.resolved` for gated tool calls.
+        A `HEARTBEAT_OK` turn is not stored, so it emits no `conversation.updated`.
       produces:
       - text/event-stream
       responses:

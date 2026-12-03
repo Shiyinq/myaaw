@@ -4,7 +4,6 @@
 	import { goto } from '$app/navigation';
 	import { FolderGit2, History, MessageSquarePlus } from 'lucide-svelte';
 	import ConversationList from '$lib/components/app/ConversationList.svelte';
-	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
 	import SidebarAgent from '$lib/components/app/SidebarAgent.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
 	import ClassicAgentMenu from '$lib/components/classic/ClassicAgentMenu.svelte';
@@ -50,6 +49,11 @@
 	$effect(() => {
 		const target = compact;
 		if (target === contentCompact) return;
+		// Expanding swaps immediately; collapsing waits for the width transition.
+		if (!target) {
+			contentCompact = false;
+			return;
+		}
 		const timer = setTimeout(() => (contentCompact = target), 200);
 		return () => clearTimeout(timer);
 	});
@@ -194,5 +198,3 @@
 		{/if}
 	</div>
 {/if}
-
-<SidebarAccount {compact} />

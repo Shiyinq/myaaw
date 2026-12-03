@@ -8,6 +8,7 @@
 		FolderInput,
 		FolderPlus,
 		Loader2,
+		PanelsTopLeft,
 		Pencil,
 		Pin,
 		PinOff,
@@ -351,6 +352,11 @@
 			const server = entry.chat_name?.trim() || t('myaaw.conversations.discord');
 			const channel = entry.topic_name?.trim();
 			return channel ? `${server} › #${channel}` : server;
+		}
+
+		if (parts[0] === 'kanban') {
+			const seq = parts[2]?.trim();
+			return seq ? `${t('myaaw.cockpit.kanban')} #${seq}` : t('myaaw.cockpit.kanban');
 		}
 
 		if (parts[0] !== 'tg') return entry.chat_name?.trim() || scope;
@@ -698,6 +704,8 @@
 							>
 								{#if entry.scope.startsWith('dc:')}
 									<DiscordIcon class="h-2.5 w-2.5 shrink-0" />
+								{:else if entry.scope.startsWith('kanban:')}
+									<PanelsTopLeft class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 								{:else}
 									<Send class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 								{/if}

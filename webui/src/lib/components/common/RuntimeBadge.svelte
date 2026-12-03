@@ -4,8 +4,8 @@
 	interface Props {
 		runtimeType?: string;
 		runtimePreset?: string;
-		/** `sm` fits 36–40px sidebar icons; `md` fits 52px BotsHome cards; `lg` fits Settings cards. */
-		size?: 'sm' | 'md' | 'lg';
+		/** `xs` fits 18–24px inline avatars; `sm` fits 36–40px sidebar icons; `md` fits 52px BotsHome cards; `lg` fits Settings cards. */
+		size?: 'xs' | 'sm' | 'md' | 'lg';
 		/** Render as an inline rounded icon tile instead of an absolute corner badge. */
 		inline?: boolean;
 		class?: string;
@@ -62,11 +62,31 @@
 	});
 
 	const badgeSize = $derived(
-		size === 'lg' ? 'h-9 w-9' : size === 'md' ? 'h-5.5 w-5.5' : 'h-4.5 w-4.5'
+		size === 'lg'
+			? 'h-9 w-9'
+			: size === 'md'
+				? 'h-5.5 w-5.5'
+				: size === 'xs'
+					? 'h-3 w-3'
+					: 'h-4.5 w-4.5'
 	);
-	const iconSize = $derived(size === 'lg' ? 'h-5 w-5' : size === 'md' ? 'h-3.5 w-3.5' : 'h-3 w-3');
+	const iconSize = $derived(
+		size === 'lg'
+			? 'h-5 w-5'
+			: size === 'md'
+				? 'h-3.5 w-3.5'
+				: size === 'xs'
+					? 'h-2 w-2'
+					: 'h-3 w-3'
+	);
 	const piIconSize = $derived(
-		size === 'lg' ? 'h-4.5 w-4.5' : size === 'md' ? 'h-3 w-3' : 'h-2.5 w-2.5'
+		size === 'lg'
+			? 'h-4.5 w-4.5'
+			: size === 'md'
+				? 'h-3 w-3'
+				: size === 'xs'
+					? 'h-1.5 w-1.5'
+					: 'h-2.5 w-2.5'
 	);
 	const badgeSurface = $derived.by(() => {
 		if (key === 'opencode') return 'bg-[#131010] text-white';
@@ -82,7 +102,9 @@
 		class={cn(
 			inline
 				? 'grid shrink-0 place-items-center overflow-hidden rounded-xl border border-border/70 shadow-xs'
-				: 'pointer-events-none absolute -top-1 -left-1 z-10 grid place-items-center overflow-hidden rounded-full shadow-xs ring-2 ring-card',
+				: size === 'xs'
+					? 'pointer-events-none absolute -top-1 -left-1 z-10 grid place-items-center overflow-hidden rounded-full shadow-xs ring-1 ring-card'
+					: 'pointer-events-none absolute -top-1 -left-1 z-10 grid place-items-center overflow-hidden rounded-full shadow-xs ring-2 ring-card',
 			badgeSurface,
 			badgeSize,
 			className

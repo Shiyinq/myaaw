@@ -9,11 +9,13 @@
 	interface Props {
 		/** Icon-only rail: the wordmark fades out and a re-expand handle appears. */
 		compact?: boolean;
+		/** Optional compact badge displayed beside the Myaaw wordmark (e.g. "Cockpit"). */
+		badge?: string;
 		/** Dismisses the phone drawer; desktop never shows the close button. */
 		onClose: () => void;
 	}
 
-	let { compact = false, onClose }: Props = $props();
+	let { compact = false, badge = '', onClose }: Props = $props();
 </script>
 
 <!--
@@ -38,11 +40,25 @@
 		</div>
 		<div
 			class={[
-				'flex min-w-0 flex-col overflow-hidden leading-tight whitespace-nowrap transition-all duration-200',
+				'flex min-w-0 flex-col justify-center overflow-hidden whitespace-nowrap transition-all duration-200',
 				compact ? 'max-w-0 opacity-0 delay-0' : 'max-w-44 opacity-100 delay-200'
 			]}
 		>
-			<span class="text-2xl font-bold tracking-tight">Myaaw</span>
+			<span
+				class={[
+					'font-bold tracking-tight text-foreground',
+					badge ? 'text-lg leading-none' : 'text-2xl leading-tight'
+				]}
+			>
+				Myaaw
+			</span>
+			{#if badge}
+				<span
+					class="mt-1 text-[10px] leading-none font-semibold tracking-[0.16em] text-muted-foreground uppercase"
+				>
+					{badge}
+				</span>
+			{/if}
 		</div>
 	</a>
 	<button

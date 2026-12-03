@@ -21,6 +21,7 @@ const (
 	TriggerCron      = "cron"
 	TriggerHeartbeat = "heartbeat"
 	TriggerSubagent  = "subagent"
+	TriggerKanban    = "kanban"
 
 	// TriggerBlockOpen starts the block. The kind travels as an attribute so a
 	// client can draw a label without knowing the wording.
@@ -51,12 +52,17 @@ const (
 
 	// The sub-agent copy is deliberately unchanged from the pre-tag wording.
 	subagentInstruction = `(NOTE: The user does NOT see this trigger message. A background sub-agent has completed its task. Review its report below, inform the user about the completion, and summarize the key findings/results. If you started multiple sub-agents, check the batch progress.)`
+
+	kanbanInstruction = `Autonomous Cockpit Kanban turn. The user does not see this trigger block.
+- Follow the Kanban event instructions below carefully using the ` + "`kanban`" + ` tool.
+- When executing or reviewing a card, always persist your outcome via ` + "`kanban`" + ` (` + "`submit_result`" + `, ` + "`review_card`" + `, or ` + "`move_status`" + `).
+- When reporting a completed delegated card back to the user's origin chat, deliver a concise, clear summary in the user's language without mentioning this internal trigger block.`
 )
 
 // IsTriggerKind reports whether kind is one the block understands.
 func IsTriggerKind(kind string) bool {
 	switch kind {
-	case TriggerCron, TriggerHeartbeat, TriggerSubagent:
+	case TriggerCron, TriggerHeartbeat, TriggerSubagent, TriggerKanban:
 		return true
 	}
 	return false
@@ -71,6 +77,8 @@ func TriggerInstruction(kind string) string {
 		return heartbeatInstruction
 	case TriggerSubagent:
 		return subagentInstruction
+	case TriggerKanban:
+		return kanbanInstruction
 	}
 	return ""
 }

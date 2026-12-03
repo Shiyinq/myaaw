@@ -254,11 +254,16 @@ func (r *codexRuntime) RunEvents(
 	)
 	defer proc.setHandlers(nil, nil)
 
+	approvalPolicy, _, turnSandboxPolicy := codexPermissionParams(r.cfg.PermissionMode)
 	startParams := map[string]any{
-		"threadId": proc.sessionID,
+		"threadId":       proc.sessionID,
+		"approvalPolicy": approvalPolicy,
 		"input": []map[string]any{
 			{"type": "text", "text": promptText},
 		},
+	}
+	if turnSandboxPolicy != nil {
+		startParams["sandboxPolicy"] = turnSandboxPolicy
 	}
 	if model := strings.TrimSpace(r.cfg.Model); model != "" {
 		startParams["model"] = model
@@ -393,10 +398,15 @@ func (r *codexRuntime) acquireThread(ctx context.Context, convKey string, cfg ag
 	}
 	_ = proc.notify("initialized", map[string]any{})
 
+	approvalPolicy, sandboxMode, _ := codexPermissionParams(r.cfg.PermissionMode)
+
 	resumed := false
 	if wantResume && cfg.ExternalSessionID != "" {
 		if raw, err := proc.call(ctx, "thread/resume", map[string]any{
-			"threadId": cfg.ExternalSessionID,
+			"threadId":       cfg.ExternalSessionID,
+			"cwd":            cwd,
+			"approvalPolicy": approvalPolicy,
+			"sandbox":        sandboxMode,
 		}); err == nil {
 			var info struct {
 				Model string `json:"model"`
@@ -411,13 +421,10 @@ func (r *codexRuntime) acquireThread(ctx context.Context, convKey string, cfg ag
 	}
 
 	if !resumed {
-		approvalPolicy := "on-request"
-		if r.cfg.PermissionMode == config.PermissionModeAuto {
-			approvalPolicy = "never"
-		}
 		threadParams := map[string]any{
 			"cwd":            cwd,
 			"approvalPolicy": approvalPolicy,
+			"sandbox":        sandboxMode,
 		}
 		if model := strings.TrimSpace(r.cfg.Model); model != "" {
 			threadParams["model"] = model
@@ -476,6 +483,21 @@ func (r *codexRuntime) evictThread(convKey string, proc *acpProcess) {
 		delete(r.sessions, convKey)
 	}
 	r.poolMu.Unlock()
+}
+
+// codexPermissionParams maps Myaaw's runtime.permission_mode to Codex
+// app-server's approvalPolicy, thread SandboxMode, and optional turn
+// SandboxPolicy override so Full Access ("auto") actually grants
+// danger-full-access instead of falling back to Codex's read-only default.
+func codexPermissionParams(mode string) (approvalPolicy string, sandboxMode string, turnSandboxPolicy map[string]any) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case config.PermissionModeAuto:
+		return "never", "danger-full-access", map[string]any{"type": "dangerFullAccess"}
+	case config.PermissionModeReadOnly:
+		return "on-request", "read-only", map[string]any{"type": "readOnly"}
+	default:
+		return "on-request", "workspace-write", nil
+	}
 }
 
 // codexReasoningParams converts Myaaw's thinking_level setting into Codex

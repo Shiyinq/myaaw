@@ -16,6 +16,7 @@ export const shortcutGroups: ShortcutGroup[] = [
 	{
 		titleKey: 'myaaw.shortcuts.group_general',
 		entries: [
+			{ combo: 'f', labelKey: 'myaaw.shortcuts.hints' },
 			{ combo: 'mod+k', labelKey: 'myaaw.shortcuts.command' },
 			{ combo: 'mod+backslash', labelKey: 'myaaw.shortcuts.sidebar' },
 			{ combo: '?', labelKey: 'myaaw.shortcuts.help' }

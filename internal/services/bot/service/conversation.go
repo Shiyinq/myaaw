@@ -19,6 +19,7 @@ import (
 	"myaaw/internal/provider"
 	"myaaw/internal/services/bot/events"
 	"myaaw/internal/services/bot/model"
+	"myaaw/internal/teams"
 	"myaaw/internal/workspacegit"
 	"myaaw/internal/workspaceguard"
 	"strconv"
@@ -51,15 +52,33 @@ func (r *BotServiceImpl) conversationStreamContext(ctx context.Context, user *mo
 // target while the conversation id is not known yet. A live chat and a cron job
 // must not read the same transcript and write it back concurrently.
 func (r *BotServiceImpl) lockConversation(msg *channel.IncomingMessage) func() {
-	value, _ := r.locks.LoadOrStore(conversationLockKey(msg), &sync.Mutex{})
+	key := conversationLockKey(msg)
+	if key == "" {
+		return func() {}
+	}
+	value, _ := r.locks.LoadOrStore(key, &sync.Mutex{})
 	mutex := value.(*sync.Mutex)
 	mutex.Lock()
 	return mutex.Unlock
 }
 
-// conversationLockKey prefers the conversation id and falls back to the chat
-// target, matching how a heartbeat chooses its delivery target.
+// conversationLockKey prefers a real conversation id (ignoring the "NEW"
+// placeholder set by the API adapter for fresh chats), then an explicit
+// isolation scope (such as kanban:<project_id>:<seq> or group:<id>) so parallel
+// cards on the same agent never block one another before creating their
+// conversation, and falls back to the chat target for room-based channels.
 func conversationLockKey(msg *channel.IncomingMessage) string {
+	if id := strings.TrimSpace(msg.ConversationID); id != "" && !strings.EqualFold(id, "NEW") {
+		return "conversation:" + id
+	}
+	if scope := strings.TrimSpace(msg.Scope); scope != "" {
+		return "scope:" + scope
+	}
+	if strings.EqualFold(strings.TrimSpace(msg.Channel), "api") &&
+		strings.TrimSpace(msg.ChatID) == "" &&
+		strings.TrimSpace(msg.TopicID) == "" {
+		return ""
+	}
 	return TurnKey(msg.Channel, msg.ConversationID, msg.ChatID, msg.TopicID)
 }
 
@@ -162,6 +181,9 @@ func (r *BotServiceImpl) runConversation(
 
 	unlock := r.lockConversation(msg)
 	defer unlock()
+
+	endActivity := events.DefaultActivity().Begin(msg.Channel, msg.Scope, msg.TriggerType)
+	defer endActivity()
 
 	// The turn owns a cancelable context so a /stop or !stop delivered by another
 	// webhook request can reach it.
@@ -824,6 +846,12 @@ func (r *BotServiceImpl) buildUserMessage(msg *channel.IncomingMessage, uploads 
 			builder.WriteString(text)
 		}
 		text = builder.String()
+	}
+
+	// Inject 1-hop Cockpit Team perspective when this agent participates in the
+	// Team graph (adds 0 tokens for agents outside Team).
+	if teamInfo := teams.RenderContextForAgent(agentdir.Active()); teamInfo != "" {
+		text = provider.JoinContextBlocks(teamInfo, text)
 	}
 
 	// The channel context goes in front of everything so the system prompt stays

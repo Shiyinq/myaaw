@@ -302,7 +302,7 @@
         },
         "/api/events": {
             "get": {
-                "description": "A `conversation.updated` event is emitted when a cron, heartbeat, or sub-agent turn lands. The payload names the conversation; read it for the transcript. A `HEARTBEAT_OK` turn is not stored, so it emits nothing.",
+                "description": "Server-Sent Events emitting `agent.activity` (initial snapshot and live turn start/finish transitions), `conversation.updated` when a cron/heartbeat/sub-agent turn lands, and `approval.required`/`approval.resolved` for gated tool calls. A `HEARTBEAT_OK` turn is not stored, so it emits no `conversation.updated`.",
                 "produces": [
                     "text/event-stream"
                 ],
@@ -482,10 +482,14 @@
                     "type": "integer"
                 },
                 "scope": {
-                    "description": "Scope optionally isolates a session from the default DM/API list, e.g.\n\"group:\u003cgroup_id\u003e\" for control-plane multi-agent group chats.",
+                    "description": "Scope optionally isolates a session from the default DM/API list, e.g.\n\"group:\u003cgroup_id\u003e\" or \"kanban:\u003cproject_id\u003e:\u003ccard_seq\u003e\".",
                     "type": "string"
                 },
                 "text": {
+                    "type": "string"
+                },
+                "trigger_type": {
+                    "description": "TriggerType optionally tags autonomous background runs (e.g. \"kanban\") so\nthe agent wraps the prompt in a \u003ctrigger kind=\"...\"\u003e block.",
                     "type": "string"
                 },
                 "user_id": {

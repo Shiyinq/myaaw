@@ -25,13 +25,18 @@ const (
 	// when the user reverts the files an earlier turn changed.
 	RevertedChangesBlockOpen  = "<reverted_changes>"
 	RevertedChangesBlockClose = "</reverted_changes>"
+	// TeamBlockOpen and TeamBlockClose wrap the 1-hop Cockpit Team context block
+	// injected per turn for agents placed in the Team graph.
+	TeamBlockOpen  = "<team>"
+	TeamBlockClose = "</team>"
 )
 
 var (
 	attachmentBlockPattern      = regexp.MustCompile(`(?s)<attached>.*?</attached>[ \t]*\n?`)
 	userInfoBlockPattern        = regexp.MustCompile(`(?s)<userinfo>.*?</userinfo>[ \t]*\n?`)
 	revertedChangesBlockPattern = regexp.MustCompile(`(?s)<reverted_changes>.*?</reverted_changes>[ \t]*\n?`)
-	leadingContextPattern       = regexp.MustCompile(`(?s)^\s*(<userinfo>.*?</userinfo>|<attached>.*?</attached>|<reverted_changes>.*?</reverted_changes>)`)
+	teamBlockPattern            = regexp.MustCompile(`(?s)<team>.*?</team>[ \t]*\n?`)
+	leadingContextPattern       = regexp.MustCompile(`(?s)^\s*(<userinfo>.*?</userinfo>|<team>.*?</team>|<attached>.*?</attached>|<reverted_changes>.*?</reverted_changes>)`)
 )
 
 // StripAttachmentBlock removes the attachment block from message text so
@@ -49,6 +54,7 @@ func StripAttachmentBlock(text string) string {
 // CLI.
 func StripContextBlocks(text string) string {
 	if !strings.Contains(text, UserInfoBlockOpen) &&
+		!strings.Contains(text, TeamBlockOpen) &&
 		!strings.Contains(text, AttachmentBlockOpen) &&
 		!strings.Contains(text, RevertedChangesBlockOpen) &&
 		!HasTriggerBlock(text) &&
@@ -62,6 +68,7 @@ func StripContextBlocks(text string) string {
 		text = selectionsBlockPattern.ReplaceAllString(text, "")
 	}
 	text = userInfoBlockPattern.ReplaceAllString(text, "")
+	text = teamBlockPattern.ReplaceAllString(text, "")
 	text = attachmentBlockPattern.ReplaceAllString(text, "")
 	text = revertedChangesBlockPattern.ReplaceAllString(text, "")
 	text = StripTriggerBlocks(text)

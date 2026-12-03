@@ -53,6 +53,8 @@ export interface Preferences {
 	showConnectionBadge: boolean;
 	/** Show the agent mascot while an answer is working. */
 	showRunMascot: boolean;
+	/** Show the slim icon rail (Cockpit, Bots, Plugins, Artifacts, Settings, Profile) beside the sidebar. */
+	showAppNavRail: boolean;
 }
 
 const STORAGE_KEY = 'myaaw_prefs';
@@ -80,7 +82,8 @@ const DEFAULTS: Preferences = {
 	notifyVolume: 0.7,
 	showHostBadge: true,
 	showConnectionBadge: false,
-	showRunMascot: true
+	showRunMascot: true,
+	showAppNavRail: false
 };
 
 function audioLanguage(value: unknown): AudioLanguage {
@@ -157,7 +160,8 @@ function normalize(parsed: StoredPreferences): Preferences {
 		),
 		showHostBadge: parsed.showHostBadge !== false,
 		showConnectionBadge: parsed.showConnectionBadge === true,
-		showRunMascot: parsed.showRunMascot !== false
+		showRunMascot: parsed.showRunMascot !== false,
+		showAppNavRail: parsed.showAppNavRail === true
 	};
 }
 
@@ -199,6 +203,7 @@ function toSettingsPatch(patch: Partial<Preferences>): ControlPlaneSettingsPatch
 		out.show_connection_badge = patch.showConnectionBadge;
 	if (patch.showHostBadge !== undefined) out.show_host_badge = patch.showHostBadge;
 	if (patch.showRunMascot !== undefined) out.show_run_mascot = patch.showRunMascot;
+	if (patch.showAppNavRail !== undefined) out.show_app_nav_rail = patch.showAppNavRail;
 	return out;
 }
 
@@ -226,7 +231,8 @@ function fromControlPlaneSettings(remote: ControlPlaneSettings): Preferences {
 		notifyVolume: remote.notify_volume,
 		showHostBadge: remote.show_host_badge,
 		showConnectionBadge: remote.show_connection_badge,
-		showRunMascot: remote.show_run_mascot
+		showRunMascot: remote.show_run_mascot,
+		showAppNavRail: remote.show_app_nav_rail
 	});
 }
 

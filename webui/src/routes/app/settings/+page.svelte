@@ -634,6 +634,15 @@
 								{/each}
 							</div>
 						</div>
+
+						<div class="grid gap-2 border-t pt-5" data-setting-mini-rail>
+							{@render toggle(
+								t('myaaw.settings.app_nav_rail'),
+								t('myaaw.settings.app_nav_rail_desc'),
+								preferences.value.showAppNavRail,
+								(next) => preferences.update({ showAppNavRail: next })
+							)}
+						</div>
 					</CardContent>
 				</Card>
 			{:else if activeGroup === 'chat'}

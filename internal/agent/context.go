@@ -134,7 +134,7 @@ func (b *SystemPromptBuilder) BuildForRuntime(isExternal bool, runtimeLabel, wor
 		if strings.TrimSpace(workingDir) != "" {
 			fmt.Fprintf(&sb, "Working directory: %s\n", strings.TrimSpace(workingDir))
 		}
-		sb.WriteString("Use your own built-in file, search, and shell tools for coding and filesystem operations. Myaaw ecosystem capabilities (such as cron, a2a_contact, extra_messages, and custom tools) are exposed via the attached Myaaw MCP server when enabled.\n")
+		sb.WriteString("Use your own built-in file, search, and shell tools for coding and filesystem operations. Myaaw ecosystem capabilities (such as kanban, cron, a2a_contact, extra_messages, and custom tools) are exposed via the attached Myaaw MCP server when enabled.\n")
 	}
 	sb.WriteString("\n")
 

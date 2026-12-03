@@ -57,4 +57,18 @@ func TestConversationLockKey(t *testing.T) {
 	if chat != heartbeat {
 		t.Fatalf("same conversation got different keys: %q %q", chat, heartbeat)
 	}
+
+	// Parallel Kanban cards with empty or sentinel "NEW" ConversationID (as
+	// produced by APIAdapter.ParseIncoming) must isolate by scope so card #18
+	// never blocks waiting for card #17's turn lock.
+	for _, cid := range []string{"", "NEW", "new"} {
+		card13 := conversationLockKey(&channel.IncomingMessage{Channel: "api", ConversationID: cid, Scope: "kanban:proj-1:13"})
+		card14 := conversationLockKey(&channel.IncomingMessage{Channel: "api", ConversationID: cid, Scope: "kanban:proj-1:14"})
+		if card13 != "scope:kanban:proj-1:13" || card14 != "scope:kanban:proj-1:14" || card13 == card14 {
+			t.Fatalf("parallel kanban scopes (cid=%q) collided: %q vs %q", cid, card13, card14)
+		}
+		if got := conversationLockKey(&channel.IncomingMessage{Channel: "api", ConversationID: cid}); got != "" {
+			t.Fatalf("new unscoped api chat (cid=%q) lock key = %q, want empty", cid, got)
+		}
+	}
 }

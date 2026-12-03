@@ -385,6 +385,16 @@ the 200-character preview and `args` the full raw JSON. Answer with
 `POST /agents/:name/approvals/:id/decision`; the endpoint works for requests
 raised by a sub-agent even after the originating chat stream closed.
 
+Each running agent also emits `agent.activity` immediately upon connecting (as
+an initial snapshot) and whenever any turn starts or finishes across chat,
+Kanban, group, Telegram, Discord, or cron — powering live working/idle status
+indicators (e.g. on the Cockpit Teams diagram):
+
+```text
+event: agent.activity
+data: {"agent":"myfriend","active_runs":1,"busy":true,"channel":"api","scope":"kanban:proj-1:12","trigger":"kanban","at":"2026-11-06T18:03:00.120Z"}
+```
+
 `EventSource` cannot send a POST body, so use `fetch` with `ReadableStream`:
 
 ```js
@@ -1940,7 +1950,7 @@ Dashboard preferences are stored in `~/.myaaw/controlplane/controlplane.db` (`se
 
 ### Key fields
 
-- **Appearance & Shell:** `locale` (`"en"` | `"id"`), `theme_mode` (`"light"` | `"dark"` | `"system"`), `theme`, `density` (`"comfortable"` | `"compact"`), `text_scale` (`100`–`125`), `reduce_motion`, `shell_mode` (`"bots"` | `"studio"` | `"focus"` | `"classic"`), `focus_agent`, `show_host_badge`, `show_connection_badge`, `show_run_mascot`.
+- **Appearance & Shell:** `locale` (`"en"` | `"id"`), `theme_mode` (`"light"` | `"dark"` | `"system"`), `theme`, `density` (`"comfortable"` | `"compact"`), `text_scale` (`100`–`125`), `reduce_motion`, `shell_mode` (`"bots"` | `"studio"` | `"focus"` | `"classic"`), `focus_agent`, `show_host_badge`, `show_connection_badge`, `show_run_mascot`, `show_app_nav_rail` (defaults to `false` and applies in Bots, Studio, and Classic modes). When the mini sidebar is hidden, the sidebar provides the profile dropdown in every shell mode.
 - **Chat & Speech:** `send_key` (`"enter"` | `"mod-enter"`), `auto_scroll`, `steps` (`"summary"` | `"expanded"`), `keep_drafts`, `queue_messages`, `interrupt_on_send` (mutually exclusive with `queue_messages`), `speak_responses`, `speech_rate` (`0.75`–`1.5`), `speech_lang`, `speech_voice`, `dictation_lang`.
 - **Notifications:** `notify_enabled`, `notify_browser`, `notify_sound`, `notify_volume` (`0`–`1`).
 - **Bots Mode Sidebar (`bots_sidebar`):** persists custom mixed sections (Agents + Groups) and section ordering across devices.
@@ -1972,3 +1982,47 @@ curl -X PATCH http://localhost:9000/settings \
 - **1 item = 1 section:** each `{"kind": "agent"|"group", "id": "..."}` reference may appear in at most one custom section; duplicates are pruned (first occurrence wins). Items not listed in any custom section belong to their built-in section (`groups` or `agents`).
 - **Order repair:** `section_order` is deduplicated, drops unknown IDs, and appends any missing built-in (`groups`, `agents`) or custom section IDs so no section is ever lost.
 - **Limits:** up to `30` custom sections, section IDs and names capped at `64` characters. Per-device collapse state is stored client-side in `localStorage`.
+
+## 26. Cockpit (Teams & Kanban)
+
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v12). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+
+### Team endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/cockpit/teams` | return the active Team graph (`diagram_id`, `default_max_concurrent_cards`, `nodes`, and `edges`) |
+| `PATCH` | `/cockpit/teams/settings` | update team-wide settings (`default_max_concurrent_cards`, `1–50`, default `8`) — takes effect live without restart |
+| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`display_name` max 20 chars, `description` max 160 chars, `x`, `y`, `instructions` max 2000 chars, `max_concurrent_cards` where `0` follows team default or `1–50`) |
+| `DELETE` | `/cockpit/teams/nodes/:nodeId` | remove an agent node and its incident edges (root `user` cannot be deleted) |
+| `PATCH` | `/cockpit/teams/layout` | persist `{nodes: [{id, x, y}]}` canvas coordinates in bulk |
+| `POST` | `/cockpit/teams/edges` | create a directed delegation edge `{parent, child, label?, hint?}` (DAG-validated; `label` max 20 chars, `hint` max 280 chars) |
+| `PATCH` | `/cockpit/teams/edges/:edgeId` | update an edge's `label` (max 20 chars) or `hint` (max 280 chars) |
+| `DELETE` | `/cockpit/teams/edges/:edgeId` | remove a delegation edge |
+
+### Kanban endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/cockpit/kanban/overview` | lightweight global Kanban overview (`counts` with `total_projects`, `active_cards`, `attention_cards`, `status_counts`; top compact `spotlight_cards` via `?spotlight_limit=`; live `run_states`) |
+| `GET` | `/cockpit/kanban/projects` | list Kanban projects (including seeded default `General`) with card status counts; supports `?q=`, `?limit=`, `?offset=`, `?include_id=`, returning `{projects, total, limit, offset, has_more}` |
+| `POST` | `/cockpit/kanban/projects` | create a Kanban project `{name, description?, working_dir?, color?}` |
+| `GET` | `/cockpit/kanban/projects/:projectId` | fetch project board (`project`, `cards`, `pagination`, cross-filtered `facets`, and live `run_states` including `pending_approvals`); supports `?status=`, `?exclude_outcomes=`, `?priority=`, `?assignee=`, `?q=`, `?sort=`, `?dir=`, `?limit=`, `?offset=`, `?per_status_limit=`, `?compact=` |
+| `PATCH` | `/cockpit/kanban/projects/:projectId` | update project metadata or `working_dir` |
+| `DELETE` | `/cockpit/kanban/projects/:projectId` | delete a non-default project and its cards |
+| `POST` | `/cockpit/kanban/projects/:projectId/cards` | create a card `{title, description?, criteria?, assignee?, status?, priority?, parent_id?, blocked_by?, working_dir?}` (`priority`: `low` \| `medium` \| `high` \| `urgent`, default `medium`) |
+| `GET` | `/cockpit/kanban/cards/:cardId` | fetch card detail (`card`, `parent`, `subtasks`, `blocks`, `comments`, timestamped `status_history`, `triggers`, `run_state`) |
+| `PATCH` | `/cockpit/kanban/cards/:cardId` | update card fields, status, `priority`, assignee, dependencies, or artifacts |
+| `DELETE` | `/cockpit/kanban/cards/:cardId` | delete a card |
+| `POST` | `/cockpit/kanban/cards/:cardId/review` | submit review `{decision: "approve" \| "request_changes", feedback?}` on a `review` card |
+| `POST` | `/cockpit/kanban/cards/:cardId/comments` | append `{body, kind?: "note" \| "question" \| "answer", target_actor?}` |
+| `POST` | `/cockpit/kanban/cards/:cardId/dispatch` | manually trigger or re-run execution for the card's assignee |
+| `POST` | `/cockpit/kanban/cards/:cardId/stop` | cancel the active autonomous agent run for this card |
+
+### Real-time SSE, Parallel Execution & Shared Workspace
+
+- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes, `kanban.updated` whenever projects, cards, comments, or live `card.run_state` change, and `agent.activity` whenever any agent starts or finishes a turn (`busy`, `active_runs`, `channel`, `scope`, `trigger`).
+- **Live `CardRunState` (`run_states[cardId]` / `run_state`):** tracks `running`, `queued` (waiting behind the agent's effective parallel card cap), `agent`, `conversation_id` (populated immediately once the agent emits `event: conversation`), `trigger_type` (`assigned`, `unblocked`, `revision_requested`, `question`, `card_ready_for_review`, `origin_report`), `request_id`, `waiting_offline`, `retry_count`, `max_retries`, `next_retry_at`, `last_error`, and `pending_approvals`.
+- **Parallel per-agent execution:** cards run concurrently per agent in isolated sessions (`scope: "kanban:<project_id>:<seq>"`) up to `team_nodes.max_concurrent_cards` (when `> 0`) or `team_diagrams.default_max_concurrent_cards` (default **`8`**), while triggers for the same card are serialized. Raising either limit wakes queued cards immediately. Active triggers renew their SQLite lease via heartbeat and expire superseded pending triggers when a card moves to `review` or `done`.
+- **Working directory fallback:** when a Kanban project/card does not configure an explicit `working_dir`, the dispatcher lazily creates and attaches `~/.myaaw/shared/kanban/<project_id>` as the card conversation's `working_dir` (preserving each agent's own `home/workspace/`).
+- **Conversations visibility:** isolated Kanban card sessions use `scope: "kanban:<project_id>:<seq>"` and appear in the agent's conversation list alongside Telegram/Discord scopes so users can inspect full transcripts and resolve pending approvals from either Cockpit or Chat.

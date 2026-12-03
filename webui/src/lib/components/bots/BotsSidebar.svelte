@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BotsAgentList from './BotsAgentList.svelte';
 	import BotsSidebarSkeleton from './BotsSidebarSkeleton.svelte';
 	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -31,7 +32,6 @@
 	import BotsSectionDialog from '$lib/components/bots/BotsSectionDialog.svelte';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
-	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
 	import { groupAccent } from '$lib/components/groups/accent';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -88,11 +88,14 @@
 	interface Props {
 		/** Icon-only rail: avatars stay visible, labels and search fold away. */
 		compact?: boolean;
+		/** On agent-scoped pages, select a bot without navigating to its chat. */
+		onSelectAgent?: (name: string) => void;
+		showAppNavRail: boolean;
 		/** Dismisses the phone drawer; desktop never shows the close button. */
 		onClose: () => void;
 	}
 
-	let { compact = false, onClose }: Props = $props();
+	let { compact = false, onClose, onSelectAgent, showAppNavRail }: Props = $props();
 
 	let query = $state('');
 	let filter = $state<BotFilter>('all');
@@ -152,6 +155,11 @@
 	$effect(() => {
 		const target = compact;
 		if (target === contentCompact) return;
+		// Expanding swaps immediately; collapsing waits for the width transition.
+		if (!target) {
+			contentCompact = false;
+			return;
+		}
 		const timer = setTimeout(() => (contentCompact = target), 200);
 		return () => clearTimeout(timer);
 	});
@@ -214,6 +222,7 @@
 
 	// Keep background/scheduled turns fresh for bots whose chat is not currently open.
 	$effect(() => {
+		if (onSelectAgent) return;
 		return chatUpdates.subscribe((event) => {
 			if (!event.agent || !event.conversation_id) return;
 			const openOnScreen = unreadChats.isOpen(event.agent, event.conversation_id);
@@ -818,7 +827,7 @@
 	// Quick keyboard switching between groups and agents (Alt+Shift+Up/Down and Alt+1..9).
 	// Scoped strictly to Bots mode because this component only mounts there.
 	$effect(() => {
-		if (typeof window === 'undefined') return;
+		if (typeof window === 'undefined' || onSelectAgent) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || isOverlayOpen()) return;
 			if (isTypingTarget(event.target)) return;
@@ -934,6 +943,60 @@
 	</DropdownMenu.Sub>
 {/snippet}
 
+{#snippet botActions(bot: AgentInfo)}
+	<DropdownMenu.Root
+		open={openMenuBot === bot.name}
+		onOpenChange={(open) => {
+			openMenuBot = open ? bot.name : openMenuBot === bot.name ? '' : openMenuBot;
+		}}
+	>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<button
+					{...props}
+					type="button"
+					onclick={(event) => {
+						event.stopPropagation();
+						(props.onclick as ((e: MouseEvent) => void) | undefined)?.(event);
+					}}
+					aria-label={onSelectAgent
+						? `${t('myaaw.bots.actions')} · ${bot.name}`
+						: t('myaaw.bots.actions')}
+					title={t('myaaw.bots.actions')}
+					class="grid h-6 w-6 place-items-center rounded-md bg-card/90 text-muted-foreground shadow-xs ring-1 ring-border/60 transition-colors hover:bg-muted hover:text-foreground"
+				>
+					<MoreHorizontal class="h-3.5 w-3.5" />
+				</button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="end" class="w-48">
+			{@render moveToSectionSubmenu('agent', bot.name)}
+			<DropdownMenu.Separator />
+			<AgentMoreMenuItems
+				agent={bot.name}
+				running={bot.running}
+				busy={Boolean(busyMap[bot.name])}
+				onBusyChange={(next) => {
+					busyMap = { ...busyMap, [bot.name]: next };
+				}}
+				includeChatActions
+				includeServerControls
+				includeNavigation={!showAppNavRail}
+				includeUtilityLinks
+				passAgentParam
+				onNewChat={() => void newChatForBot(bot)}
+				onStarted={(startedName) => {
+					setTimeout(() => void refreshLatest(startedName, false), 1500);
+				}}
+				onNavigate={() => {
+					openMenuBot = '';
+					onClose();
+				}}
+			/>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+{/snippet}
+
 {#snippet botRow(bot: AgentInfo, sectionId: string)}
 	{@const active = onChatRoute && agentSelection.selected === bot.name}
 	{@const approvals = approvalCount(bot.name)}
@@ -1047,54 +1110,7 @@
 					: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
 			]}
 		>
-			<DropdownMenu.Root
-				open={menuOpen}
-				onOpenChange={(open) => {
-					openMenuBot = open ? bot.name : openMenuBot === bot.name ? '' : openMenuBot;
-				}}
-			>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<button
-							{...props}
-							type="button"
-							onclick={(event) => {
-								event.stopPropagation();
-								(props.onclick as ((e: MouseEvent) => void) | undefined)?.(event);
-							}}
-							aria-label={t('myaaw.bots.actions')}
-							title={t('myaaw.bots.actions')}
-							class="grid h-6 w-6 place-items-center rounded-md bg-card/90 text-muted-foreground shadow-xs ring-1 ring-border/60 transition-colors hover:bg-muted hover:text-foreground"
-						>
-							<MoreHorizontal class="h-3.5 w-3.5" />
-						</button>
-					{/snippet}
-				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="end" class="w-48">
-					{@render moveToSectionSubmenu('agent', bot.name)}
-					<DropdownMenu.Separator />
-					<AgentMoreMenuItems
-						agent={bot.name}
-						running={bot.running}
-						{busy}
-						onBusyChange={(next) => {
-							busyMap = { ...busyMap, [bot.name]: next };
-						}}
-						includeChatActions
-						includeServerControls
-						includeUtilityLinks
-						passAgentParam
-						onNewChat={() => void newChatForBot(bot)}
-						onStarted={(startedName) => {
-							setTimeout(() => void refreshLatest(startedName, false), 1500);
-						}}
-						onNavigate={() => {
-							openMenuBot = '';
-							onClose();
-						}}
-					/>
-				</DropdownMenu.Content>
-			</DropdownMenu.Root>
+			{@render botActions(bot)}
 		</div>
 	</div>
 {/snippet}
@@ -1465,7 +1481,14 @@
 -->
 <SidebarBrand {compact} {onClose} />
 
-{#if contentCompact}
+{#if onSelectAgent}
+	<BotsAgentList
+		{compact}
+		onSelect={onSelectAgent}
+		{onClose}
+		actions={showAppNavRail ? undefined : botActions}
+	/>
+{:else if contentCompact}
 	<div class="flex shrink-0 flex-col items-center gap-1 px-2 py-1.5">
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
@@ -1988,5 +2011,3 @@
 {/if}
 
 <BotsSectionDialog bind:open={sectionDialogOpen} sectionId={editingSectionId} />
-
-<SidebarAccount {compact} />
