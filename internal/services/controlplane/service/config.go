@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	myaaw "myaaw"
+	agentruntime "myaaw/internal/agent/runtime"
 	"myaaw/internal/agentdir"
 	"myaaw/internal/auth/chatgpt"
 	"myaaw/internal/config"
@@ -97,7 +99,27 @@ type ServiceSecretView struct {
 	APIKey   SecretState `json:"api_key"`
 }
 
+type RuntimeView struct {
+	Type               string                     `json:"type"`
+	Preset             string                     `json:"preset"`
+	Command            string                     `json:"command,omitempty"`
+	Args               []string                   `json:"args,omitempty"`
+	WorkingDir         string                     `json:"working_dir,omitempty"`
+	AdditionalDirs     []string                   `json:"additional_dirs,omitempty"`
+	Model              string                     `json:"model,omitempty"`
+	ThinkingLevel      string                     `json:"thinking_level,omitempty"`
+	SessionMode        string                     `json:"session_mode,omitempty"`
+	AuthSource         string                     `json:"auth_source,omitempty"`
+	APIKeyEnv          string                     `json:"api_key_env,omitempty"`
+	APIKey             SecretState                `json:"api_key"`
+	PermissionMode     string                     `json:"permission_mode,omitempty"`
+	MCPBridge          bool                       `json:"mcp_bridge"`
+	IdleTimeoutSeconds int                        `json:"idle_timeout_seconds"`
+	Capabilities       config.RuntimeCapabilities `json:"capabilities"`
+}
+
 type ConfigView struct {
+	Runtime         RuntimeView                 `json:"runtime"`
 	DefaultProvider string                      `json:"default_provider"`
 	Providers       []ProviderView              `json:"providers"`
 	Channels        []ChannelView               `json:"channels"`
@@ -112,11 +134,18 @@ type ConfigView struct {
 
 // ConfigService reads per-agent configuration with secrets masked.
 type ConfigService struct {
-	chatGPT chatGPTSessions
+	chatGPT    chatGPTSessions
+	runtimeMgr *RuntimeManageService
 }
 
 func NewConfigService() *ConfigService {
 	return &ConfigService{}
+}
+
+// SetRuntimeManager attaches the shared RuntimeManageService so option probes
+// can reuse saved global API keys without exposing secrets to the client.
+func (s *ConfigService) SetRuntimeManager(mgr *RuntimeManageService) {
+	s.runtimeMgr = mgr
 }
 
 func (s *ConfigService) Providers(agentName string) (ProvidersView, error) {
@@ -146,9 +175,84 @@ func (s *ConfigService) Config(agentName string) (ConfigView, error) {
 	return configView(cfg), nil
 }
 
+// RuntimeOptions probes the configured external CLI runtime for an agent and
+// returns its live dynamic models, thinking levels, session modes, and Myaaw
+// approval routing options.
+func (s *ConfigService) RuntimeOptions(ctx context.Context, agentName string, refresh bool) (agentruntime.RuntimeOptions, error) {
+	cfg, err := loadAgentConfig(agentName)
+	if err != nil {
+		return agentruntime.RuntimeOptions{}, err
+	}
+	rt := config.MergeRuntime(cfg.Runtime)
+	workingDir := strings.TrimSpace(rt.WorkingDir)
+	if workingDir == "" {
+		if home, hErr := agentdir.Home(agentName); hErr == nil && home != "" {
+			workingDir = filepath.Join(home, "workspace")
+		}
+	}
+	return agentruntime.DiscoverRuntimeOptionsCached(ctx, agentName, rt, workingDir, refresh), nil
+}
+
+// ProbeRuntimeOptions discovers live runtime options for a runtime selection
+// that is not saved yet (the New Agent form, where the agent does not exist).
+// Nothing is written; the candidate CLI is only probed.
+func (s *ConfigService) ProbeRuntimeOptions(ctx context.Context, in OnboardRuntimeInput, refresh bool) (agentruntime.RuntimeOptions, error) {
+	rt := config.MergeRuntime(&config.RuntimeConfig{
+		Type:           in.Type,
+		Preset:         in.Preset,
+		Command:        in.Command,
+		Args:           in.Args,
+		WorkingDir:     in.WorkingDir,
+		Model:          in.Model,
+		ThinkingLevel:  in.ThinkingLevel,
+		SessionMode:    in.SessionMode,
+		AuthSource:     in.AuthSource,
+		APIKeyEnv:      in.APIKeyEnv,
+		APIKey:         in.APIKey,
+		PermissionMode: in.PermissionMode,
+	})
+	if !rt.IsExternal() {
+		return agentruntime.DiscoverRuntimeOptions(ctx, rt, ""), nil
+	}
+	if s.runtimeMgr != nil && rt.AuthSource == config.AuthSourceAPIKey && rt.APIKey == "" && rt.Preset != "" {
+		if def, hasDef := s.runtimeMgr.RawDefaults(rt.Preset); hasDef && def.APIKey != "" {
+			rt.APIKey = def.APIKey
+			if rt.APIKeyEnv == "" && def.APIKeyEnv != "" {
+				rt.APIKeyEnv = def.APIKeyEnv
+			}
+		}
+	}
+	if strings.TrimSpace(rt.Command) == "" {
+		return agentruntime.RuntimeOptions{}, fmt.Errorf("%w: runtime.command is required", ErrInvalidConfig)
+	}
+	// The agent may not have a workspace yet (or the user typed a `~` path), so
+	// expand `~` and fall back to os.TempDir() if the directory does not exist.
+	workingDir := strings.TrimSpace(rt.WorkingDir)
+	if workingDir == "~" || strings.HasPrefix(workingDir, "~/") {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if workingDir == "~" {
+				workingDir = home
+			} else {
+				workingDir = filepath.Join(home, workingDir[2:])
+			}
+		}
+	}
+	if workingDir != "" {
+		if info, err := os.Stat(workingDir); err != nil || !info.IsDir() {
+			workingDir = ""
+		}
+	}
+	if workingDir == "" {
+		workingDir = os.TempDir()
+	}
+	key := "probe:" + rt.Preset + ":" + rt.Command + ":" + strings.Join(rt.Args, ",") + ":" + workingDir
+	return agentruntime.DiscoverRuntimeOptionsCached(ctx, key, rt, workingDir, refresh), nil
+}
+
 // configView builds the read shape of a config with every secret masked.
 func configView(cfg *config.Config) ConfigView {
 	return ConfigView{
+		Runtime:         runtimeView(cfg.Runtime),
 		DefaultProvider: cfg.DefaultProvider,
 		Providers:       providerViews(cfg),
 		Channels:        channelViews(cfg),
@@ -165,6 +269,32 @@ func configView(cfg *config.Config) ConfigView {
 		},
 		Observability: mergedObservability(cfg.Observability),
 		Approvals:     mergedApprovals(cfg.Approvals),
+	}
+}
+
+func runtimeView(raw *config.RuntimeConfig) RuntimeView {
+	merged := config.MergeRuntime(raw)
+	idle := config.DefaultRuntimeIdleTimeoutSeconds
+	if merged.IdleTimeoutSeconds != nil && *merged.IdleTimeoutSeconds > 0 {
+		idle = *merged.IdleTimeoutSeconds
+	}
+	return RuntimeView{
+		Type:               merged.Type,
+		Preset:             merged.Preset,
+		Command:            merged.Command,
+		Args:               merged.Args,
+		WorkingDir:         merged.WorkingDir,
+		AdditionalDirs:     merged.AdditionalDirs,
+		Model:              merged.Model,
+		ThinkingLevel:      merged.ThinkingLevel,
+		SessionMode:        merged.SessionMode,
+		AuthSource:         merged.AuthSource,
+		APIKeyEnv:          merged.APIKeyEnv,
+		APIKey:             secretState(merged.APIKey),
+		PermissionMode:     merged.PermissionMode,
+		MCPBridge:          merged.MCPBridgeEnabled(),
+		IdleTimeoutSeconds: idle,
+		Capabilities:       config.CapabilitiesForRuntime(&merged),
 	}
 }
 
@@ -622,7 +752,26 @@ func writeFileAtomic(path string, data []byte) error {
 // absent fields are left untouched, present fields replace the current value.
 // Keys are never removed; a field can only be set to a new value (including an
 // empty one).
+type RuntimePatch struct {
+	Type               *string   `json:"type,omitempty"`
+	Preset             *string   `json:"preset,omitempty"`
+	Command            *string   `json:"command,omitempty"`
+	Args               *[]string `json:"args,omitempty"`
+	WorkingDir         *string   `json:"working_dir,omitempty"`
+	AdditionalDirs     *[]string `json:"additional_dirs,omitempty"`
+	Model              *string   `json:"model,omitempty"`
+	ThinkingLevel      *string   `json:"thinking_level,omitempty"`
+	SessionMode        *string   `json:"session_mode,omitempty"`
+	AuthSource         *string   `json:"auth_source,omitempty"`
+	APIKeyEnv          *string   `json:"api_key_env,omitempty"`
+	APIKey             *string   `json:"api_key,omitempty"`
+	PermissionMode     *string   `json:"permission_mode,omitempty"`
+	MCPBridge          *bool     `json:"mcp_bridge,omitempty"`
+	IdleTimeoutSeconds *int      `json:"idle_timeout_seconds,omitempty"`
+}
+
 type ConfigPatch struct {
+	Runtime       *RuntimePatch       `json:"runtime,omitempty"`
 	Bot           *BotPatch           `json:"bot,omitempty"`
 	Heartbeat     *HeartbeatPatch     `json:"heartbeat,omitempty"`
 	Cron          *CronPatch          `json:"cron,omitempty"`
@@ -880,6 +1029,15 @@ func applyConfigPatch(cfg *config.Config, patch ConfigPatch) error {
 			return err
 		}
 	}
+	if patch.Runtime != nil {
+		if err := applyRuntimePatch(&cfg.Runtime, *patch.Runtime, &cfg.Bot); err != nil {
+			return err
+		}
+	} else if cfg.Runtime != nil && patch.Bot != nil {
+		if err := config.ValidateRuntime(cfg.Runtime, &cfg.Bot); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+		}
+	}
 	if patch.Heartbeat != nil {
 		if err := applyHeartbeatPatch(&cfg.Heartbeat, *patch.Heartbeat); err != nil {
 			return err
@@ -903,6 +1061,79 @@ func applyConfigPatch(cfg *config.Config, patch ConfigPatch) error {
 		if err := applyApprovalsPatch(&cfg.Approvals, *patch.Approvals); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func applyRuntimePatch(target **config.RuntimeConfig, patch RuntimePatch, bot *config.GlobalBotConfig) error {
+	next := config.MergeRuntime(*target)
+	if patch.Preset != nil {
+		preset := strings.TrimSpace(*patch.Preset)
+		next.Preset = preset
+		if p, ok := config.LookupRuntimePreset(preset); ok {
+			next.Type = p.Type
+			next.Command = p.DefaultCommand
+			next.Args = append([]string(nil), p.DefaultArgs...)
+			if p.DefaultAPIKeyEnv != "" {
+				next.APIKeyEnv = p.DefaultAPIKeyEnv
+			}
+			if p.DefaultAuth != "" {
+				next.AuthSource = p.DefaultAuth
+			}
+		}
+	}
+	if patch.Type != nil {
+		next.Type = *patch.Type
+	}
+	if patch.Command != nil {
+		next.Command = *patch.Command
+	}
+	if patch.Args != nil {
+		next.Args = append([]string(nil), (*patch.Args)...)
+	}
+	if patch.WorkingDir != nil {
+		next.WorkingDir = *patch.WorkingDir
+	}
+	if patch.AdditionalDirs != nil {
+		next.AdditionalDirs = append([]string(nil), (*patch.AdditionalDirs)...)
+	}
+	if patch.Model != nil {
+		next.Model = *patch.Model
+	}
+	if patch.ThinkingLevel != nil {
+		next.ThinkingLevel = *patch.ThinkingLevel
+	}
+	if patch.SessionMode != nil {
+		next.SessionMode = *patch.SessionMode
+	}
+	if patch.AuthSource != nil {
+		next.AuthSource = *patch.AuthSource
+	}
+	if patch.APIKeyEnv != nil {
+		next.APIKeyEnv = *patch.APIKeyEnv
+	}
+	if patch.APIKey != nil {
+		next.APIKey = *patch.APIKey
+	}
+	if patch.PermissionMode != nil {
+		next.PermissionMode = *patch.PermissionMode
+	}
+	if patch.MCPBridge != nil {
+		v := *patch.MCPBridge
+		next.MCPBridge = &v
+	}
+	if patch.IdleTimeoutSeconds != nil {
+		v := *patch.IdleTimeoutSeconds
+		next.IdleTimeoutSeconds = &v
+	}
+	next = config.MergeRuntime(&next)
+	if err := config.ValidateRuntime(&next, bot); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+	}
+	if !next.IsExternal() {
+		*target = nil
+	} else {
+		*target = &next
 	}
 	return nil
 }
@@ -973,7 +1204,7 @@ func applyObservabilityPatch(obs **config.ObservabilityConfig, patch Observabili
 	}
 	if patch.ModelPrices != nil {
 		for model, price := range patch.ModelPrices {
-			if strings.TrimSpace(model) == "" || price.Input < 0 || price.CacheHit < 0 || price.Output < 0 {
+			if strings.TrimSpace(model) == "" || price.Input < 0 || price.CacheHitRate() < 0 || price.Output < 0 {
 				return ErrInvalidConfig
 			}
 		}

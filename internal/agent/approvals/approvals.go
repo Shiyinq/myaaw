@@ -322,14 +322,23 @@ func actionFromArgs(args json.RawMessage) string {
 }
 
 // matches reports whether any rule matches the call. A bare tool rule matches
-// every action of that tool; "*" matches everything.
+// every action of that tool; "*" matches everything. Calls routed through
+// Myaaw's own internal MCP bridge ("mcp:myaaw:<tool>") also match rules written
+// against the underlying Myaaw tool name ("<tool>" or "<tool>:<action>").
 func matches(rules []string, key, toolName string) bool {
+	bridgedKey := strings.TrimPrefix(key, "mcp:myaaw:")
+	bridgedTool := strings.TrimPrefix(toolName, "mcp:myaaw:")
+	isMyaawMCP := bridgedTool != toolName || bridgedKey != key
+
 	for _, rule := range rules {
 		rule = strings.TrimSpace(rule)
 		if rule == "" {
 			continue
 		}
 		if rule == "*" || rule == key || rule == toolName {
+			return true
+		}
+		if isMyaawMCP && (rule == bridgedKey || rule == bridgedTool) {
 			return true
 		}
 	}

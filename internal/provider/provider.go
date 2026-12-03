@@ -63,6 +63,15 @@ type Message struct {
 	// extra_messages tool. Like Attachments, they are presentation metadata
 	// persisted with the transcript and never sent raw to LLM providers.
 	ExtraMessages []ExtraMessage `json:"extra_messages,omitempty" bson:"extra_messages,omitempty"`
+	// FileChanges summarises the files the turn created, edited, or removed.
+	// Like Attachments it is presentation metadata: persisted so a reopened
+	// chat renders the same change card, and never sent to providers.
+	FileChanges []FileChange `json:"file_changes,omitempty" bson:"file_changes,omitempty"`
+	// FileChangesBeforeTree and FileChangesAfterTree are the worktree snapshot
+	// trees the summary was computed from. They let the dashboard revert the
+	// turn's edits without overwriting later changes.
+	FileChangesBeforeTree string `json:"file_changes_before_tree,omitempty" bson:"file_changes_before_tree,omitempty"`
+	FileChangesAfterTree  string `json:"file_changes_after_tree,omitempty" bson:"file_changes_after_tree,omitempty"`
 	// Trace stores all ReAct steps as JSON array for final response
 	Trace []ReactStep `json:"trace,omitempty" bson:"trace,omitempty"`
 	// Token Usage
@@ -76,6 +85,18 @@ type Message struct {
 	// CreatedAt is when the message entered the transcript, stored in UTC. A nil
 	// timestamp means the message predates per-message times.
 	CreatedAt *time.Time `json:"created_at,omitempty" bson:"created_at,omitempty"`
+}
+
+// FileChange is one file an agent turn created, edited, or removed. It is
+// presentation metadata: persisted with the transcript so a reopened chat
+// renders the same change summary, and never sent to a provider.
+type FileChange struct {
+	// Path is repository-relative, matching the Git diff API used to review it.
+	Path      string `json:"path" bson:"path"`
+	Additions int    `json:"additions,omitempty" bson:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty" bson:"deletions,omitempty"`
+	// Kind is added, modified, deleted, or renamed.
+	Kind string `json:"kind,omitempty" bson:"kind,omitempty"`
 }
 
 // MessageAttachment is a file delivered with an assistant turn. It is
@@ -93,6 +114,15 @@ type MessageAttachment struct {
 type UsageDetail struct {
 	Modality   string `json:"modality,omitempty" bson:"modality,omitempty"`
 	TokenCount int    `json:"token_count,omitempty" bson:"token_count,omitempty"`
+}
+
+// ModelUsage associates one external protocol usage report with the model
+// that served it. An empty Model means the report cannot be attributed.
+type ModelUsage struct {
+	Model string
+	Usage Usage
+	// AmbiguousTokens means the runtime did not specify how its counts overlap.
+	AmbiguousTokens bool
 }
 
 type Usage struct {

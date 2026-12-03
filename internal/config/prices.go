@@ -141,8 +141,8 @@ func parseModelPricesData(data []byte, source string) (map[string]ModelPriceConf
 			warnings = append(warnings, fmt.Sprintf("model prices: %s: invalid entry %q: %v", source, name, err))
 			continue
 		}
-		if price.Input < 0 || price.CacheHit < 0 || price.Output < 0 ||
-			(price.OffPeak != nil && (price.OffPeak.Input < 0 || price.OffPeak.CacheHit < 0 || price.OffPeak.Output < 0)) {
+		if price.Input < 0 || price.CacheHitRate() < 0 || price.Output < 0 ||
+			(price.OffPeak != nil && (price.OffPeak.Input < 0 || price.OffPeak.CacheHitRate() < 0 || price.OffPeak.Output < 0)) {
 			warnings = append(warnings, fmt.Sprintf("model prices: %s: negative price for %q", source, name))
 			continue
 		}

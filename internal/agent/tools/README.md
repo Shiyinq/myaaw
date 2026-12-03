@@ -18,7 +18,7 @@ The Myaaw Tools package contains a set of specialized tools that can be used wit
 
 ### 2. [Python Execution Tool](./python/README.md)
 
-**Function**: `execute_python`
+**Function**: `python`
 
 - Dynamic Python code execution
 - Package installation support
@@ -40,9 +40,9 @@ The Myaaw Tools package contains a set of specialized tools that can be used wit
 - Supports Cron, Interval, and One-Time schedules
 - Integration with messaging channels (Telegram, Discord)
 
-### 5. [Contact Tool](./contact/README.md)
+### 5. [A2A Contact Tool](./contact/README.md)
 
-**Function**: `contact`
+**Function**: `a2a_contact`
 
 - Manage the contact book and delegate tasks over the Agent2Agent (A2A) protocol
 - Actions: `send` (delegate), `list`, `get` (contact + remote Agent Card capabilities), `add` (register a contact)
@@ -70,6 +70,14 @@ The Myaaw Tools package contains a set of specialized tools that can be used wit
 - Atomic single-use locking and structured `<interaction>` round-trips across WebUI (DM & Group), Telegram, Discord, and CLI
 - Reuses the `@attach(...)` local path sandbox; see [Extra Messages Guide](../../../docs/agents/extra-messages.md)
 
+### 9. [Kanban Tool](./kanban/README.md)
+
+**Function**: `kanban`
+
+- Manage Cockpit Kanban projects and task cards for multi-agent Team delegation, subtasks (`parent_id`), default parallel execution (with agentic `blocked_by` self-blocking), review gates, and lateral teammate questions
+- Works identically from native agents and external CLI runtimes via `myaaw mcp-bridge` (`mcp:myaaw:kanban`), writing directly to `~/.myaaw/controlplane/controlplane.db` (SQLite WAL)
+- Auto-captures caller identity, `origin_chat_ref`, and `working_dir` from the active turn; see [Multi-Agent Teams & Kanban](../../../docs/agents/teams-and-kanban.md)
+
 ## Tool Integration
 
 ### Factory Pattern
@@ -88,9 +96,9 @@ Tools are registered in the `toolsMap` within `NewTools()`:
 
 ```go
 toolsMap: map[string]ToolsFactory{
-    "bash":           bash.NewBashTool(),
-    "filesystem":     filesystem.NewFileSystemTool(),
-    "execute_python": python.NewPythonTool(),
+    "bash":       bash.NewBashTool(),
+    "filesystem": filesystem.NewFileSystemTool(),
+    "python":     python.NewPythonTool(),
 }
 ```
 
@@ -127,7 +135,7 @@ result := NewTools("bash", `{"command": "echo 'Hello World'"}`)
 ### Tool with Complex Parameters
 
 ```go
-result := NewTools("execute_python", `{
+result := NewTools("python", `{
     "code": "print('Hello World')",
     "packages": ["requests"]
 }`)

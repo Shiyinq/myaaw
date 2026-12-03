@@ -24,6 +24,7 @@ import (
 	_ "myaaw/internal/agent/tools/contact"
 	_ "myaaw/internal/agent/tools/cron"
 	_ "myaaw/internal/agent/tools/extramessages"
+	_ "myaaw/internal/agent/tools/kanban"
 	_ "myaaw/internal/agent/tools/provider"
 	_ "myaaw/internal/agent/tools/python"
 	_ "myaaw/internal/agent/tools/subagent"
@@ -78,6 +79,15 @@ func isWebUICommand(cmd *cobra.Command) bool {
 	return false
 }
 
+func isRuntimeCommand(cmd *cobra.Command) bool {
+	for current := cmd; current != nil; current = current.Parent() {
+		if current.Name() == "runtime" {
+			return true
+		}
+	}
+	return false
+}
+
 func startAgentBackgroundLoaders() {
 	tools.ConfigureLogging()
 	skills.ConfigureLogging()
@@ -106,14 +116,19 @@ func init() {
 	rootCmd.AddCommand(doctorCmd)
 	rootCmd.AddCommand(codesignCmd)
 	rootCmd.AddCommand(computerCmd)
+	rootCmd.AddCommand(mcpBridgeCmd)
 
 	rootCmd.PersistentFlags().BoolVarP(&config.Verbose, "verbose", "v", false, "enable verbose logging")
 	rootCmd.PersistentFlags().StringVar(&agentFlag, "agent", "", "agent name to use (defaults to the registry default)")
 
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		// Add global spacing, except for commands that may stream data to
-		// stdout (backup -o -).
-		if cmd.Name() != "backup" {
+		// Add global spacing, except for commands that stream structured data
+		// directly to stdout (backup -o -, mcp-bridge JSON-RPC, or --json output).
+		jsonFlag := false
+		if f := cmd.Flags().Lookup("json"); f != nil && f.Value.String() == "true" {
+			jsonFlag = true
+		}
+		if cmd.Name() != "backup" && cmd.Name() != "mcp-bridge" && !jsonFlag {
 			fmt.Println()
 		}
 
@@ -145,7 +160,7 @@ func init() {
 			"webui":     true,
 		}
 
-		if metaCommands[cmd.Name()] || isAgentCommand(cmd) || isAPISubcommand(cmd) || isCodesignCommand(cmd) || isWebUICommand(cmd) {
+		if metaCommands[cmd.Name()] || isAgentCommand(cmd) || isAPISubcommand(cmd) || isCodesignCommand(cmd) || isWebUICommand(cmd) || isRuntimeCommand(cmd) {
 			return nil
 		}
 
@@ -227,7 +242,7 @@ func init() {
 
 				groups := []cmdGroup{
 					{name: "Chat & Voice", cmdNames: []string{"chat", "voice", "voice-classic"}},
-					{name: "Agents & Automation", cmdNames: []string{"agent", "cron"}},
+					{name: "Agents & Automation", cmdNames: []string{"agent", "runtime", "cron"}},
 					{name: "Channels & Integrations", cmdNames: []string{"channel", "provider", "webhook"}},
 					{name: "Monitoring & Diagnostics", cmdNames: []string{"status", "logs", "observability", "doctor"}},
 					{name: "Settings & Desktop", cmdNames: []string{"config", "computer", "codesign"}},

@@ -21,9 +21,10 @@ func CancelTurn(key string) bool {
 }
 
 // TurnKey is the conversation identity shared by the conversation lock, the run
-// registry, and the queue consumer.
+// registry, and the queue consumer. The "NEW" sentinel used by the API adapter
+// is not a real conversation id and must never collide across fresh chats.
 func TurnKey(channelName, conversationID, chatID, topicID string) string {
-	if id := strings.TrimSpace(conversationID); id != "" {
+	if id := strings.TrimSpace(conversationID); id != "" && !strings.EqualFold(id, "NEW") {
 		return "conversation:" + id
 	}
 	return "target:" + strings.ToLower(strings.TrimSpace(channelName)) + ":" + chatID + ":" + topicID

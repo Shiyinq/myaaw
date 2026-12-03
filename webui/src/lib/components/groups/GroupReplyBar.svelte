@@ -24,7 +24,12 @@
 			? t('myaaw.groups.you')
 			: message.sender_name || t('myaaw.groups.system')
 	);
-	const excerpt = $derived(message.content.replace(/\s+/g, ' ').trim());
+	const excerpt = $derived(
+		message.content
+			.replace(/<reverted_changes>[\s\S]*?<\/reverted_changes>\s*/g, '')
+			.replace(/\s+/g, ' ')
+			.trim()
+	);
 </script>
 
 <div

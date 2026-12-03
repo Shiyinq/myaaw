@@ -11,20 +11,32 @@ import (
 //     tools; clients show them as chips instead of raw paths.
 //   - <userinfo> carries the per-turn channel context (platform, room, ids,
 //     speaker, time); clients hide it entirely.
+//   - <reverted_changes> tells the model the user restored files an earlier turn
+//     changed; it is queued by the dashboard and clients hide it entirely.
 //
-// Both are stored with the message so the transcript stays byte-stable for
+// They are stored with the message so the transcript stays byte-stable for
 // provider prefix caching.
 const (
 	AttachmentBlockOpen  = "<attached>"
 	AttachmentBlockClose = "</attached>"
 	UserInfoBlockOpen    = "<userinfo>"
 	UserInfoBlockClose   = "</userinfo>"
+	// RevertedChangesBlockOpen and RevertedChangesBlockClose wrap the note added
+	// when the user reverts the files an earlier turn changed.
+	RevertedChangesBlockOpen  = "<reverted_changes>"
+	RevertedChangesBlockClose = "</reverted_changes>"
+	// TeamBlockOpen and TeamBlockClose wrap the 1-hop Cockpit Team context block
+	// injected per turn for agents placed in the Team graph.
+	TeamBlockOpen  = "<team>"
+	TeamBlockClose = "</team>"
 )
 
 var (
-	attachmentBlockPattern = regexp.MustCompile(`(?s)<attached>.*?</attached>[ \t]*\n?`)
-	userInfoBlockPattern   = regexp.MustCompile(`(?s)<userinfo>.*?</userinfo>[ \t]*\n?`)
-	leadingContextPattern  = regexp.MustCompile(`(?s)^\s*(<userinfo>.*?</userinfo>|<attached>.*?</attached>)`)
+	attachmentBlockPattern      = regexp.MustCompile(`(?s)<attached>.*?</attached>[ \t]*\n?`)
+	userInfoBlockPattern        = regexp.MustCompile(`(?s)<userinfo>.*?</userinfo>[ \t]*\n?`)
+	revertedChangesBlockPattern = regexp.MustCompile(`(?s)<reverted_changes>.*?</reverted_changes>[ \t]*\n?`)
+	teamBlockPattern            = regexp.MustCompile(`(?s)<team>.*?</team>[ \t]*\n?`)
+	leadingContextPattern       = regexp.MustCompile(`(?s)^\s*(<userinfo>.*?</userinfo>|<team>.*?</team>|<attached>.*?</attached>|<reverted_changes>.*?</reverted_changes>)`)
 )
 
 // StripAttachmentBlock removes the attachment block from message text so
@@ -42,7 +54,9 @@ func StripAttachmentBlock(text string) string {
 // CLI.
 func StripContextBlocks(text string) string {
 	if !strings.Contains(text, UserInfoBlockOpen) &&
+		!strings.Contains(text, TeamBlockOpen) &&
 		!strings.Contains(text, AttachmentBlockOpen) &&
+		!strings.Contains(text, RevertedChangesBlockOpen) &&
 		!HasTriggerBlock(text) &&
 		!HasInteractionBlock(text) &&
 		!strings.Contains(text, SelectionsBlockOpen) {
@@ -54,18 +68,20 @@ func StripContextBlocks(text string) string {
 		text = selectionsBlockPattern.ReplaceAllString(text, "")
 	}
 	text = userInfoBlockPattern.ReplaceAllString(text, "")
+	text = teamBlockPattern.ReplaceAllString(text, "")
 	text = attachmentBlockPattern.ReplaceAllString(text, "")
+	text = revertedChangesBlockPattern.ReplaceAllString(text, "")
 	text = StripTriggerBlocks(text)
 	text = StripInteractionBlocks(text)
 	return strings.TrimSpace(text)
 }
 
-// SplitContextBlocks separates the leading <userinfo>/<attached> blocks from the
-// text the person typed. The blocks are returned in their original order, so an
-// edit can put them back exactly as they were.
+// SplitContextBlocks separates the leading <userinfo>/<attached>/<reverted_changes>
+// blocks from the text the person typed. The blocks are returned in their
+// original order, so an edit can put them back exactly as they were.
 func SplitContextBlocks(text string) (blocks string, body string) {
 	rest := text
-	kept := make([]string, 0, 2)
+	kept := make([]string, 0, 3)
 	for {
 		match := leadingContextPattern.FindStringSubmatch(rest)
 		if match == nil {

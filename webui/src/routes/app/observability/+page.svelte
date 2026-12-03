@@ -19,7 +19,7 @@
 		CardTitle
 	} from '$lib/components/ui/card';
 	import { Activity, ChevronLeft, ChevronRight, RefreshCw, Trash2 } from 'lucide-svelte';
-	import type { RunDetail, RunSummary, SessionSummary, StepStat } from '$lib/types';
+	import type { ModelStat, RunDetail, RunSummary, SessionSummary, StepStat } from '$lib/types';
 
 	const { t } = useTranslation();
 	const limit = 25;
@@ -133,6 +133,13 @@
 		(summary?.by_model ?? []).some((item) => item.cost_usd > 0) ? 'cost' : 'tokens'
 	);
 
+	function modelCallCount(item: ModelStat): string {
+		// Earlier control planes counted only native spans in Calls.
+		const incomplete = item.calls_incomplete ?? (item.runtime_reports ?? 0) > 0;
+		if (!incomplete) return String(item.calls);
+		return item.calls > 0 ? `≥${item.calls}` : t('myaaw.observability.calls_not_reported');
+	}
+
 	let modelChart: ChartRow[] = $derived(
 		(summary?.by_model ?? []).map((item) => ({
 			label: `${item.model}${item.unpriced_calls > 0 ? ' *' : ''}`,
@@ -142,7 +149,7 @@
 					? `${formatTokens(item.input_tokens + item.output_tokens)} tok`
 					: formatCost(item.cost_usd),
 			lines: [
-				`${t('myaaw.observability.calls')}: ${item.calls}`,
+				`${t('myaaw.observability.calls')}: ${modelCallCount(item)}`,
 				`${t('myaaw.observability.input')}: ${formatTokens(item.input_tokens)}`,
 				`${t('myaaw.observability.output')}: ${formatTokens(item.output_tokens)}`,
 				`${t('myaaw.observability.cached')}: ${formatTokens(item.cache_hit_tokens)}`,
@@ -826,7 +833,7 @@
 									],
 									(summary?.by_model ?? []).map((item) => [
 										`${item.model}${item.unpriced_calls > 0 ? ' *' : ''}`,
-										String(item.calls),
+										modelCallCount(item),
 										formatTokens(item.input_tokens),
 										formatTokens(item.output_tokens),
 										formatCost(item.cost_usd)

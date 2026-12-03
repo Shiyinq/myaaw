@@ -30,6 +30,16 @@ export interface Attachment {
 	size?: number;
 }
 
+/** One project file an agent turn created, edited, or removed. */
+export interface FileChange {
+	/** Repository-relative path. */
+	path: string;
+	additions?: number;
+	deletions?: number;
+	/** added, modified, deleted, or renamed. */
+	kind?: string;
+}
+
 import type { FilePreviewKind } from '$lib/utils/filePreview';
 import type { ExtraMessage } from './extra';
 
@@ -76,6 +86,7 @@ export interface ChatRequest {
 	/** Lets the client stop this run with `POST /chat/stop`. */
 	request_id?: string;
 	conversation_id?: string;
+	working_dir?: string;
 	images?: string[];
 	files?: ChatFile[];
 	/** Rewinds the transcript: 0 regenerates the last turn, N edits an earlier one. */
@@ -125,6 +136,7 @@ export interface ChatResponse {
 	usage?: Usage;
 	attachments?: Attachment[];
 	extra_messages?: ExtraMessage[];
+	file_changes?: FileChange[];
 	status?: 'approval_required' | string;
 	approval?: ApprovalPrompt;
 }

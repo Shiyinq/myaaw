@@ -308,7 +308,7 @@ const docTemplate = `{
         },
         "/api/events": {
             "get": {
-                "description": "A ` + "`" + `conversation.updated` + "`" + ` event is emitted when a cron, heartbeat, or sub-agent turn lands. The payload names the conversation; read it for the transcript. A ` + "`" + `HEARTBEAT_OK` + "`" + ` turn is not stored, so it emits nothing.",
+                "description": "Server-Sent Events emitting ` + "`" + `agent.activity` + "`" + ` (initial snapshot and live turn start/finish transitions), ` + "`" + `conversation.updated` + "`" + ` when a cron/heartbeat/sub-agent turn lands, and ` + "`" + `approval.required` + "`" + `/` + "`" + `approval.resolved` + "`" + ` for gated tool calls. A ` + "`" + `HEARTBEAT_OK` + "`" + ` turn is not stored, so it emits no ` + "`" + `conversation.updated` + "`" + `.",
                 "produces": [
                     "text/event-stream"
                 ],
@@ -488,14 +488,22 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "scope": {
-                    "description": "Scope optionally isolates a session from the default DM/API list, e.g.\n\"group:\u003cgroup_id\u003e\" for control-plane multi-agent group chats.",
+                    "description": "Scope optionally isolates a session from the default DM/API list, e.g.\n\"group:\u003cgroup_id\u003e\" or \"kanban:\u003cproject_id\u003e:\u003ccard_seq\u003e\".",
                     "type": "string"
                 },
                 "text": {
                     "type": "string"
                 },
+                "trigger_type": {
+                    "description": "TriggerType optionally tags autonomous background runs (e.g. \"kanban\") so\nthe agent wraps the prompt in a \u003ctrigger kind=\"...\"\u003e block.",
+                    "type": "string"
+                },
                 "user_id": {
                     "type": "integer"
+                },
+                "working_dir": {
+                    "description": "WorkingDir optionally attaches an existing host directory to a new or\nempty conversation so both native and external runtimes operate in it.",
+                    "type": "string"
                 }
             }
         },
@@ -685,6 +693,19 @@ const docTemplate = `{
                 "conversation_id": {
                     "type": "string"
                 },
+                "file_changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/provider.FileChange"
+                    }
+                },
+                "file_changes_after_tree": {
+                    "type": "string"
+                },
+                "file_changes_before_tree": {
+                    "description": "FileChangesBeforeTree and FileChangesAfterTree let a client revert the turn.",
+                    "type": "string"
+                },
                 "run_id": {
                     "type": "string"
                 },
@@ -713,6 +734,25 @@ const docTemplate = `{
                 },
                 "total_tokens": {
                     "type": "integer"
+                }
+            }
+        },
+        "provider.FileChange": {
+            "type": "object",
+            "properties": {
+                "additions": {
+                    "type": "integer"
+                },
+                "deletions": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "description": "Kind is added, modified, deleted, or renamed.",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "Path is repository-relative, matching the Git diff API used to review it.",
+                    "type": "string"
                 }
             }
         }

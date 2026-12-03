@@ -13,11 +13,15 @@ import (
 	"myaaw/internal/agent/skills"
 	"myaaw/internal/agentdir"
 	"myaaw/internal/channel"
+	"myaaw/internal/channel/api"
 	"myaaw/internal/config"
 	"myaaw/internal/obs/agenttrace"
 	"myaaw/internal/provider"
 	"myaaw/internal/services/bot/events"
 	"myaaw/internal/services/bot/model"
+	"myaaw/internal/teams"
+	"myaaw/internal/workspacegit"
+	"myaaw/internal/workspaceguard"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -48,24 +52,42 @@ func (r *BotServiceImpl) conversationStreamContext(ctx context.Context, user *mo
 // target while the conversation id is not known yet. A live chat and a cron job
 // must not read the same transcript and write it back concurrently.
 func (r *BotServiceImpl) lockConversation(msg *channel.IncomingMessage) func() {
-	value, _ := r.locks.LoadOrStore(conversationLockKey(msg), &sync.Mutex{})
+	key := conversationLockKey(msg)
+	if key == "" {
+		return func() {}
+	}
+	value, _ := r.locks.LoadOrStore(key, &sync.Mutex{})
 	mutex := value.(*sync.Mutex)
 	mutex.Lock()
 	return mutex.Unlock
 }
 
-// conversationLockKey prefers the conversation id and falls back to the chat
-// target, matching how a heartbeat chooses its delivery target.
+// conversationLockKey prefers a real conversation id (ignoring the "NEW"
+// placeholder set by the API adapter for fresh chats), then an explicit
+// isolation scope (such as kanban:<project_id>:<seq> or group:<id>) so parallel
+// cards on the same agent never block one another before creating their
+// conversation, and falls back to the chat target for room-based channels.
 func conversationLockKey(msg *channel.IncomingMessage) string {
+	if id := strings.TrimSpace(msg.ConversationID); id != "" && !strings.EqualFold(id, "NEW") {
+		return "conversation:" + id
+	}
+	if scope := strings.TrimSpace(msg.Scope); scope != "" {
+		return "scope:" + scope
+	}
+	if strings.EqualFold(strings.TrimSpace(msg.Channel), "api") &&
+		strings.TrimSpace(msg.ChatID) == "" &&
+		strings.TrimSpace(msg.TopicID) == "" {
+		return ""
+	}
 	return TurnKey(msg.Channel, msg.ConversationID, msg.ChatID, msg.TopicID)
 }
 
 // publishTurnEvent tells SSE clients that a triggered turn was persisted.
-func (r *BotServiceImpl) publishTurnEvent(msg *channel.IncomingMessage) {
+func (r *BotServiceImpl) publishTurnEvent(msg *channel.IncomingMessage, out *channel.OutgoingMessage, transcript []provider.Message) {
 	if msg.TriggerType == "" || msg.ConversationID == "" {
 		return
 	}
-	events.Default().Publish(events.TurnEvent{
+	ev := events.TurnEvent{
 		ConversationID: msg.ConversationID,
 		Scope:          msg.Scope,
 		Trigger:        msg.TriggerType,
@@ -73,7 +95,69 @@ func (r *BotServiceImpl) publishTurnEvent(msg *channel.IncomingMessage) {
 		// timestamp, and a second-truncated value can sit just behind the turn's
 		// stored updated_at, which would make the chat unread again.
 		At: time.Now().UTC().Format(time.RFC3339Nano),
-	})
+	}
+	if strings.HasPrefix(msg.Scope, "group:") && out != nil {
+		ev.MessageID = lastAssistantMessageID(transcript, out.RunID)
+		ev.Text = out.Text
+		ev.Timeline = buildTurnTimeline(out.Trace, out.Thought, out.Text)
+		if len(out.Attachments) > 0 {
+			atts := make([]provider.MessageAttachment, 0, len(out.Attachments))
+			for _, a := range out.Attachments {
+				if strings.TrimSpace(a.Path) == "" {
+					continue
+				}
+				atts = append(atts, provider.MessageAttachment{
+					FileName:    a.FileName,
+					MimeType:    a.MimeType,
+					Path:        a.Path,
+					Kind:        a.Kind,
+					ProjectType: a.ProjectType,
+					Size:        a.Size,
+				})
+			}
+			ev.Attachments = atts
+		}
+		if len(out.ExtraMessages) > 0 {
+			ev.ExtraMessages = provider.CloneExtraMessages(out.ExtraMessages)
+		}
+	}
+	events.Default().Publish(ev)
+}
+
+func lastAssistantMessageID(transcript []provider.Message, fallback string) string {
+	for i := len(transcript) - 1; i >= 0; i-- {
+		if transcript[i].Role == "assistant" && strings.TrimSpace(transcript[i].ID) != "" {
+			return transcript[i].ID
+		}
+	}
+	return strings.TrimSpace(fallback)
+}
+
+func buildTurnTimeline(trace []provider.ReactStep, finalThought, finalText string) []api.TimelineItem {
+	var items []api.TimelineItem
+	lastThought := ""
+	for i, step := range trace {
+		if step.Thought != "" && step.Thought != lastThought {
+			items = append(items, api.TimelineItem{Kind: "thought", Text: step.Thought})
+			lastThought = step.Thought
+		}
+		if step.Action != "" {
+			items = append(items, api.TimelineItem{
+				Kind:      "tool",
+				ID:        fmt.Sprintf("step-%d", i+1),
+				Name:      step.Action,
+				Arguments: step.ActionInput,
+				Result:    step.Observation,
+			})
+		}
+	}
+	if len(items) == 0 && finalThought != "" {
+		items = append(items, api.TimelineItem{Kind: "thought", Text: finalThought})
+	}
+	if strings.TrimSpace(finalText) != "" {
+		items = append(items, api.TimelineItem{Kind: "text", Text: finalText})
+	}
+	return items
 }
 
 func (r *BotServiceImpl) runConversation(
@@ -98,6 +182,9 @@ func (r *BotServiceImpl) runConversation(
 	unlock := r.lockConversation(msg)
 	defer unlock()
 
+	endActivity := events.DefaultActivity().Begin(msg.Channel, msg.Scope, msg.TriggerType)
+	defer endActivity()
+
 	// The turn owns a cancelable context so a /stop or !stop delivered by another
 	// webhook request can reach it.
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -107,7 +194,7 @@ func (r *BotServiceImpl) runConversation(
 		defer registry.unregister(key, turn)
 	}
 
-	messages, err := r.buildConversationMessages(user, msg)
+	messages, conv, err := r.buildConversationMessagesWithConv(user, msg)
 	if err != nil {
 		return nil, err
 	}
@@ -121,12 +208,48 @@ func (r *BotServiceImpl) runConversation(
 
 	cfg := agent.DefaultRunConfig(user.Model)
 	cfg.ContextMaxTokens = config.AgentContextMaxTokens
+	cfg.ConversationID = msg.ConversationID
+	cfg.Rewind = msg.RewindUserOffset != nil
+	if conv != nil {
+		cfg.ExternalSessionID = conv.ExternalSessionID
+		cfg.ExternalRuntime = conv.ExternalRuntime
+		if conv.WorkingDir != "" {
+			if cleanWD, wdErr := workspaceguard.ValidateDir(agentdir.Active(), conv.WorkingDir); wdErr == nil {
+				cfg.WorkingDir = cleanWD
+				msg.WorkingDir = cleanWD
+			} else {
+				log.Printf("Ignoring invalid conversation working_dir %q for %s: %v", conv.WorkingDir, conv.Id, wdErr)
+				msg.WorkingDir = ""
+			}
+		} else {
+			msg.WorkingDir = ""
+		}
+	}
+	if msg.ConversationID != "" {
+		convID := msg.ConversationID
+		cfg.OnExternalSession = func(runtimeName, sessionID string) {
+			if sessionID == "" {
+				return
+			}
+			if err := r.conversationRepo.UpdateExternalSession(convID, runtimeName, sessionID); err != nil {
+				log.Printf("Failed to persist external session for %s: %v", convID, err)
+			}
+		}
+	}
 
 	// Tools that schedule work (cron) or reference the current chat need the
 	// session identity. The system prompt is static now, so it cannot be parsed
 	// for this any more; carry it explicitly.
 	ctxTools := agent.ToolsContextFor(msg)
 	cfg.ToolsContext = &ctxTools
+
+	// Snapshot the project tree before the run so the answer can list the files
+	// this turn changed. A Git tree diff is runtime-agnostic: it covers the
+	// native filesystem tool, shell commands, and external agent runtimes.
+	fileSnapshot := ""
+	if wd := strings.TrimSpace(msg.WorkingDir); wd != "" {
+		fileSnapshot = workspacegit.Snapshot(wd)
+	}
 
 	// Persist the transcript while the turn runs so a crash, restart, or kill
 	// cannot lose the user message and the tool results already produced. The
@@ -257,6 +380,16 @@ func (r *BotServiceImpl) runConversation(
 		}
 	}
 
+	// What this turn changed in the project, for the chat answer card.
+	var fileChanges []provider.FileChange
+	var fileChangesAfterTree string
+	if fileSnapshot != "" {
+		fileChanges, fileChangesAfterTree = workspacegit.Changes(msg.WorkingDir, fileSnapshot)
+		if len(fileChanges) > 0 {
+			attachFileChangesToFinalAssistant(result.Transcript, fileChanges, fileSnapshot, fileChangesAfterTree)
+		}
+	}
+
 	// Tool attachments ride an early chunk so a live surface can show them while
 	// the run continues. Delivery directives are only resolved after the final
 	// text is known, so they get their own chunk below.
@@ -298,15 +431,18 @@ func (r *BotServiceImpl) runConversation(
 	}
 
 	out := &channel.OutgoingMessage{
-		Text:           finalText,
-		Trace:          result.Final.Trace,
-		Usage:          result.Usage,
-		Thought:        result.Final.Thought,
-		ConversationID: msg.ConversationID,
-		RunID:          runID,
-		Attachments:    result.Attachments,
-		ExtraMessages:  result.ExtraMessages,
-		Stopped:        stopped,
+		Text:                  finalText,
+		Trace:                 result.Final.Trace,
+		Usage:                 result.Usage,
+		Thought:               result.Final.Thought,
+		ConversationID:        msg.ConversationID,
+		RunID:                 runID,
+		Attachments:           result.Attachments,
+		ExtraMessages:         result.ExtraMessages,
+		FileChanges:           fileChanges,
+		FileChangesBeforeTree: fileSnapshot,
+		FileChangesAfterTree:  fileChangesAfterTree,
+		Stopped:               stopped,
 	}
 
 	// Tell streaming consumers which text is the final answer. Intermediate
@@ -328,7 +464,7 @@ func (r *BotServiceImpl) runConversation(
 		if err := r.saveConversation(user, msg, result.Transcript); err != nil {
 			return nil, err
 		}
-		r.publishTurnEvent(msg)
+		r.publishTurnEvent(msg, out, result.Transcript)
 	}
 
 	if runErr != nil {
@@ -367,14 +503,23 @@ func conversationAccessible(conv *model.Conversation, user *model.User, msg *cha
 }
 
 func (r *BotServiceImpl) buildConversationMessages(user *model.User, msg *channel.IncomingMessage) ([]provider.Message, error) {
-	userSystem := agent.NewSystemPromptBuilder(msg.Channel).Build()
-	userSystem += skills.GetSkillsInstruction()
-	messages := []provider.Message{
-		{
-			Role:    "system",
-			Content: userSystem,
-			Version: 2,
-		},
+	messages, _, err := r.buildConversationMessagesWithConv(user, msg)
+	return messages, err
+}
+
+func (r *BotServiceImpl) buildConversationMessagesWithConv(user *model.User, msg *channel.IncomingMessage) ([]provider.Message, *model.Conversation, error) {
+	// Validate optional per-chat working directory only for local/API sessions.
+	requestedWorkingDir := ""
+	if rawWD := strings.TrimSpace(msg.WorkingDir); rawWD != "" {
+		ch := strings.ToLower(strings.TrimSpace(msg.Channel))
+		if ch != "api" && ch != "cli" {
+			return nil, nil, fmt.Errorf("working_dir is only supported on api and cli channels")
+		}
+		cleanWD, err := workspaceguard.ValidateDir(agentdir.Active(), rawWD)
+		if err != nil {
+			return nil, nil, fmt.Errorf("invalid working_dir: %w", err)
+		}
+		requestedWorkingDir = cleanWD
 	}
 
 	var conv *model.Conversation
@@ -384,7 +529,7 @@ func (r *BotServiceImpl) buildConversationMessages(user *model.User, msg *channe
 	case msg.ConversationID != "":
 		found, err := r.conversationRepo.GetConversationById(msg.ConversationID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		switch {
 		case found == nil && msg.Channel == "a2a":
@@ -393,20 +538,20 @@ func (r *BotServiceImpl) buildConversationMessages(user *model.User, msg *channe
 			// ID so later tasks continue the same conversation.
 			created, err := r.conversationRepo.CreateConversationWithId(user.UserId, msg.ConversationID, msg.Channel, "")
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			conv = created
 		case found == nil:
-			return nil, ErrConversationNotFound
+			return nil, nil, ErrConversationNotFound
 		case !conversationAccessible(found, user, msg):
-			return nil, ErrConversationForbidden
+			return nil, nil, ErrConversationForbidden
 		default:
 			conv = found
 		}
 	default:
 		active, err := r.conversationRepo.GetActiveConversationByScope(user.UserId, msg.Scope)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		conv = active
 	}
@@ -415,13 +560,55 @@ func (r *BotServiceImpl) buildConversationMessages(user *model.User, msg *channe
 	if conv != nil {
 		convMessages = agent.MigrateLegacyTranscript(conv.Messages)
 		msg.ConversationID = conv.Id
+		if requestedWorkingDir != "" && strings.TrimSpace(conv.WorkingDir) == "" {
+			if err := r.conversationRepo.UpdateWorkingDir(conv.Id, requestedWorkingDir); err != nil {
+				return nil, nil, err
+			}
+			conv.WorkingDir = requestedWorkingDir
+			// Clear any external CLI session started before the project folder
+			// was attached so external runtimes open cleanly in the new cwd.
+			if conv.ExternalSessionID != "" {
+				_ = r.conversationRepo.UpdateExternalSession(conv.Id, "", "")
+				conv.ExternalSessionID = ""
+				conv.ExternalRuntime = ""
+			}
+		}
 	} else {
 		created, err := r.conversationRepo.CreateConversationInScope(user.UserId, msg.Scope, msg.Channel, "New Chat")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		conv = created
+		if requestedWorkingDir != "" {
+			if err := r.conversationRepo.UpdateWorkingDir(conv.Id, requestedWorkingDir); err != nil {
+				return nil, nil, err
+			}
+			conv.WorkingDir = requestedWorkingDir
 		}
 		convMessages = agent.MigrateLegacyTranscript(created.Messages)
 		msg.ConversationID = created.Id
+	}
+
+	isExternal := r.isExternalRuntime()
+	rtLabel := ""
+	workingDir := ""
+	if isExternal && r.runtime != nil {
+		rtLabel = r.runtime.DisplayProvider()
+		workingDir = r.runtime.WorkingDir()
+	}
+	if conv != nil && strings.TrimSpace(conv.WorkingDir) != "" {
+		if cleanWD, err := workspaceguard.ValidateDir(agentdir.Active(), conv.WorkingDir); err == nil {
+			workingDir = cleanWD
+		}
+	}
+	userSystem := agent.NewSystemPromptBuilder(msg.Channel).BuildForRuntime(isExternal, rtLabel, workingDir)
+	userSystem += skills.GetSkillsInstructionForRuntime(isExternal)
+	messages := []provider.Message{
+		{
+			Role:    "system",
+			Content: userSystem,
+			Version: 2,
+		},
 	}
 
 	// Keep the display name of the chat target fresh. Best-effort: a failed name
@@ -453,7 +640,7 @@ func (r *BotServiceImpl) buildConversationMessages(user *model.User, msg *channe
 	if msg.RewindUserOffset != nil {
 		rewound, rewindErr := rewindToUserMessage(convMessages, *msg.RewindUserOffset, msg.Text)
 		if rewindErr != nil {
-			return nil, rewindErr
+			return nil, nil, rewindErr
 		}
 		// A regeneration sends no text of its own. Record the prompt it replays so
 		// the observability run still shows which question the answer was for.
@@ -466,7 +653,7 @@ func (r *BotServiceImpl) buildConversationMessages(user *model.User, msg *channe
 			}
 		}
 		messages = append(messages, rewound...)
-		return messages, nil
+		return messages, conv, nil
 	}
 
 	messages = append(messages, convMessages...)
@@ -478,10 +665,10 @@ func (r *BotServiceImpl) buildConversationMessages(user *model.User, msg *channe
 		var appendErr error
 		messages, appendErr = r.appendUserTurn(messages, msg.ConversationID, turn)
 		if appendErr != nil {
-			return nil, appendErr
+			return nil, nil, appendErr
 		}
 	}
-	return messages, nil
+	return messages, conv, nil
 }
 
 // appendUserTurn stores one chat message (with its uploads) as a user entry and
@@ -513,9 +700,13 @@ func (r *BotServiceImpl) appendUserTurn(messages []provider.Message, conversatio
 		}
 	}
 
-	// Only documents go into the <attached> block: images already reach the model
-	// inline, and adding their path would ask it to read them with a tool too.
-	userMessage := r.buildUserMessage(msg, uploads)
+	// External runtimes that do not accept inline image blocks still see the
+	// saved image paths in <attached> so they can inspect them with native tools.
+	attachedUploads := uploads
+	if r.isExternalRuntime() && len(imageUploads) > 0 && (r.runtime == nil || !r.runtime.Capabilities().SupportsImages) {
+		attachedUploads = append(append([]provider.Upload(nil), uploads...), imageUploads...)
+	}
+	userMessage := r.buildUserMessage(msg, attachedUploads)
 	userMessage.ID = messageID
 	userMessage.Uploads = append(uploads, imageUploads...)
 	created := time.Now().UTC()
@@ -657,6 +848,12 @@ func (r *BotServiceImpl) buildUserMessage(msg *channel.IncomingMessage, uploads 
 		text = builder.String()
 	}
 
+	// Inject 1-hop Cockpit Team perspective when this agent participates in the
+	// Team graph (adds 0 tokens for agents outside Team).
+	if teamInfo := teams.RenderContextForAgent(agentdir.Active()); teamInfo != "" {
+		text = provider.JoinContextBlocks(teamInfo, text)
+	}
+
 	// The channel context goes in front of everything so the system prompt stays
 	// static and provider prefix caching can reuse the whole history.
 	if info := agent.RenderUserInfo(msg, time.Now()); info != "" {
@@ -681,7 +878,7 @@ func (r *BotServiceImpl) buildUserMessage(msg *channel.IncomingMessage, uploads 
 	}
 
 	if len(msg.Images) > 0 {
-		providerName := r.llmProvider.ProviderName()
+		providerName := r.activeProviderName()
 		isOpenAI := providerName == "openai"
 		isGroq := providerName == "groq"
 
@@ -818,6 +1015,12 @@ func (r *BotServiceImpl) GenerateConversationTitle(user *model.User, messages []
 		return defaultTitle, nil
 	}
 
+	// External CLI runtimes do not configure a separate LLMProvider in Myaaw;
+	// derive a clean deterministic title instead of spawning an extra CLI turn.
+	if r.llmProvider == nil {
+		return deriveConversationTitle(firstUserMsg), nil
+	}
+
 	prompt := "Generate a short and clear conversation title (max 7 words) for the following user message: " + firstUserMsg
 	llmMessages := []provider.Message{
 		{Role: "system", Content: "You are a conversation title assistant. The title must be short, clear, and a maximum of 7 words."},
@@ -835,4 +1038,20 @@ func (r *BotServiceImpl) GenerateConversationTitle(user *model.User, messages []
 		return title, nil
 	}
 	return defaultTitle, nil
+}
+
+func deriveConversationTitle(text string) string {
+	clean := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " "))
+	words := strings.Fields(clean)
+	if len(words) == 0 {
+		return "New Chat"
+	}
+	if len(words) > 7 {
+		words = words[:7]
+	}
+	title := strings.Join(words, " ")
+	if len(title) > 64 {
+		title = strings.TrimSpace(title[:64]) + "…"
+	}
+	return title
 }

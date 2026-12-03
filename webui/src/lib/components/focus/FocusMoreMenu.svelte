@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { MoreHorizontal } from 'lucide-svelte';
-	import AgentMoreMenuItems, {
-		isAgentMoreRoute
-	} from '$lib/components/app/AgentMoreMenuItems.svelte';
+	import AgentMoreMenuItems from '$lib/components/app/AgentMoreMenuItems.svelte';
+	import { isAgentMoreRoute } from '$lib/utils/agentNav';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { agentSelection } from '$lib/stores';
 	import { useTranslation } from '$lib/i18n/useTranslation';

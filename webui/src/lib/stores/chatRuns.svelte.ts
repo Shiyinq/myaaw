@@ -15,6 +15,7 @@ import type {
 	ChatStreamEvent,
 	ContextUsage,
 	ExtraMessage,
+	FileChange,
 	InteractionKind,
 	InteractionState,
 	TimelineItem,
@@ -47,7 +48,7 @@ export interface ChatItem extends TimelineItem {
 	 * heartbeat tick, or a finished sub-agent. The stored text carries a
 	 * model-only <trigger> block; the row shows a badge and hides the block.
 	 */
-	trigger?: 'cron' | 'heartbeat' | 'subagent';
+	trigger?: 'cron' | 'heartbeat' | 'subagent' | 'kanban';
 	/**
 	 * Set when the user turn originated from clicking an interactive extra_messages
 	 * block (button, quick reply, form, or checklist).
@@ -61,6 +62,11 @@ export interface ChatItem extends TimelineItem {
 	attachments?: Attachment[];
 	/** Structured rich display / interactive blocks emitted by extra_messages. */
 	extraMessages?: ExtraMessage[];
+	/** Project files this turn created, edited, or removed. */
+	fileChanges?: FileChange[];
+	/** Snapshot trees the summary was computed from, for revert. */
+	fileChangesBeforeTree?: string;
+	fileChangesAfterTree?: string;
 	running?: boolean;
 	expanded?: boolean;
 	group_duration_ms?: number;
@@ -73,6 +79,8 @@ export interface StartRunOptions {
 	agent: string;
 	/** Conversation being continued; empty for a brand new chat. */
 	conversationId: string;
+	/** Optional host project directory attached to a new conversation. */
+	workingDir?: string;
 	text: string;
 	/** Excerpts quoted from earlier replies; folded into the prompt before sending. */
 	quotes?: AskQuote[];
@@ -381,6 +389,7 @@ export class ChatRun {
 					text: composeAskPrompt(options.text, options.quotes),
 					request_id: this.requestId,
 					conversation_id: options.conversationId || undefined,
+					working_dir: options.workingDir || undefined,
 					images: options.images.length > 0 ? options.images : undefined,
 					files: options.files.length > 0 ? options.files : undefined,
 					rewind_user_offset: options.rewindUserOffset
@@ -476,7 +485,15 @@ export class ChatRun {
 				if (typeof next === 'string' && next) this.bindConversation(next);
 				const doneAttachments = data?.attachments ?? [];
 				const doneExtraMessages = (data?.extra_messages ?? []) as ExtraMessage[];
-				if (data?.text || doneAttachments.length > 0 || doneExtraMessages.length > 0) {
+				const doneFileChanges = (data?.file_changes ?? []) as FileChange[];
+				const doneBeforeTree = (data?.file_changes_before_tree ?? '') as string;
+				const doneAfterTree = (data?.file_changes_after_tree ?? '') as string;
+				if (
+					data?.text ||
+					doneAttachments.length > 0 ||
+					doneExtraMessages.length > 0 ||
+					doneFileChanges.length > 0
+				) {
 					// The final text is authoritative: it has the delivery directives
 					// removed, while the streamed deltas still contain them. Attachments
 					// and extra_messages ride on the same answer so history renders them too.
@@ -497,7 +514,10 @@ export class ChatRun {
 							...this.items[lastText],
 							...(data?.text ? { text: data.text } : {}),
 							attachments: doneAttachments,
-							...(mergedExtra && mergedExtra.length > 0 ? { extraMessages: mergedExtra } : {})
+							...(mergedExtra && mergedExtra.length > 0 ? { extraMessages: mergedExtra } : {}),
+							...(doneFileChanges.length > 0 ? { fileChanges: doneFileChanges } : {}),
+							...(doneBeforeTree ? { fileChangesBeforeTree: doneBeforeTree } : {}),
+							...(doneAfterTree ? { fileChangesAfterTree: doneAfterTree } : {})
 						};
 						// Clean up any empty live stub earlier in the same turn that was only
 						// holding streamed extra_messages before another tool call ran.
@@ -514,7 +534,10 @@ export class ChatRun {
 							kind: 'text',
 							text: data?.text ?? '',
 							attachments: doneAttachments,
-							...(doneExtraMessages.length > 0 ? { extraMessages: doneExtraMessages } : {})
+							...(doneExtraMessages.length > 0 ? { extraMessages: doneExtraMessages } : {}),
+							...(doneFileChanges.length > 0 ? { fileChanges: doneFileChanges } : {}),
+							...(doneBeforeTree ? { fileChangesBeforeTree: doneBeforeTree } : {}),
+							...(doneAfterTree ? { fileChangesAfterTree: doneAfterTree } : {})
 						});
 					}
 				}

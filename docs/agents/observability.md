@@ -120,6 +120,7 @@ conversations. Tables:
 | :--- | :--- |
 | `runs` | One row per agent run: channel, user, conversation, model, trigger, status, totals, and the parent run for a subagent. |
 | `spans` | The trace tree: kind, parent, timing, tokens (including the context breakdown on `llm` spans), cost, and the captured content. |
+| `runtime_usage` | External usage reports for a run, including model ID, normalized token counts, estimated USD, and cached tokens with an unknown rate. |
 | `checks` | Reserved for eval checks. |
 
 Writes happen on a background writer, batched, and flushed without blocking the
@@ -169,6 +170,7 @@ database in place on open; version 2 added `parent_run_id` / `parent_span_id` fo
 nested subagent runs, version 3 renamed `turn_index` to `step_index`, version 5
 added `trigger_type`, version 6 added `tool_cost_usd`, and version 7 added the
 context breakdown on `spans` (`system_tokens`, `tool_tokens`, `message_tokens`).
+Version 8 added `runtime_usage`. Historical runs retain their recorded costs.
 Runs recorded before version 5 keep an empty trigger and are shown as `-`; the
 upgrade labels nested runs as `subagent` but does not guess between `user` and
 `cron` for the rest.
@@ -179,7 +181,7 @@ that called the column `iteration_index` — the column is renamed back and any
 `turn` / `iteration` span kinds become `step`, so an older daemon and a newer CLI
 can share one file. Write failures are logged once per run, not once per batch.
 
-A run row is written when the run starts and updated as each model request
+A native run row is written when the run starts and updated as each model request
 finishes, so `myaaw observability run` works on a live run: tokens, cost, and
 "duration so far" are real values, and only the status stays `running` until the
 final event arrives. If the process dies mid-run, the next start marks runs that
@@ -190,7 +192,7 @@ spans.
 
 ## 3. Reading a trace
 
-Every number below comes from a span. [Reading the tree](#reading-the-tree)
+The native trace below shows timings and request costs from recorded spans. [Reading the tree](#reading-the-tree)
 explains the printed layout, and the [glossary](#glossary) defines each term.
 
 Rule of thumb when a turn is slow: if the `llm` span is fast but the step is
@@ -231,7 +233,7 @@ Header lines:
 | `duration` | Wall-clock time for the whole turn, including tool execution |
 | `TTFT` | First-token time of the first model request in the turn |
 | `tokens … in / … out` | Sum of prompt and completion tokens across every request in the turn |
-| `cost` | Sum of the cost of every `llm` span, plus any priced tool calls; see [Cost](#4-cost) |
+| `cost` | Estimated model spend for the run, with priced tool calls shown separately. [Cost](#4-cost) |
 | `conversation`, `user` | Session id and the user the session belongs to |
 | `N step(s) · N request(s) · N tool call(s)` | Counts for this turn only; a step is one request plus the tools it called |
 
@@ -443,13 +445,13 @@ Two different numbers both get called "tokens", and they must not be mixed:
 
 | Kind | Source | When | Used for |
 | :--- | :--- | :--- | :--- |
-| **Exact** | the provider's `usage` block in the response (`prompt_tokens`, `completion_tokens`, cached tokens) | after the response arrives | `llm.input_tokens` / `output_tokens` / `cache_hit_tokens`, session totals, cost |
+| **Reported** | The provider's usage or the external runtime's protocol counters | When the provider or runtime reports usage | Recorded input, output and cached tokens, session totals, and model cost estimates |
 | **Estimated** | `EstimateTokens`, a provider-agnostic heuristic (~4 bytes per token + 1500 per image) | before the request is sent | compaction (trim decision) and the context-window breakdown (`system` / `tool` / `message`, labelled `~`) |
 
-The exact counts are what the provider actually billed: they are stored verbatim on
-the `llm` span and rolled up to the run, and every cumulative number in this
-document (session `tok`, cache-hit rate, cost) is computed from them — never from
-the estimate.
+Myaaw normalizes reported tokens for session totals and cache-hit rates.
+It applies the configured model prices to those counts to estimate USD.
+An account subscription, credit or provider-specific pricing tier can make the
+actual charge differ. [Cost](#4-cost)
 
 The estimate exists for one reason only: the trim decision must be made *before*
 sending the request, when the real count does not yet exist. It is deliberately
@@ -459,9 +461,6 @@ breakdown splits the single exact total the API returns into `system` / `tool` /
 `message` using the same heuristic, because the API reports only a total and never
 a per-role split; those three rows are therefore estimates even though the total
 they sum toward is exact.
-
-In short: **cumulative totals and cost are exact (from `usage`); compaction and the
-context breakdown are estimates (from `EstimateTokens`).**
 
 ### Glossary
 
@@ -480,10 +479,10 @@ context breakdown are estimates (from `EstimateTokens`).**
 | **cached tokens** | Part of the input served from the provider's prompt cache; billed at `cache_hit` instead of `input`. |
 | **context tokens** | The `input_tokens` of the newest request: how full the window is now. Distinct from the cumulative session total. |
 | **context window** | The maximum tokens one request can hold (input + output) for a model. Not a cumulative budget: the limit applies to the transcript size, not to the session total. |
-| **cost** | `(miss × input + cached × cache_hit + output × output) ÷ 1,000,000`, using the price in force at request time. |
+| **cost** | Estimated USD from reported token counts and the applicable model rates. [Cost](#4-cost) |
 | **p50 / p95** | Median and 95th percentile. Half the runs are faster than p50; 95% are faster than p95. Computed over finished runs only. |
 | **error rate** | Finished runs whose status is `error` or `interrupted`, divided by finished runs. |
-| **unpriced** | A call spent tokens but recorded no cost, because its model had no price entry at request time. Cost is frozen when the request runs, so a call recorded before an entry was added also stays unpriced. |
+| **unpriced** | Recorded usage for which Myaaw could not determine a cost. A partially priced run shows the known subtotal. |
 | **`request_index`** | Position of a provider request inside a turn, counting retries. |
 | **turn reference** | `<session prefix>.<type>.<turn>`, for example `4e7371da.cli.1`. Accepted by `obs run`. |
 
@@ -569,9 +568,146 @@ back to the same built-in list.
 
 ## 4. Cost
 
-Cost is computed per model request, not per run. Switching models mid-session
-bills each request at the price of the model that served it, and a run's total is
-the sum of its `llm` spans.
+Native and external agents use the same model price lookup and token formula.
+Rates in the effective `model_prices.json` are USD per million tokens. Input
+includes cached reads, so only the remainder takes the regular input rate.
+
+```text
+uncached_input = input_tokens - cache_hit_tokens
+model_cost_usd = (uncached_input × input_rate + cache_hit_tokens × cache_hit_rate
+                  + output_tokens × output_rate) / 1,000,000
+```
+
+For example, suppose the input, cached-read and output rates are $2, $0.50
+and $8 per million. For 1,000 input tokens including 600 cached, plus 200
+output tokens, both paths calculate `(400 × 2 + 600 × 0.50 + 200 × 8) / 1,000,000 = $0.0027`.
+
+### Native requests and external usage reports
+
+| Accounting | Native Myaaw | External runtime |
+| --- | --- | --- |
+| Usage source | Provider usage for each `llm` request span | Model and token counts from the runtime's public protocol |
+| Rate selection | Model and rate at the start of each request | Reported model for each usage record, with the rate at the start of the run |
+| Run total | Sum of the priced request spans as requests finish | Sum of the priced reports when the run ends, stored together with the reports in SQLite |
+
+The recorder uses external reports only when the run opened **zero** native
+request spans. A run carrying both sources counts the request costs once.
+If a run crosses a peak-price boundary, native requests starting after that
+boundary can use a different rate from the external turn estimate.
+
+| Runtime | Report used for pricing | How the per-model summary counts calls |
+| --- | --- | --- |
+| Pi / OMP | Usage on `message_end` | One per recorded model response |
+| Codex | The latest request's usage in `thread/tokenUsage/updated` | One per recorded usage snapshot after duplicate updates with the same positive thread total are skipped within the turn |
+| Claude Code | Result usage, split by model when the breakdown reconciles with the turn total | A report can cover several requests |
+| ACP, including OpenCode, Antigravity and DeepSeek Harness | Optional `usage` in the public `session/prompt` response, with the session's selected model when it can be attributed | A report can cover several requests |
+
+#### Why Calls shows a number or “Not reported”
+
+These simplified JSON examples all account for **250 input and 30 output
+tokens** in one turn. The arrays group successive events for readability.
+
+**Codex app-server (JSON-RPC) — 2 calls.** Each `last` describes one request.
+Here the cumulative thread total advances from 110 to 280. If the server
+repeats the second update with the same positive total, Myaaw counts it once.
+
+```json
+[
+  {
+    "method": "thread/tokenUsage/updated",
+    "params": {"tokenUsage": {
+      "last": {"inputTokens": 100, "outputTokens": 10, "totalTokens": 110},
+      "total": {"totalTokens": 110}
+    }}
+  },
+  {
+    "method": "thread/tokenUsage/updated",
+    "params": {"tokenUsage": {
+      "last": {"inputTokens": 150, "outputTokens": 20, "totalTokens": 170},
+      "total": {"totalTokens": 280}
+    }}
+  }
+]
+```
+
+**Pi (RPC) — 2 calls.** Each `message_end` carries the usage of one completed
+model response.
+
+```json
+[
+  {
+    "type": "message_end",
+    "message": {"role": "assistant", "usage": {"input": 100, "output": 10, "totalTokens": 110}}
+  },
+  {
+    "type": "message_end",
+    "message": {"role": "assistant", "usage": {"input": 150, "output": 20, "totalTokens": 170}}
+  }
+]
+```
+
+**OpenCode or Antigravity (ACP) — calls not reported.** Myaaw reads one
+`session/prompt` result for the entire turn.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "result": {
+    "stopReason": "end_turn",
+    "usage": {"inputTokens": 250, "outputTokens": 30, "totalTokens": 280}
+  }
+}
+```
+
+One request using 250 input and 30 output tokens produces the same totals as
+the two requests above. The result contains neither a request count nor a
+per-request breakdown, so the dashboard shows **Not reported** under Calls
+and the CLI shows `—`. Token totals remain available for pricing. A mixed row
+such as `≥3` means Myaaw observed three requests and also received usage whose
+call count is unknown. [OpenCode ACP usage](https://opencode.ai/docs/cli/acp#usage)
+
+#### DeepSeek Harness turns without token usage
+
+DeepSeek Harness can finish a turn and return only a stop reason over ACP.
+For example, this public `session/prompt` result has no `usage` field.
+
+```json
+{"jsonrpc": "2.0", "id": 7, "result": {"stopReason": "end_turn"}}
+```
+
+Myaaw records the run but has no input, output, or cached-token counts for
+that turn. The composer therefore has no token total or cache-hit rate to
+show for it, and Observability cannot estimate its model cost. Any displayed
+zero in this case leaves the actual charge unknown. An ACP `usage_update`
+can describe how much of the session's context window is occupied. That value
+cannot determine how many tokens the model processed during the turn. If the
+harness supplies `usage` in the prompt result, Myaaw reads it through the
+same public ACP path as OpenCode and Antigravity. [ACP session usage updates](https://agentclientprotocol.com/protocol/v1/prompt-turn#session-usage-updates)
+
+#### Free OpenCode models and missing prices
+
+The bundled catalog records explicit zero rates for individual free OpenCode
+model IDs. For example, `opencode/big-pickle` has this entry in
+[model_prices.json](../../.myaaw/config/model_prices.json).
+
+```json
+{
+  "opencode/big-pickle": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0}
+}
+```
+
+With those rates, the ACP example above adds **250 input tokens, 30 output
+tokens and $0.0000 in model cost**. This usage is fully priced even though
+its call count is unknown. The zero rates apply to this OpenCode model ID
+during its free offer.
+[OpenCode model pricing](https://opencode.ai/docs/console/models/)
+
+An unknown model, missing model price or ambiguous token breakdown
+leaves the report unpriced. If only the cache-read rate is missing, Myaaw prices
+uncached input and output and marks the cached reads unpriced. Native pricing
+keeps its existing zero default for a missing cache rate. For native and legacy
+rows, the summary still flags positive token usage with zero model cost as unpriced.
 
 ### Tool pricing
 
@@ -597,19 +733,13 @@ separately from model spend:
 both totals, `Per tool` gets a COST column, and `Per trigger` gets a TOOLS
 column.
 
-```text
-cost = (miss_tokens × input + cached_tokens × cache_hit + output_tokens × output) / 1_000_000
-```
-
-Prices are USD per one million tokens. `input` is the cache-miss price.
-
 ### Peak and off-peak
 
 Only models that declare both `off_peak` and `peak_windows` get time-based
-pricing. Everything else is flat. DeepSeek ships with its published schedule:
+pricing. The bundled table contains this schedule for `deepseek-flash`.
 
 ```json
-"deepseek-chat": {
+"deepseek-flash": {
   "input": 0.30, "cache_hit": 0.006, "output": 1.20,
   "off_peak": { "input": 0.15, "cache_hit": 0.003, "output": 0.60 },
   "peak_windows": ["Mon-Fri 01:00-04:00 UTC", "Mon-Fri 06:00-10:00 UTC"]
@@ -622,18 +752,14 @@ is treated as peak, so an estimate can only be too high. Chinese public holidays
 are not modelled; a holiday is billed as peak.
 
 The shared table under `~/.myaaw/config/model_prices.json` is the source of truth.
-The former Go built-in table is no longer part of the runtime path: it covered only a
-handful of models and could lag behind the maintained JSON table. A model without an
-entry is reported as `unpriced` in the CLI and costs `0`; add its numbers to the JSON
-table to start collecting cost.
+Per-agent overrides can supply a missing model rate for future runs.
 
 Because `0` would otherwise read as "free", the summary marks how much could
 not be priced: `cost_complete`, `unpriced_runs`, `unpriced_input_tokens`,
 `unpriced_output_tokens`, and `unpriced_models`. When `cost_complete` is false,
 `cost_usd` is a lower bound, and both the CLI summary and the session view say
-so instead of printing a total that looks complete. Cost is computed when the
-request runs, so a run recorded before a price entry existed stays at `0` even
-after the entry is added; the flags describe recorded cost, not today's table.
+so. Adding a price later does not reprice historical runs. Older external runs
+that recorded only the model ID `default` lack the attribution needed to price them.
 
 ### Overriding prices
 
@@ -669,7 +795,7 @@ Missing files are skipped; invalid JSON logs a warning and keeps the lower layer
 a bad price file cannot break a run. Keys starting with `_` are ignored, so a file
 can carry `"_comment"` metadata. There is no Go built-in price table: when the file
 layers produce no entries at all, the embedded JSON template is parsed as a
-bootstrap, and unknown models still cost `0` and are logged once.
+bootstrap. The native pricer logs an unknown model once.
 
 Prices are the only shared data with a per-agent layer. `model_capabilities.json`
 is global only — a `config/model_capabilities.json` inside an agent folder is
@@ -868,7 +994,7 @@ Highlights
 | :--- | :--- |
 | Header | finished runs, runs that ended in `error`/`interrupted` and their share, summed tokens (input includes cached), summed model cost, tool cost, p50/p95 turn duration, p50 TTFT, and the on-disk database size |
 | `Per step` | step number, how many steps reached that depth, average and p95 step duration, total cost of requests in steps of that depth |
-| `Per model` | model id (`…` when the column is full), number of requests, prompt and completion tokens, cost |
+| `Per model` | Model ID, observed calls, input and output tokens, and estimated model cost. [Call counts by runtime](#native-requests-and-external-usage-reports) |
 | `Per trigger` | trigger (`user`, `cron`, `subagent`, or `a2a`), runs, failed runs, prompt and completion tokens, model cost, tool cost |
 | `Per tool` | tool name, calls, failed calls, average duration, cost of successful calls |
 | `Highlights` | the most expensive and the slowest turn in the window |

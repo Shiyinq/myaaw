@@ -7,7 +7,9 @@ Start with the [main README](../README.md) for installation and a feature overvi
 | Document | Description |
 | :--- | :--- |
 | [Multi-Agent Guide](agents/multi-agent.md) | Registry, agent commands, per-agent config, channels, ports, and servers. |
+| [External Agent Runtimes](agents/external-agents.md) | Running Claude Code, Codex, Antigravity (`agy acp`), OpenCode, DeepSeek Harness (`dsh`), Pi, Oh My Pi (`omp`), and custom ACP CLIs inside isolated Myaaw agents with bridged approvals and MCP ecosystem tools. |
 | [Multi-Agent Group Chat](agents/groups.md) | Shared multi-agent rooms, delta context sync, autonomous `@mention` discussion, Reply vs. Quotes, and guardrails. |
+| [Multi-Agent Teams & Kanban](agents/teams-and-kanban.md) | Cockpit Team delegation DAG, 1-hop `<team>` context, Kanban lifecycle & review gates, `~/.myaaw/shared/kanban/` workspaces, parallel tool approvals, and current limitations. |
 | [Agent Loop](agents/agent-loop.md) | `RunEvents` engine, transcript v2, compaction, tools, and retries. |
 | [Agent Context](agents/context.md) | What the agent knows per turn, the `<userinfo>`/`<attached>` blocks, and prompt-cache safety. |
 | [Agent Attachments](agents/attachments.md) | Delivering agent-produced files: the `@attach` contract, per-surface previews, validation and security, persistence, and rendering. |
@@ -46,6 +48,7 @@ Start with the [main README](../README.md) for installation and a feature overvi
 | [CLI Reference](cli/README.md) | Global flags, command groups, and conventions. |
 | [Onboarding](cli/onboard.md) | Agent name, provider, channels, webhook, heartbeat; interactive or headless. |
 | [Agent](cli/agent.md) | `agent list/create/use/delete`, name rules, and what create writes. |
+| [Runtime](cli/runtime.md) | `runtime list [--check-auth] [--json]` — host CLI detection, versions, auth readiness, and agent usage. |
 | [Chat](cli/chat.md) | Interactive TUI, one-shot messages, sessions, models, and file attachments. |
 | [Voice](cli/voice.md) | Real-time voice and the classic STT/TTS pipeline. |
 | [Service Management](cli/service.md) | Server daemon lifecycle, status, logs, and ports. |

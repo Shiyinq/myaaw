@@ -7,11 +7,12 @@ package obs
 // OffPeak, when set, replaces the whole triplet outside every PeakWindows
 // entry; only models that declare both fields get peak pricing.
 type Price struct {
-	Input       float64  `json:"input"`
-	CacheHit    float64  `json:"cache_hit"`
-	Output      float64  `json:"output"`
-	OffPeak     *Price   `json:"off_peak,omitempty"`
-	PeakWindows []string `json:"peak_windows,omitempty"`
+	Input           float64  `json:"input"`
+	CacheHit        float64  `json:"cache_hit"`
+	CacheHitMissing bool     `json:"-"`
+	Output          float64  `json:"output"`
+	OffPeak         *Price   `json:"off_peak,omitempty"`
+	PeakWindows     []string `json:"peak_windows,omitempty"`
 }
 
 // DeepSeekPeakWindows is the published DeepSeek peak schedule. Off-peak is

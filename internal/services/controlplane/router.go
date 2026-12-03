@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"os"
 	"strings"
 
@@ -24,18 +25,23 @@ func NewApp() (*fiber.App, error) {
 }
 
 func newApp(version string) (*fiber.App, error) {
+	app, _, _, _, _, err := newAppWithServices(version)
+	return app, err
+}
+
+func newAppWithServices(version string) (*fiber.App, *service.GroupService, *service.RuntimeManageService, *service.ConfigService, *service.CockpitService, error) {
 	if err := agentdir.EnsureLayout(); err != nil {
-		return nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 
 	cpdb, err := service.OpenControlPlaneDB()
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	auth, err := service.NewAuthServiceWithDB(cpdb)
 	if err != nil {
 		_ = cpdb.Close()
-		return nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	agents := service.NewAgentService()
 	proxy := service.NewProxyService(agents)
@@ -54,8 +60,18 @@ func newApp(version string) (*fiber.App, error) {
 	terminals := service.NewTerminalService()
 	backups := service.NewBackupService(serverSvc)
 	groupsSvc := service.NewGroupServiceWithDB(cpdb, agents)
+	runtimeMgr := service.NewRuntimeManageService(cpdb, agents)
+	cockpitSvc := service.NewCockpitServiceWithDB(cpdb, agents, auth)
+	agents.SetRuntimeManager(runtimeMgr)
+	agents.SetOnDelete(func(name string) {
+		_ = cockpitSvc.RemoveAgent(name)
+	})
+	configSvc.SetRuntimeManager(runtimeMgr)
 	proxy.SetGroups(groupsSvc)
+	proxy.SetCockpit(cockpitSvc)
 	h := handler.New(auth, agents, proxy, files, projects, configSvc, conversations, logs, serverSvc, cronSvc, skillsSvc, toolsSvc, contactsSvc, observabilitySvc, approvalsSvc, terminals, backups, groupsSvc)
+	h.SetRuntimeManager(runtimeMgr)
+	h.SetCockpit(cockpitSvc)
 
 	app := fiber.New(fiber.Config{
 		AppName:   "myaaw api",
@@ -94,6 +110,19 @@ func newApp(version string) (*fiber.App, error) {
 	app.Get("/agents", h.ListAgents)
 	app.Get("/bots/summary", h.BotsSummary)
 	app.Get("/capabilities", h.GetCapabilities)
+	app.Get("/runtimes", h.GetRuntimes)
+	app.Get("/runtimes/manage", h.GetManagedRuntimes)
+	app.Get("/runtimes/:id/manage", h.GetManagedRuntime)
+	app.Put("/runtimes/:id/defaults", h.SaveRuntimeDefaults)
+	app.Post("/runtimes/:id/install", h.InstallRuntime)
+	app.Post("/runtimes/:id/update", h.UpdateRuntime)
+	app.Post("/runtimes/:id/auth/session", h.OpenRuntimeAuthSession)
+	app.Get("/runtimes/:id/auth/session/:sid/stream", h.StreamRuntimeAuthSession)
+	app.Post("/runtimes/:id/auth/session/:sid/input", h.InputRuntimeAuthSession)
+	app.Post("/runtimes/:id/auth/session/:sid/resize", h.ResizeRuntimeAuthSession)
+	app.Delete("/runtimes/:id/auth/session/:sid", h.CloseRuntimeAuthSession)
+	app.Post("/runtime/options", h.ProbeRuntimeOptions)
+	app.Get("/agents/:name/runtime/options", h.GetAgentRuntimeOptions)
 	app.Post("/agents/:name/onboard", h.OnboardAgent)
 	app.Get("/agents/:name", h.GetAgent)
 	app.Delete("/agents/:name", h.DeleteAgent)
@@ -119,6 +148,11 @@ func newApp(version string) (*fiber.App, error) {
 	app.Get("/agents/:name/context", h.ListContextFiles)
 	app.Get("/agents/:name/context/file", h.ReadContextFile)
 	app.Put("/agents/:name/context/file", h.WriteContextFile)
+
+	// Host directory picker & empty folder creation for per-chat working dirs.
+	app.Get("/workspace/roots", h.GetWorkspaceRoots)
+	app.Get("/workspace/browse", h.BrowseWorkspace)
+	app.Post("/agents/:name/workspace/mkdir", h.CreateWorkspaceFolder)
 
 	app.Get("/agents/:name/project/status", h.ProjectStatus)
 	app.Post("/agents/:name/project/build", h.BuildProject)
@@ -173,13 +207,35 @@ func newApp(version string) (*fiber.App, error) {
 	app.Post("/agents/:name/config/reset", h.ResetConfig)
 	app.Patch("/agents/:name/config/reset", h.ResetConfigFields)
 	app.Get("/agents/:name/conversations", h.ListConversations)
+	app.Post("/agents/:name/conversations", h.CreateConversation)
 	app.Get("/agents/:name/conversations/activity", h.ConversationActivity)
+	app.Get("/agents/:name/conversations/projects", h.ListConversationProjects)
 	app.Get("/agents/:name/chat-folders", h.ListChatFolders)
 	app.Post("/agents/:name/chat-folders", h.CreateChatFolder)
 	app.Patch("/agents/:name/chat-folders/:folder", h.RenameChatFolder)
 	app.Delete("/agents/:name/chat-folders/:folder", h.DeleteChatFolder)
 	app.Get("/agents/:name/conversations/:id", h.GetConversation)
 	app.Get("/agents/:name/conversations/:id/attachments", h.ListConversationAttachments)
+	app.Get("/agents/:name/conversations/:id/git/status", h.GetConversationGitStatus)
+	app.Get("/agents/:name/conversations/:id/git/log", h.GetConversationGitLog)
+	app.Get("/agents/:name/conversations/:id/git/diff", h.GetConversationGitDiff)
+	app.Get("/agents/:name/conversations/:id/git/diffs", h.GetConversationGitDiffs)
+	app.Get("/agents/:name/conversations/:id/git/commits/:hash", h.GetConversationGitCommitDetail)
+	app.Post("/agents/:name/conversations/:id/git/stage", h.StageConversationGit)
+	app.Post("/agents/:name/conversations/:id/git/unstage", h.UnstageConversationGit)
+	app.Post("/agents/:name/conversations/:id/git/discard", h.DiscardConversationGit)
+	app.Post("/agents/:name/conversations/:id/git/revert-turn", h.RevertConversationGitTurn)
+	app.Post("/agents/:name/conversations/:id/git/commit", h.CommitConversationGit)
+	app.Get("/agents/:name/conversations/:id/git/branches", h.GetConversationGitBranches)
+	app.Post("/agents/:name/conversations/:id/git/checkout", h.CheckoutConversationGit)
+	app.Post("/agents/:name/conversations/:id/git/fetch", h.FetchConversationGit)
+	app.Post("/agents/:name/conversations/:id/git/pull", h.PullConversationGit)
+	app.Post("/agents/:name/conversations/:id/git/push", h.PushConversationGit)
+	app.Get("/agents/:name/conversations/:id/git/stashes", h.GetConversationGitStashes)
+	app.Post("/agents/:name/conversations/:id/git/stashes", h.SaveConversationGitStash)
+	app.Post("/agents/:name/conversations/:id/git/stashes/apply", h.ApplyConversationGitStash)
+	app.Post("/agents/:name/conversations/:id/git/stashes/pop", h.PopConversationGitStash)
+	app.Post("/agents/:name/conversations/:id/git/stashes/drop", h.DropConversationGitStash)
 	app.Patch("/agents/:name/conversations/:id", h.RenameConversation)
 	app.Delete("/agents/:name/conversations/:id", h.DeleteConversation)
 	app.Put("/agents/:name/conversations/:id/pin", h.PinConversation)
@@ -197,6 +253,7 @@ func newApp(version string) (*fiber.App, error) {
 	// lets the UI explain why it is unavailable.
 	app.Get("/agents/:name/terminal", h.TerminalStatus)
 	app.Post("/agents/:name/terminal", h.OpenTerminal)
+	app.Get("/agents/:name/terminal-stream", h.StreamTerminalsMux)
 	app.Get("/agents/:name/terminal/:id", h.GetTerminal)
 	app.Get("/agents/:name/terminal/:id/stream", h.StreamTerminal)
 	app.Post("/agents/:name/terminal/:id/input", h.TerminalInput)
@@ -242,14 +299,45 @@ func newApp(version string) (*fiber.App, error) {
 	app.Get("/groups/:id/uploads/:msgId/:file", h.DownloadGroupUpload)
 	app.Get("/groups/:id/stream", h.StreamGroup)
 
-	return app, nil
+	// Cockpit: single Team delegation map and multi-project autonomous Kanban.
+	app.Get("/cockpit/teams", h.GetCockpitTeam)
+	app.Patch("/cockpit/teams/settings", h.UpdateCockpitTeamSettings)
+	app.Put("/cockpit/teams/nodes/:nodeId", h.UpsertCockpitTeamNode)
+	app.Delete("/cockpit/teams/nodes/:nodeId", h.DeleteCockpitTeamNode)
+	app.Patch("/cockpit/teams/layout", h.SaveCockpitTeamLayout)
+	app.Post("/cockpit/teams/edges", h.CreateCockpitTeamEdge)
+	app.Patch("/cockpit/teams/edges/:edgeId", h.UpdateCockpitTeamEdge)
+	app.Delete("/cockpit/teams/edges/:edgeId", h.DeleteCockpitTeamEdge)
+
+	app.Get("/cockpit/kanban/overview", h.GetKanbanOverview)
+	app.Get("/cockpit/kanban/projects", h.ListKanbanProjects)
+	app.Post("/cockpit/kanban/projects", h.CreateKanbanProject)
+	app.Get("/cockpit/kanban/projects/:projectId", h.GetKanbanProject)
+	app.Patch("/cockpit/kanban/projects/:projectId", h.UpdateKanbanProject)
+	app.Delete("/cockpit/kanban/projects/:projectId", h.DeleteKanbanProject)
+	app.Post("/cockpit/kanban/projects/:projectId/cards", h.CreateKanbanCard)
+	app.Get("/cockpit/kanban/cards/:cardId", h.GetKanbanCard)
+	app.Patch("/cockpit/kanban/cards/:cardId", h.UpdateKanbanCard)
+	app.Delete("/cockpit/kanban/cards/:cardId", h.DeleteKanbanCard)
+	app.Post("/cockpit/kanban/cards/:cardId/review", h.ReviewKanbanCard)
+	app.Post("/cockpit/kanban/cards/:cardId/comments", h.AddKanbanCardComment)
+	app.Post("/cockpit/kanban/cards/:cardId/dispatch", h.DispatchKanbanCard)
+	app.Post("/cockpit/kanban/cards/:cardId/stop", h.StopKanbanCard)
+
+	return app, groupsSvc, runtimeMgr, configSvc, cockpitSvc, nil
 }
 
 func Run(addr, version string) error {
-	app, err := newApp(version)
+	app, groupsSvc, runtimeMgr, configSvc, cockpitSvc, err := newAppWithServices(version)
 	if err != nil {
 		return err
 	}
+	bridgeCtx, cancelBridge := context.WithCancel(context.Background())
+	defer cancelBridge()
+	groupsSvc.StartEventBridge(bridgeCtx)
+	cockpitSvc.StartDispatcher(bridgeCtx)
+	runtimeMgr.Warmup(bridgeCtx)
+	configSvc.WarmupProviderModels(bridgeCtx)
 	return app.Listen(addr)
 }
 

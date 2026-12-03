@@ -23,6 +23,7 @@ import (
 // @Param        pinned query bool false "Only pinned conversations"
 // @Param        unfiled query bool false "Only Recents: not pinned and not in a folder"
 // @Param        folder query string false "Only conversations in this folder id"
+// @Param        working_dir query string false "Only conversations attached to this working directory"
 // @Param        limit query int false "Page size (default 50, max 200)"
 // @Param        offset query int false "Offset (default 0)"
 // @Success      200 {object} service.ConversationPage
@@ -45,10 +46,11 @@ func (h *Handler) ListConversations(c fiber.Ctx) error {
 	}
 
 	filter := service.ConversationFilter{
-		Pinned:   queryBool(c.Query("pinned")),
-		Unfiled:  queryBool(c.Query("unfiled")),
-		FolderID: strings.TrimSpace(c.Query("folder")),
-		Channel:  channel,
+		Pinned:     queryBool(c.Query("pinned")),
+		Unfiled:    queryBool(c.Query("unfiled")),
+		FolderID:   strings.TrimSpace(c.Query("folder")),
+		Channel:    channel,
+		WorkingDir: strings.TrimSpace(c.Query("working_dir")),
 	}
 	sections := 0
 	for _, set := range []bool{filter.Pinned, filter.Unfiled, filter.FolderID != ""} {
@@ -63,6 +65,33 @@ func (h *Handler) ListConversations(c fiber.Ctx) error {
 	}
 
 	page, err := h.conversations.List(c.Params("name"), h.requestUserID(c), limit, offset, search, filter)
+	if err != nil {
+		return conversationError(c, err)
+	}
+	return c.JSON(page)
+}
+
+// ListConversationProjects returns a paginated list of unique host working
+// directories attached to conversations for an agent, newest first.
+// @Summary      List conversation projects
+// @Description  Aggregates conversations with an attached working_dir so clients can show recent projects and project-grouped chat histories with pagination.
+// @Tags         Conversations
+// @Produce      json
+// @Security     BearerAuth
+// @Param        name path string true "Agent name"
+// @Param        user_id query int false "User ID (defaults to the authenticated user)"
+// @Param        search query string false "Case-insensitive filter on project name or path"
+// @Param        limit query int false "Page size (default 20, max 200)"
+// @Param        offset query int false "Offset (default 0)"
+// @Success      200 {object} service.ConversationProjectsResponse
+// @Failure      401 {object} common.ErrorResponse
+// @Failure      404 {object} common.ErrorResponse
+// @Router       /agents/{name}/conversations/projects [get]
+func (h *Handler) ListConversationProjects(c fiber.Ctx) error {
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	offset, _ := strconv.Atoi(c.Query("offset"))
+	search := strings.TrimSpace(c.Query("search"))
+	page, err := h.conversations.ListProjectsPage(c.Params("name"), h.requestUserID(c), limit, offset, search)
 	if err != nil {
 		return conversationError(c, err)
 	}
@@ -171,7 +200,7 @@ func (h *Handler) GetConversation(c fiber.Ctx) error {
 // ListConversationAttachments returns the files that appear in one
 // conversation, oldest first, deduplicated by path.
 // @Summary      List conversation attachments
-// @Description  Scans the stored transcript and returns agent deliveries and user uploads. `kind` filters on the rendering kind (image, video, audio, pdf, file).
+// @Description  Scans the stored transcript and returns agent deliveries and user uploads. `kind` filters on the rendering kind (image, video, audio, pdf, file, project).
 // @Tags         Conversations
 // @Produce      json
 // @Security     BearerAuth
@@ -218,10 +247,16 @@ func attachmentKinds(raw string) ([]string, error) {
 		switch kind {
 		case "":
 			continue
-		case "image", "video", "audio", "pdf", "file":
+		case "image", "video", "audio", "pdf", "file", "project":
 			if !seen[kind] {
 				seen[kind] = true
 				kinds = append(kinds, kind)
+			}
+			continue
+		case "projects":
+			if !seen["project"] {
+				seen["project"] = true
+				kinds = append(kinds, "project")
 			}
 			continue
 		case "document", "documents":
@@ -234,7 +269,7 @@ func attachmentKinds(raw string) ([]string, error) {
 			}
 			continue
 		default:
-			return nil, errors.New("kind must be image, video, audio, pdf, or file")
+			return nil, errors.New("kind must be image, video, audio, pdf, file, or project")
 		}
 	}
 	return kinds, nil
@@ -330,9 +365,41 @@ func (h *Handler) RespondConversationInteraction(c fiber.Ctx) error {
 	return c.JSON(res)
 }
 
-// RenameConversation updates a conversation title.
-// @Summary      Rename conversation
-// @Description  Only the owner can rename a conversation. Titles are trimmed and must not be empty.
+// CreateConversation creates an empty conversation with an optional attached
+// host working directory.
+// @Summary      Create conversation
+// @Description  Creates a new API conversation, optionally attaching a host working directory before the first turn.
+// @Tags         Conversations
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        name path string true "Agent name"
+// @Param        user_id query int false "User ID (defaults to the authenticated user)"
+// @Param        request body CreateConversationRequest false "Initial title, folder, and optional working directory"
+// @Success      201 {object} service.ConversationDetail
+// @Failure      400 {object} common.ErrorResponse
+// @Failure      401 {object} common.ErrorResponse
+// @Failure      404 {object} common.ErrorResponse
+// @Router       /agents/{name}/conversations [post]
+func (h *Handler) CreateConversation(c fiber.Ctx) error {
+	var req CreateConversationRequest
+	if len(c.Body()) > 0 {
+		if err := c.Bind().JSON(&req); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"error": "invalid JSON request body",
+			})
+		}
+	}
+	detail, err := h.conversations.Create(c.Params("name"), h.requestUserID(c), req.Title, req.WorkingDir, req.FolderID)
+	if err != nil {
+		return conversationError(c, err)
+	}
+	return c.Status(fiber.StatusCreated).JSON(detail)
+}
+
+// RenameConversation updates a conversation title and/or attaches an initial working directory.
+// @Summary      Update conversation
+// @Description  Only the owner can update a conversation. Accepts title and/or working_dir (working_dir is immutable once attached; changing or clearing it returns 409).
 // @Tags         Conversations
 // @Accept       json
 // @Produce      json
@@ -340,12 +407,13 @@ func (h *Handler) RespondConversationInteraction(c fiber.Ctx) error {
 // @Param        name path string true "Agent name"
 // @Param        id path string true "Conversation ID"
 // @Param        user_id query int false "User ID (defaults to the authenticated user)"
-// @Param        request body RenameConversationRequest true "New title"
+// @Param        request body RenameConversationRequest true "Updated fields"
 // @Success      200 {object} RenameConversationResponse
 // @Failure      400 {object} common.ErrorResponse
 // @Failure      401 {object} common.ErrorResponse
 // @Failure      403 {object} common.ErrorResponse
 // @Failure      404 {object} common.ErrorResponse
+// @Failure      409 {object} common.ErrorResponse
 // @Router       /agents/{name}/conversations/{id} [patch]
 func (h *Handler) RenameConversation(c fiber.Ctx) error {
 	var req RenameConversationRequest
@@ -354,17 +422,36 @@ func (h *Handler) RenameConversation(c fiber.Ctx) error {
 			"error": "invalid JSON request body",
 		})
 	}
+	if req.Title == nil && req.WorkingDir == nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "title or working_dir is required",
+		})
+	}
 
 	id := c.Params("id")
-	title, err := h.conversations.Rename(c.Params("name"), id, h.requestUserID(c), req.Title)
-	if err != nil {
-		return conversationError(c, err)
+	agentName := c.Params("name")
+	userID := h.requestUserID(c)
+	resp := fiber.Map{
+		"ok": true,
+		"id": id,
 	}
-	return c.JSON(fiber.Map{
-		"ok":    true,
-		"id":    id,
-		"title": title,
-	})
+	if req.Title != nil {
+		title, err := h.conversations.Rename(agentName, id, userID, *req.Title)
+		if err != nil {
+			return conversationError(c, err)
+		}
+		resp["title"] = title
+	}
+	if req.WorkingDir != nil {
+		wd, exists, hasGit, err := h.conversations.UpdateWorkingDir(agentName, id, userID, *req.WorkingDir)
+		if err != nil {
+			return conversationError(c, err)
+		}
+		resp["working_dir"] = wd
+		resp["working_dir_exists"] = exists
+		resp["has_git"] = hasGit
+	}
+	return c.JSON(resp)
 }
 
 // DeleteConversation removes a conversation.
@@ -408,12 +495,16 @@ func conversationError(c fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, service.ErrAgentNotFound):
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "agent not found"})
-	case errors.Is(err, service.ErrConversationNotFound):
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "conversation not found"})
+	case errors.Is(err, service.ErrConversationNotFound), errors.Is(err, service.ErrGroupNotFound):
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	case errors.Is(err, service.ErrConversationForbidden):
 		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "conversation belongs to another user"})
-	case errors.Is(err, service.ErrInvalidTitle):
+	case errors.Is(err, service.ErrInvalidTitle),
+		errors.Is(err, service.ErrInvalidWorkingDir),
+		errors.Is(err, service.ErrInvalidGroupID):
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	case errors.Is(err, service.ErrWorkingDirLocked):
+		return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": err.Error()})
 	default:
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}

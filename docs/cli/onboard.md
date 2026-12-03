@@ -65,6 +65,8 @@ Keys and tokens are masked while typing. `Esc` goes back one step so answers are
 
 For **ChatGPT Subscription**, browser sign-in writes host-global credentials immediately; cancelling Review leaves no agent, but retains that credential for reuse. Browser login needs the browser on the same machine as Myaaw. Subscription model discovery does not offer fabricated/default or unauthenticated manual models. Headless setup uses `--provider openai_chatgpt --credential-id LOCAL_ID --model MODEL` instead of an API key. See the [setup, recovery, and privacy guide](chatgpt-subscription.md).
 
+For **External Agent Runtimes** (`claude_code`, `codex`, `antigravity`, `opencode`, `deepseek_harness`, `pi`, `omp`, `custom_acp`), the interactive TUI wizard configures native Myaaw providers; create or update external-runtime agents from the CLI using the `--runtime` flags in [Headless mode](#headless-mode-ci-scripts) below (or via the WebUI at `/app/new`).
+
 ## Provider defaults
 
 The base URL prompt is prefilled with the public endpoint for the chosen type:
@@ -113,12 +115,18 @@ myaaw onboard --yes \
 | :--- | :--- |
 | `--agent <name>` | Agent name (required in headless mode; `agent create <name>` supplies it) |
 | `--yes` | Skip every prompt (implied when stdin is not a TTY) |
-| `--provider openai\|gemini\|openai_chatgpt` | Provider type (required for a new agent; omit it, or pass `--keep-provider`, to leave the provider alone on an update) |
+| `--provider openai\|gemini\|openai_chatgpt` | Provider type (required for a new native `myaaw` agent; optional when `--runtime` selects an external CLI runtime, or omit / pass `--keep-provider` on an update) |
 | `--keep-provider` | Keep the current provider, model, and API key (update only) |
 | `--provider-name` | Provider name stored in `config.json` |
 | `--base-url` | Provider base URL |
 | `--api-key` | API key (prefer `MYAAW_API_KEY`) |
-| `--model` | Default model |
+| `--model` | Default model (or model override for an external runtime) |
+| `--runtime <preset>` | Execution runtime preset: `myaaw` (default), `antigravity`, `claude_code`, `codex`, `opencode`, `deepseek_harness`, `pi`, `omp`, or `custom_acp` |
+| `--runtime-command <bin>` | Override the external CLI binary command |
+| `--runtime-args <a,b>` | Override external CLI arguments (comma separated) |
+| `--working-dir <path>` | Working directory for an external runtime (default: `~/.myaaw/agents/<name>/home/workspace`) |
+| `--runtime-auth cli_login\|api_key` | External runtime authentication mode (`cli_login` requires `bot.type: private`) |
+| `--runtime-permission bridge\|auto\|read_only` | External runtime tool-approval routing mode (default: `bridge`) |
 | `--channel telegram\|discord\|both\|skip` | Channel choice |
 | `--disable-channel telegram\|discord\|both` | Turn saved channels off (the token is kept so they can be re-enabled) |
 | `--telegram-mode polling\|webhook` | Telegram mode |
@@ -136,7 +144,7 @@ myaaw onboard --yes \
 | `--install` | Copy the binary to `~/.local/bin` (off by default in headless mode) |
 | `--restart` | Restart the agent daemon after writing, if it is running |
 | `--force` | Allow reconfiguring an existing agent |
-| `--list-capabilities` | Print the built-in skill and tool names with descriptions, then exit (add `--json` for machine-readable output) |
+| `--list-capabilities` | Print the built-in skills, built-in tools, and detected runtime presets, then exit (add `--json` for machine-readable output) |
 | `--json` | Print a machine-readable summary (implies `--yes`) |
 
 Rules:
@@ -150,10 +158,22 @@ Rules:
 - A leftover `~/.myaaw/agents/<name>/` directory also requires `--force`, so a failed run cannot silently overwrite data.
 
 ```bash
-# Docker / CI
+# Docker / CI (native Myaaw runtime)
 MYAAW_API_KEY="$KEY" myaaw onboard --yes --agent ci \
   --provider gemini --model models/gemini-2.5-flash --json
+
+# External CLI runtime (Google Antigravity ACP, isolated in ~/.myaaw/agents/coder-agy/home/workspace)
+myaaw onboard --yes --agent coder-agy --runtime antigravity --bot-type private
+
+# External CLI runtime (Claude Code targeting a repo with bridged approvals)
+myaaw onboard --yes --agent claude-dev --runtime claude_code \
+  --working-dir ~/Development/my-app --runtime-permission bridge
+
+# External CLI runtime (DeepSeek Harness ACP)
+myaaw onboard --yes --agent dsh-dev --runtime deepseek_harness --bot-type private
 ```
+
+See [External Agent Runtimes](../agents/external-agents.md) for all presets, MCP bridge options, and account safety guardrails.
 
 ## Owner IDs
 
@@ -206,15 +226,17 @@ Both flags accept a comma-separated list in any order; the list is normalised to
 | Flag | Valid names |
 | :--- | :--- |
 | `--skills` | `calendar`, `cashflow`, `converter`, `notes`, `scraping`, `skill-creator`, `tavily`, `time`, `weather` |
-| `--disable-tools` | `a2a_auth_request`, `a2a_input`, `bash`, `contact`, `cron`, `execute_python`, `filesystem`, `provider`, `subagent` |
+| `--disable-tools` | `a2a_auth_request`, `a2a_contact`, `a2a_input`, `bash`, `cron`, `extra_messages`, `filesystem`, `provider`, `python`, `subagent` |
 
 ### Discovering the names
 
 `--list-capabilities` prints the same lists with their descriptions, so no trial-and-error is needed:
 
 ```bash
-myaaw onboard --list-capabilities          # human readable
-myaaw onboard --list-capabilities --json   # {"skills": [...], "tools": [...]}
+myaaw onboard --list-capabilities          # skills, built-in tools, and runtimes
+myaaw onboard --list-capabilities --json   # {"skills": [...], "tools": [...], "runtimes": [...]}
+myaaw runtime list                         # detailed runtime status, versions, and binary paths
+myaaw runtime list --check-auth            # also probe CLI login readiness
 ```
 
 ```bash
@@ -236,7 +258,7 @@ myaaw onboard --yes --agent agent-b --force \
   --disable-tools bash,cron,provider,subagent
 ```
 
-`--skills` and `--disable-tools` can be used independently, but headless mode always needs `--provider`:
+`--skills` and `--disable-tools` can be used independently; for native `myaaw` agents, headless mode requires `--provider` (or `--keep-provider` on updates), whereas external `--runtime` presets do not require `--provider`:
 
 ```bash
 # update an existing agent: only change the disabled tools
@@ -257,7 +279,7 @@ myaaw onboard --yes --agent agent-b --force \
 
 Notes:
 
-- Names are matched **case-insensitively**, and `python` is accepted as an alias for `execute_python`.
+- Names are matched **case-insensitively**, and `execute_python` (`python`) and `contact` (`a2a_contact`) are accepted as aliases.
 - Anything unknown is rejected before the agent is created or touched:
 
   ```text
@@ -267,7 +289,7 @@ Notes:
 
   The command exits with status 1 and creates no directory, registry entry, or contacts. The same applies to `--disable-tools`.
 - The interactive wizard cannot produce this error: skills and tools are toggled from the built-in list, not typed.
-- Headless mode always requires `--provider`, and it rewrites the default provider entry with the values you pass. To keep the provider exactly as it is, use the interactive wizard and press Enter through the provider steps; there, skills and tools can be changed on their own.
+- For native `myaaw` agents, headless mode requires `--provider` (unless `--keep-provider` is passed on an update) and rewrites the default provider entry with the values you pass; when `--runtime` selects an external CLI runtime, `--provider` is optional. To keep a native provider exactly as it is interactively, use the TUI wizard and select **Keep current provider**.
 - Adding a skill that is already installed is a no-op; existing folders are never overwritten.
 - There is no flag to remove a skill. Delete `~/.myaaw/agents/<agent>/skills/<name>/` manually, because onboarding will not delete user data.
 
@@ -360,7 +382,9 @@ myaaw --agent agent-b chat
 ## Related
 
 - [Agent Command](agent.md)
+- [Runtime Command](runtime.md)
 - [Multi-Agent Guide](../agents/multi-agent.md)
+- [External Agent Runtimes](../agents/external-agents.md)
 - [Service Management](service.md)
 - [Providers](provider.md)
 - [Channels](channel.md)

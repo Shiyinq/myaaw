@@ -201,6 +201,15 @@ func (t *Timeline) Done(out *channel.OutgoingMessage) {
 	if len(out.ExtraMessages) > 0 {
 		data["extra_messages"] = out.ExtraMessages
 	}
+	if len(out.FileChanges) > 0 {
+		data["file_changes"] = out.FileChanges
+		if out.FileChangesBeforeTree != "" {
+			data["file_changes_before_tree"] = out.FileChangesBeforeTree
+		}
+		if out.FileChangesAfterTree != "" {
+			data["file_changes_after_tree"] = out.FileChangesAfterTree
+		}
+	}
 	t.emit(SSEEvent{Name: "done", Data: data})
 }
 

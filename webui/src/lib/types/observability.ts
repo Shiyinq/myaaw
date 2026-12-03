@@ -9,6 +9,8 @@ export interface StepStat {
 export interface ModelStat {
 	model: string;
 	calls: number;
+	calls_incomplete?: boolean;
+	runtime_reports?: number;
 	input_tokens: number;
 	output_tokens: number;
 	cache_hit_tokens: number;

@@ -2,7 +2,7 @@
 
 Myaaw can require an explicit user decision before a tool runs. The feature is
 generic: it covers built-in tools (`bash`, `filesystem`, `python`, `subagent`,
-`contact`, …), custom CLI tools, and MCP tools.
+`a2a_contact`, …), custom CLI tools, and MCP tools.
 
 There are three separate concepts:
 
@@ -48,10 +48,15 @@ A key is either a whole tool or one action of a tool:
 - `filesystem:read_file` — only the `read_file` action (from the `tool_name` argument).
 - `computer:click` — only the `click` action (from the `action` argument).
 - `playwright_browser_navigate` — an MCP tool, keyed by its registered name.
+- `acp:<tool>`, `claude:<tool>`, `codex:<tool>`, `mcp:<server>:<tool>` — bridged permission requests from an external CLI runtime when `runtime.permission_mode` is `"bridge"` (the default). See [External Agent Runtimes](external-agents.md).
 - `*` — everything (useful in `deny`).
 
 Rules are matched against the **resolved key** and the bare tool name, so
-`allow: ["filesystem"]` exempts every filesystem action.
+`allow: ["filesystem"]` exempts every filesystem action. Calls routed through
+Myaaw's own internal MCP bridge (`mcp:myaaw:<tool>`, such as `mcp:myaaw:kanban`
+from Codex or Claude Code) also inherit allow/deny rules written for `<tool>`
+(third-party MCP servers like `mcp:other:<tool>` remain isolated). Both
+`"kanban"` and `"mcp:myaaw:kanban"` are included in `defaultApprovalsAllow`.
 
 ### Environment variables
 
@@ -411,19 +416,19 @@ does **not** resume the original turn: its final answer is delivered to the
 channel as a new message (Telegram/Discord message, CLI timeline entry), so the
 parent conversation can move on while the child works.
 
-### A2A / `contact`
+### A2A / `a2a_contact`
 
 | Side | Path | Policy that applies |
 |---|---|---|
-| **Calling agent (A)** | `contact` tool | A's normal policy, like any other tool. An interactive run shows the usual prompt; there is no A2A-specific rule. |
+| **Calling agent (A)** | `a2a_contact` tool | A's normal policy, like any other tool. An interactive run shows the usual prompt; there is no A2A-specific rule. |
 | **Called agent (B)** | inbound task (`Channel: "a2a"`) | B's policy only. The run has no interactive channel, so B uses its own `unattended` decision (default `allow`). |
 
-- `contact` (outbound) is an ordinary tool: gate it by leaving it out of
-  `allow`, exempt it by adding `contact` to `allow`.
+- `a2a_contact` (outbound) is an ordinary tool: gate it by leaving it out of
+  `allow`, exempt it by adding `a2a_contact` to `allow`.
 - A's policy stops at the server boundary. It does not control what B executes,
   and B's `unattended` setting does not affect A's tools.
 - "Unattended allow for A2A" therefore means the **inbound run on B**, not the
-  `contact` tool on the calling agent.
+  `a2a_contact` tool on the calling agent.
 - Letting B ask a human is not possible today: an inbound task has no
   originating interactive channel, so `unattended` is the only lever. A
   requester would have to be added explicitly (for example a Telegram prompt to

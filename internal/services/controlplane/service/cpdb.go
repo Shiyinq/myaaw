@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"myaaw/internal/agentdir"
+	"myaaw/internal/kanban"
+	"myaaw/internal/teams"
 
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const controlPlaneSchemaVersion = 5
+const controlPlaneSchemaVersion = 12
 
 var controlPlaneSchemaV1 = []string{
 	`CREATE TABLE IF NOT EXISTS auth_account (
@@ -37,6 +40,7 @@ var controlPlaneSchemaV1 = []string{
 		max_turns            INTEGER NOT NULL DEFAULT 8,
 		hide_thinking        INTEGER NOT NULL DEFAULT 0,
 		hide_tools           INTEGER NOT NULL DEFAULT 0,
+		working_dir          TEXT    NOT NULL DEFAULT '',
 		last_read_message_id TEXT    NOT NULL DEFAULT '',
 		read_at              TEXT    NOT NULL DEFAULT '',
 		created_at           TEXT    NOT NULL,
@@ -72,6 +76,20 @@ var controlPlaneSchemaV1 = []string{
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_group_messages_group_seq
 		ON group_messages(group_id, seq ASC)`,
+	`CREATE TABLE IF NOT EXISTS runtime_defaults (
+		preset          TEXT PRIMARY KEY,
+		command         TEXT NOT NULL DEFAULT '',
+		args_json       TEXT NOT NULL DEFAULT '[]',
+		model           TEXT NOT NULL DEFAULT '',
+		thinking_level  TEXT NOT NULL DEFAULT '',
+		session_mode    TEXT NOT NULL DEFAULT '',
+		auth_source     TEXT NOT NULL DEFAULT '',
+		api_key_env     TEXT NOT NULL DEFAULT '',
+		api_key         TEXT NOT NULL DEFAULT '',
+		permission_mode TEXT NOT NULL DEFAULT '',
+		mcp_bridge      INTEGER NOT NULL DEFAULT 1,
+		updated_at      TEXT NOT NULL
+	)`,
 }
 
 // ControlPlaneDB owns the shared SQLite connection for ~/.myaaw/controlplane/controlplane.db.
@@ -168,6 +186,10 @@ func (c *ControlPlaneDB) migrate() error {
 				return fmt.Errorf("apply controlplane schema: %w", err)
 			}
 		}
+		if err := applyCockpitSchemaV8(tx); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
 	} else {
 		if version < 2 {
 			if _, err := tx.Exec(`ALTER TABLE group_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -211,6 +233,61 @@ func (c *ControlPlaneDB) migrate() error {
 				return fmt.Errorf("apply controlplane schema v5: %w", err)
 			}
 		}
+		if version < 6 {
+			if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS runtime_defaults (
+				preset          TEXT PRIMARY KEY,
+				command         TEXT NOT NULL DEFAULT '',
+				args_json       TEXT NOT NULL DEFAULT '[]',
+				model           TEXT NOT NULL DEFAULT '',
+				thinking_level  TEXT NOT NULL DEFAULT '',
+				session_mode    TEXT NOT NULL DEFAULT '',
+				auth_source     TEXT NOT NULL DEFAULT '',
+				api_key_env     TEXT NOT NULL DEFAULT '',
+				api_key         TEXT NOT NULL DEFAULT '',
+				permission_mode TEXT NOT NULL DEFAULT '',
+				mcp_bridge      INTEGER NOT NULL DEFAULT 1,
+				updated_at      TEXT NOT NULL
+			)`); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply controlplane schema v6: %w", err)
+			}
+		}
+		if version < 7 {
+			if _, err := tx.Exec(`ALTER TABLE groups ADD COLUMN working_dir TEXT NOT NULL DEFAULT ''`); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply controlplane schema v7: %w", err)
+			}
+		}
+		if version < 8 {
+			if err := applyCockpitSchemaV8(tx); err != nil {
+				_ = tx.Rollback()
+				return err
+			}
+		}
+		if version < 9 {
+			if err := teams.EnsureNodeProfileColumnsTx(tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply controlplane schema v9: %w", err)
+			}
+		}
+		if version < 10 {
+			if err := teams.EnsureConcurrencyColumnsTx(tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply controlplane schema v10: %w", err)
+			}
+		}
+		if version < 11 {
+			if err := kanban.EnsurePriorityAndStatusHistoryTx(tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply controlplane schema v11: %w", err)
+			}
+		}
+		if version < 12 {
+			if err := kanban.EnsurePerformanceIndexesTx(tx); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("apply controlplane schema v12: %w", err)
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit controlplane schema: %w", err)
@@ -218,6 +295,27 @@ func (c *ControlPlaneDB) migrate() error {
 
 	if _, err := c.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, controlPlaneSchemaVersion)); err != nil {
 		return fmt.Errorf("set controlplane schema version: %w", err)
+	}
+	return nil
+}
+
+func applyCockpitSchemaV8(tx *sql.Tx) error {
+	for _, stmt := range teams.SchemaStatements() {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("apply controlplane schema v8 (teams): %w", err)
+		}
+	}
+	for _, stmt := range kanban.SchemaStatements() {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("apply controlplane schema v8 (kanban): %w", err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if err := teams.SeedDefaultsTx(tx, now); err != nil {
+		return fmt.Errorf("apply controlplane schema v8 (seed teams): %w", err)
+	}
+	if err := kanban.SeedDefaultsTx(tx, now); err != nil {
+		return fmt.Errorf("apply controlplane schema v8 (seed kanban): %w", err)
 	}
 	return nil
 }

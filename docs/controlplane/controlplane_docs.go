@@ -1877,6 +1877,12 @@ const docTemplatecontrolplane = `{
                         "in": "query"
                     },
                     {
+                        "type": "string",
+                        "description": "Only conversations attached to this working directory",
+                        "name": "working_dir",
+                        "in": "query"
+                    },
+                    {
                         "type": "integer",
                         "description": "Page size (default 50, max 200)",
                         "name": "limit",
@@ -1894,6 +1900,73 @@ const docTemplatecontrolplane = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/service.ConversationPage"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates a new API conversation, optionally attaching a host working directory before the first turn.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Conversations"
+                ],
+                "summary": "Create conversation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "User ID (defaults to the authenticated user)",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "description": "Initial title, folder, and optional working directory",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handler.CreateConversationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/service.ConversationDetail"
                         }
                     },
                     "400": {
@@ -1964,6 +2037,76 @@ const docTemplatecontrolplane = `{
                         "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/projects": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Aggregates conversations with an attached working_dir so clients can show recent projects and project-grouped chat histories with pagination.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Conversations"
+                ],
+                "summary": "List conversation projects",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "User ID (defaults to the authenticated user)",
+                        "name": "user_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Case-insensitive filter on project name or path",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 20, max 200)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ConversationProjectsResponse"
                         }
                     },
                     "401": {
@@ -2126,7 +2269,7 @@ const docTemplatecontrolplane = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Only the owner can rename a conversation. Titles are trimmed and must not be empty.",
+                "description": "Only the owner can update a conversation. Accepts title and/or working_dir (working_dir is immutable once attached; changing or clearing it returns 409).",
                 "consumes": [
                     "application/json"
                 ],
@@ -2136,7 +2279,7 @@ const docTemplatecontrolplane = `{
                 "tags": [
                     "Conversations"
                 ],
-                "summary": "Rename conversation",
+                "summary": "Update conversation",
                 "parameters": [
                     {
                         "type": "string",
@@ -2159,7 +2302,7 @@ const docTemplatecontrolplane = `{
                         "in": "query"
                     },
                     {
-                        "description": "New title",
+                        "description": "Updated fields",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -2198,6 +2341,12 @@ const docTemplatecontrolplane = `{
                         "schema": {
                             "$ref": "#/definitions/common.ErrorResponse"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -2209,7 +2358,7 @@ const docTemplatecontrolplane = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Scans the stored transcript and returns agent deliveries and user uploads. ` + "`" + `kind` + "`" + ` filters on the rendering kind (image, video, audio, pdf, file).",
+                "description": "Scans the stored transcript and returns agent deliveries and user uploads. ` + "`" + `kind` + "`" + ` filters on the rendering kind (image, video, audio, pdf, file, project).",
                 "produces": [
                     "application/json"
                 ],
@@ -2331,6 +2480,1479 @@ const docTemplatecontrolplane = `{
                         "required": true,
                         "schema": {
                             "$ref": "#/definitions/handler.moveRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.OKResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/branches": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "List Git branches",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitBranchesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/checkout": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Switch or create Git branch",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Target branch, optional create flag, and optional base ref (from)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitCheckoutRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitStatusResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/commit": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Commit staged Git changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Commit message and optional amend flag",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitCommitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/service.GitCommitEntry"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/commits/{hash}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Get Git commit detail",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Commit hash",
+                        "name": "hash",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitCommitDetailResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/diff": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Get single-file Git diff",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Repository-relative file path",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Read staged diff",
+                        "name": "staged",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Synthesize diff for an untracked file",
+                        "name": "untracked",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional commit hash for historical commit diff",
+                        "name": "commit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitDiffResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/diffs": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Get aggregated multi-file Git diff",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Diff scope: all (default), staged, or unstaged",
+                        "name": "scope",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Optional commit hash to diff all files in that commit",
+                        "name": "commit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitMultiDiffResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/discard": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Restores tracked working-tree edits and optionally removes explicitly listed untracked non-ignored files (never deletes ignored files).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Discard Git working-tree changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Paths to discard or all=true",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitPathsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.OKResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/fetch": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Git fetch",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitActionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/log": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "List project Git commits",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Commit offset (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitLogPageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/pull": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Git pull (fast-forward only)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitActionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/push": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Git push",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Optional set_upstream flag",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitPushRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitActionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/revert-turn": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Restores files to the snapshot taken before the turn identified by the given trees. Paths whose current content no longer matches the after-tree are skipped instead of being overwritten.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Revert a turn's file changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Snapshot trees and optional paths",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitRevertTurnRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitRevertTurnResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/stage": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Stage Git changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Paths to stage or all=true",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitPathsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.OKResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/stashes": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "List Git stashes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/service.GitStashEntry"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Save Git stash",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Optional stash message and include_untracked flag",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitStashSaveRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitActionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/stashes/apply": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Apply Git stash",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Stash ref (e.g. stash@{0})",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitStashRefRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitActionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/stashes/drop": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Drop Git stash",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Stash ref (e.g. stash@{0})",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitStashRefRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitActionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/stashes/pop": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Pop Git stash",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Stash ref (e.g. stash@{0})",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitStashRefRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitActionResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/status": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Get project Git status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.GitStatusResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/conversations/{id}/git/unstage": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Unstage Git changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Paths to unstage or all=true",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitPathsRequest"
                         }
                     }
                 ],
@@ -3042,7 +4664,7 @@ const docTemplatecontrolplane = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists the virtual roots (/home, /user, /skills, /jobs) or the entries of one directory.",
+                "description": "Lists the virtual roots (/home, /user, /skills, /jobs, plus /project when conversation_id has an attached working directory) or the entries of one directory.",
                 "produces": [
                     "application/json"
                 ],
@@ -3063,6 +4685,12 @@ const docTemplatecontrolplane = `{
                         "default": "/",
                         "description": "Virtual path",
                         "name": "path",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID to scope /project virtual root",
+                        "name": "conversation_id",
                         "in": "query"
                     }
                 ],
@@ -3125,6 +4753,12 @@ const docTemplatecontrolplane = `{
                         "type": "boolean",
                         "description": "Delete directories recursively",
                         "name": "recursive",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID to scope /project virtual root",
+                        "name": "conversation_id",
                         "in": "query"
                     }
                 ],
@@ -3255,6 +4889,12 @@ const docTemplatecontrolplane = `{
                         "description": "Send Content-Disposition: attachment",
                         "name": "download",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID to scope /project virtual root",
+                        "name": "conversation_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -3320,6 +4960,12 @@ const docTemplatecontrolplane = `{
                         "name": "path",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID to scope /project virtual root",
+                        "name": "conversation_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -3459,6 +5105,12 @@ const docTemplatecontrolplane = `{
                         "default": "/home",
                         "description": "Virtual path",
                         "name": "path",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID to scope /project virtual root",
+                        "name": "conversation_id",
                         "in": "query"
                     }
                 ],
@@ -4980,6 +6632,57 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "/agents/{name}/runtime/options": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Discover live runtime options for an agent",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Bypass the 60s cache and re-probe the CLI",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/runtime.RuntimeOptions"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agents/{name}/server/restart": {
             "post": {
                 "security": [
@@ -5641,7 +7344,7 @@ const docTemplatecontrolplane = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Runs a real PTY on the API host, in the agent's home directory. Disabled unless the API was started with MYAAW_TERMINAL=1 (myaaw api restart --terminal).",
+                "description": "Runs a real PTY on the API host, in the agent's home directory or an attached project working directory. Disabled unless the API was started with MYAAW_TERMINAL=1 (myaaw api restart --terminal).",
                 "consumes": [
                     "application/json"
                 ],
@@ -5661,7 +7364,7 @@ const docTemplatecontrolplane = `{
                         "required": true
                     },
                     {
-                        "description": "Initial size",
+                        "description": "Initial size and optional cwd/conversation_id",
                         "name": "request",
                         "in": "body",
                         "schema": {
@@ -5674,6 +7377,12 @@ const docTemplatecontrolplane = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/service.TerminalInfo"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
                         }
                     },
                     "401": {
@@ -5690,6 +7399,65 @@ const docTemplatecontrolplane = `{
                     },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/terminal-stream": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Streams base64-encoded PTY output and close events for multiple terminal sessions over a single text/event-stream connection, with a 1.5s heartbeat ping for fast tab-close detection.",
+                "produces": [
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "Terminal"
+                ],
+                "summary": "Multiplexed terminal output stream (SSE)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated terminal session IDs",
+                        "name": "ids",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "SSE stream of TerminalMuxEvent JSON payloads",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/common.ErrorResponse"
                         }
@@ -6061,7 +7829,7 @@ const docTemplatecontrolplane = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Built-in tools can only be toggled, never deleted. Accepted names: bash, filesystem, cron, execute_python (alias python), provider, subagent.",
+                "description": "Built-in tools can only be toggled, never deleted. Accepted names: a2a_auth_request, a2a_contact (alias contact), a2a_input, bash, computer, cron, extra_messages, filesystem, provider, python (alias execute_python), subagent.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6504,6 +8272,54 @@ const docTemplatecontrolplane = `{
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/agents/{name}/workspace/mkdir": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspace"
+                ],
+                "summary": "Create empty workspace directory",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Parent path and new folder name",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.WorkspaceMkdirRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     }
                 }
@@ -7006,6 +8822,1227 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "/cockpit/kanban/cards/{cardId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Get Kanban card detail",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Card ID (e.g. '42' or '#42')",
+                        "name": "cardId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.CardDetailResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Delete Kanban card",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Card ID",
+                        "name": "cardId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Update Kanban card",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Card ID",
+                        "name": "cardId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Card patch",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/kanban.UpdateCardInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/kanban.Card"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/kanban/cards/{cardId}/comments": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Add Kanban card comment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Card ID",
+                        "name": "cardId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Comment payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/kanban.CreateCommentInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/kanban.Comment"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/kanban/cards/{cardId}/dispatch": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Dispatch Kanban card",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Card ID",
+                        "name": "cardId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/kanban/cards/{cardId}/review": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Review Kanban card",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Card ID",
+                        "name": "cardId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Review decision",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/kanban.ReviewCardInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/kanban.Card"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/kanban/cards/{cardId}/stop": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Stop Kanban card run",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Card ID",
+                        "name": "cardId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/kanban/overview": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Get Kanban overview summary",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Max spotlight cards (default 12, max 50)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.KanbanOverviewResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/kanban/projects": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "List Kanban projects",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Search by project name, description, or working_dir",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (0 = all projects)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Pagination offset",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Ensure this project ID is included on page 0",
+                        "name": "include_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/kanban.ProjectPage"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Create Kanban project",
+                "parameters": [
+                    {
+                        "description": "Project definition",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/kanban.CreateProjectInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/kanban.Project"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/kanban/projects/{projectId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Get Kanban project board",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project ID",
+                        "name": "projectId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by card status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Exclude failed and cancelled cards when status is empty",
+                        "name": "exclude_outcomes",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by card priority (low, medium, high, urgent)",
+                        "name": "priority",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by assignee",
+                        "name": "assignee",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search query",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort field (updated_at, created_at, seq, title, status, priority, assignee)",
+                        "name": "sort",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sort direction (asc, desc)",
+                        "name": "dir",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (0 = all matching cards)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Pagination offset",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Cap returned cards per status column (for Board view)",
+                        "name": "per_status_limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Return lightweight card summaries without description/criteria/result_summary",
+                        "name": "compact",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ProjectBoard"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Delete Kanban project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project ID",
+                        "name": "projectId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Update Kanban project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project ID",
+                        "name": "projectId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Project patch",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/kanban.UpdateProjectInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/kanban.Project"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/kanban/projects/{projectId}/cards": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Create Kanban card",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project ID",
+                        "name": "projectId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Card definition",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/kanban.CreateCardInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/kanban.Card"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/teams": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Get Cockpit team graph",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/teams.Graph"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/teams/edges": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Create team edge",
+                "parameters": [
+                    {
+                        "description": "Edge definition (label max 20 chars, hint max 280 chars)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/teams.CreateEdgeInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/teams.Edge"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/teams/edges/{edgeId}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Delete team edge",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Edge ID",
+                        "name": "edgeId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Update team edge",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Edge ID",
+                        "name": "edgeId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Edge patch (label max 20 chars, hint max 280 chars)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/teams.UpdateEdgeInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/teams.Edge"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/teams/layout": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Save team layout",
+                "parameters": [
+                    {
+                        "description": "Node coordinates",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.cockpitTeamLayoutRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/teams/nodes/{nodeId}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Upsert team node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node ID ('user' or agent name)",
+                        "name": "nodeId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Node patch (display_name max 20 chars, description max 160 chars, position, instructions max 2000 chars, and/or max_concurrent_cards 0=team default or 1-50)",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/teams.NodePatch"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/teams.Node"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Delete team node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent node ID",
+                        "name": "nodeId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "boolean"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cockpit/teams/settings": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cockpit"
+                ],
+                "summary": "Update Cockpit team settings",
+                "parameters": [
+                    {
+                        "description": "Team settings patch (default_max_concurrent_cards: 1-50, default 8)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/teams.SettingsPatch"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/teams.Settings"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/events": {
             "get": {
                 "security": [
@@ -7013,7 +10050,7 @@ const docTemplatecontrolplane = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Server-Sent Events multiplexing ` + "`" + `conversation.updated` + "`" + `, ` + "`" + `approval.required` + "`" + `, and ` + "`" + `approval.resolved` + "`" + ` across multiple agents over one connection.",
+                "description": "Server-Sent Events multiplexing ` + "`" + `conversation.updated` + "`" + `, ` + "`" + `agent.activity` + "`" + `, ` + "`" + `approval.required` + "`" + `, and ` + "`" + `approval.resolved` + "`" + ` across multiple agents over one connection.",
                 "produces": [
                     "text/event-stream"
                 ],
@@ -7295,6 +10332,12 @@ const docTemplatecontrolplane = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/common.ErrorResponse"
                         }
@@ -7961,6 +11004,674 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "/runtime/options": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Discover live runtime options for an unsaved runtime selection",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Bypass the 60s cache and re-probe the CLI",
+                        "name": "refresh",
+                        "in": "query"
+                    },
+                    {
+                        "description": "Runtime selection to probe",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.OnboardRuntimeInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/runtime.RuntimeOptions"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Discover available agent runtimes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.RuntimesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/manage": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "List external runtimes with install, auth, and global defaults",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Probe installed CLIs for authentication status (default true unless 0/false)",
+                        "name": "probe_auth",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Bypass the 60s auth probe cache",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ManagedRuntimesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/auth/session": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Start an interactive CLI login or logout session",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Login/logout mode and initial terminal dimensions",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handler.RuntimeAuthSessionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.RuntimeAuthSessionInfo"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/auth/session/{sid}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Close an interactive CLI auth PTY session",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Auth session ID",
+                        "name": "sid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.OKResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/auth/session/{sid}/input": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Send input to an interactive CLI auth PTY",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Auth session ID",
+                        "name": "sid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.OKResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/auth/session/{sid}/resize": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Resize an interactive CLI auth PTY",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Auth session ID",
+                        "name": "sid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Window dimensions",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.terminalSizeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.OKResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/auth/session/{sid}/stream": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Stream interactive CLI auth PTY output",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Auth session ID",
+                        "name": "sid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "raw PTY output",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/defaults": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Save global defaults for an external runtime",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Global runtime defaults",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.RuntimeDefaultsInput"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ManagedRuntimeView"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/install": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Streams SSE events: ready, line, done, error. Only allowlisted official vendor recipes are accepted.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Install an external runtime CLI from its official source",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Official install method selection",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handler.RuntimeInstallRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "SSE stream",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/manage": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Get external runtime status and global defaults",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.ManagedRuntimeView"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/{id}/update": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Streams SSE events: ready, line, done, error.",
+                "produces": [
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Update an installed external runtime CLI",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Runtime preset ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "SSE stream",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/settings": {
             "get": {
                 "security": [
@@ -8153,6 +11864,82 @@ const docTemplatecontrolplane = `{
                         "description": "Request Entity Too Large",
                         "schema": {
                             "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/browse": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspace"
+                ],
+                "summary": "Browse host directories",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional agent name",
+                        "name": "agent",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Absolute directory path on the API host",
+                        "name": "path",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Include dotfiles/hidden folders",
+                        "name": "hidden",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.WorkspaceBrowseResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/workspace/roots": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspace"
+                ],
+                "summary": "List host workspace roots",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Optional agent name for agent workspace shortcut",
+                        "name": "agent",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/service.WorkspaceRootsResponse"
                         }
                     }
                 }
@@ -8500,6 +12287,32 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "config.RuntimeCapabilities": {
+            "type": "object",
+            "properties": {
+                "manages_core_tools": {
+                    "type": "boolean"
+                },
+                "needs_llm_provider": {
+                    "type": "boolean"
+                },
+                "supports_approvals": {
+                    "type": "boolean"
+                },
+                "supports_cli_auth": {
+                    "type": "boolean"
+                },
+                "supports_images": {
+                    "type": "boolean"
+                },
+                "supports_mcp_bridge": {
+                    "type": "boolean"
+                },
+                "supports_model_override": {
+                    "type": "boolean"
+                }
+            }
+        },
         "config.ToolPriceConfig": {
             "type": "object",
             "properties": {
@@ -8754,6 +12567,10 @@ const docTemplatecontrolplane = `{
                 "user_id": {
                     "type": "integer",
                     "example": 0
+                },
+                "working_dir": {
+                    "type": "string",
+                    "example": "/path/to/project"
                 }
             }
         },
@@ -8816,6 +12633,22 @@ const docTemplatecontrolplane = `{
                 "url": {
                     "type": "string",
                     "example": "https://other-host/a2a"
+                }
+            }
+        },
+        "handler.CreateConversationRequest": {
+            "type": "object",
+            "properties": {
+                "folder_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string",
+                    "example": "New project chat"
+                },
+                "working_dir": {
+                    "type": "string",
+                    "example": "/path/to/project"
                 }
             }
         },
@@ -9071,6 +12904,9 @@ const docTemplatecontrolplane = `{
         "handler.MkdirRequest": {
             "type": "object",
             "properties": {
+                "conversation_id": {
+                    "type": "string"
+                },
                 "path": {
                     "type": "string",
                     "example": "/home/notes"
@@ -9138,6 +12974,10 @@ const docTemplatecontrolplane = `{
                 "title": {
                     "type": "string",
                     "example": "Workspace cleanup"
+                },
+                "working_dir": {
+                    "type": "string",
+                    "example": "/path/to/project"
                 }
             }
         },
@@ -9159,6 +12999,9 @@ const docTemplatecontrolplane = `{
         "handler.RenameRequest": {
             "type": "object",
             "properties": {
+                "conversation_id": {
+                    "type": "string"
+                },
                 "from": {
                     "type": "string",
                     "example": "/home/AGENTS.md"
@@ -9166,6 +13009,42 @@ const docTemplatecontrolplane = `{
                 "to": {
                     "type": "string",
                     "example": "/home/AGENTS.old.md"
+                }
+            }
+        },
+        "handler.RuntimeAuthSessionRequest": {
+            "type": "object",
+            "properties": {
+                "cols": {
+                    "type": "integer"
+                },
+                "headless": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handler.RuntimeInstallRequest": {
+            "type": "object",
+            "properties": {
+                "method": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.RuntimesResponse": {
+            "type": "object",
+            "properties": {
+                "runtimes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runtime.DetectedRuntime"
+                    }
                 }
             }
         },
@@ -9192,6 +13071,9 @@ const docTemplatecontrolplane = `{
         "handler.SignFilesRequest": {
             "type": "object",
             "properties": {
+                "conversation_id": {
+                    "type": "string"
+                },
                 "paths": {
                     "type": "array",
                     "items": {
@@ -9311,6 +13193,17 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "handler.WorkspaceMkdirRequest": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "parent": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.WriteContextRequest": {
             "type": "object",
             "properties": {
@@ -9331,9 +13224,23 @@ const docTemplatecontrolplane = `{
                     "type": "string",
                     "example": "# Instructions"
                 },
+                "conversation_id": {
+                    "type": "string"
+                },
                 "path": {
                     "type": "string",
                     "example": "/home/AGENTS.md"
+                }
+            }
+        },
+        "handler.cockpitTeamLayoutRequest": {
+            "type": "object",
+            "properties": {
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/teams.LayoutItem"
+                    }
                 }
             }
         },
@@ -9341,6 +13248,92 @@ const docTemplatecontrolplane = `{
             "type": "object",
             "properties": {
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.gitCheckoutRequest": {
+            "type": "object",
+            "properties": {
+                "branch": {
+                    "type": "string"
+                },
+                "create": {
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.gitCommitRequest": {
+            "type": "object",
+            "properties": {
+                "amend": {
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.gitPathsRequest": {
+            "type": "object",
+            "properties": {
+                "all": {
+                    "type": "boolean"
+                },
+                "include_untracked": {
+                    "type": "boolean"
+                },
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handler.gitPushRequest": {
+            "type": "object",
+            "properties": {
+                "set_upstream": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "handler.gitRevertTurnRequest": {
+            "type": "object",
+            "properties": {
+                "after_tree": {
+                    "type": "string"
+                },
+                "before_tree": {
+                    "type": "string"
+                },
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handler.gitStashRefRequest": {
+            "type": "object",
+            "properties": {
+                "ref": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.gitStashSaveRequest": {
+            "type": "object",
+            "properties": {
+                "include_untracked": {
+                    "type": "boolean"
+                },
+                "message": {
                     "type": "string"
                 }
             }
@@ -9367,8 +13360,583 @@ const docTemplatecontrolplane = `{
                 "cols": {
                     "type": "integer"
                 },
+                "conversation_id": {
+                    "type": "string"
+                },
+                "cwd": {
+                    "type": "string"
+                },
                 "rows": {
                     "type": "integer"
+                }
+            }
+        },
+        "kanban.Card": {
+            "type": "object",
+            "properties": {
+                "artifact_count": {
+                    "type": "integer"
+                },
+                "artifacts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "assignee": {
+                    "type": "string"
+                },
+                "assignment_epoch": {
+                    "type": "integer"
+                },
+                "blocked_by": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "creator": {
+                    "type": "string"
+                },
+                "criteria": {
+                    "type": "string"
+                },
+                "depth": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "done_subtask_count": {
+                    "type": "integer"
+                },
+                "execution_agent": {
+                    "type": "string"
+                },
+                "execution_conv_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "open_blocked_by": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "origin_chat": {
+                    "$ref": "#/definitions/kanban.OriginChatRef"
+                },
+                "parent_id": {
+                    "type": "string"
+                },
+                "parent_seq": {
+                    "type": "integer"
+                },
+                "priority": {
+                    "$ref": "#/definitions/kanban.Priority"
+                },
+                "project_id": {
+                    "type": "string"
+                },
+                "project_ref": {
+                    "type": "string"
+                },
+                "result_summary": {
+                    "type": "string"
+                },
+                "review_feedback": {
+                    "type": "string"
+                },
+                "review_rounds": {
+                    "type": "integer"
+                },
+                "seq": {
+                    "type": "integer"
+                },
+                "status": {
+                    "$ref": "#/definitions/kanban.Status"
+                },
+                "subtask_count": {
+                    "type": "integer"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "integer"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.CardFacets": {
+            "type": "object",
+            "properties": {
+                "assignee_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "priority_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "status_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                }
+            }
+        },
+        "kanban.CardPagination": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "per_status_limit": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "kanban.Comment": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "body": {
+                    "type": "string"
+                },
+                "card_id": {
+                    "type": "string"
+                },
+                "card_seq": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "target_actor": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.CreateCardInput": {
+            "type": "object",
+            "properties": {
+                "assignee": {
+                    "type": "string"
+                },
+                "blocked_by": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "criteria": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "origin_chat": {
+                    "$ref": "#/definitions/kanban.OriginChatRef"
+                },
+                "parent_id": {
+                    "type": "string"
+                },
+                "priority": {
+                    "$ref": "#/definitions/kanban.Priority"
+                },
+                "project_id": {
+                    "type": "string"
+                },
+                "project_ref": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/kanban.Status"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.CreateCommentInput": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "note | question | answer | system",
+                    "type": "string"
+                },
+                "target_actor": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.CreateProjectInput": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.OriginChatRef": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "type": "string"
+                },
+                "channel": {
+                    "type": "string"
+                },
+                "chat_type": {
+                    "type": "string"
+                },
+                "conversation_id": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "topic_id": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "kanban.OverviewCounts": {
+            "type": "object",
+            "properties": {
+                "active_cards": {
+                    "type": "integer"
+                },
+                "attention_cards": {
+                    "type": "integer"
+                },
+                "status_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "total_cards": {
+                    "type": "integer"
+                },
+                "total_projects": {
+                    "type": "integer"
+                }
+            }
+        },
+        "kanban.Priority": {
+            "type": "string",
+            "enum": [
+                "low",
+                "medium",
+                "high",
+                "urgent",
+                "medium"
+            ],
+            "x-enum-varnames": [
+                "PriorityLow",
+                "PriorityMedium",
+                "PriorityHigh",
+                "PriorityUrgent",
+                "DefaultPriority"
+            ]
+        },
+        "kanban.Project": {
+            "type": "object",
+            "properties": {
+                "assignees": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "card_counts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "color": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_default": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "total_cards": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.ProjectPage": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "projects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.Project"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "kanban.ReviewCardInput": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "description": "\"approve\" | \"request_changes\"",
+                    "type": "string"
+                },
+                "feedback": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.Status": {
+            "type": "string",
+            "enum": [
+                "backlog",
+                "todo",
+                "in_progress",
+                "blocked",
+                "review",
+                "done",
+                "failed",
+                "cancelled"
+            ],
+            "x-enum-varnames": [
+                "StatusBacklog",
+                "StatusTodo",
+                "StatusInProgress",
+                "StatusBlocked",
+                "StatusReview",
+                "StatusDone",
+                "StatusFailed",
+                "StatusCancelled"
+            ]
+        },
+        "kanban.StatusHistoryEntry": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string"
+                },
+                "card_id": {
+                    "type": "string"
+                },
+                "card_seq": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "from_status": {
+                    "$ref": "#/definitions/kanban.Status"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "to_status": {
+                    "$ref": "#/definitions/kanban.Status"
+                }
+            }
+        },
+        "kanban.Trigger": {
+            "type": "object",
+            "properties": {
+                "assignment_epoch": {
+                    "type": "integer"
+                },
+                "attempts": {
+                    "type": "integer"
+                },
+                "card_id": {
+                    "type": "string"
+                },
+                "card_seq": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "dedupe_key": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "lease_until": {
+                    "type": "string"
+                },
+                "max_attempts": {
+                    "type": "integer"
+                },
+                "next_run_at": {
+                    "type": "string"
+                },
+                "payload_json": {
+                    "type": "string"
+                },
+                "project_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "target_actor": {
+                    "type": "string"
+                },
+                "trigger_type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.UpdateCardInput": {
+            "type": "object",
+            "properties": {
+                "artifacts": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "assignee": {
+                    "type": "string"
+                },
+                "blocked_by": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "criteria": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "priority": {
+                    "$ref": "#/definitions/kanban.Priority"
+                },
+                "project_ref": {
+                    "type": "string"
+                },
+                "result_summary": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/kanban.Status"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "kanban.UpdateProjectInput": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
                 }
             }
         },
@@ -9430,6 +13998,10 @@ const docTemplatecontrolplane = `{
                 "calls": {
                     "type": "integer"
                 },
+                "calls_incomplete": {
+                    "description": "CallsIncomplete means some usage was reported without a request count.",
+                    "type": "boolean"
+                },
                 "cost_usd": {
                     "type": "number"
                 },
@@ -9446,7 +14018,13 @@ const docTemplatecontrolplane = `{
                     "description": "Priced is false when at least one call spent tokens without recording a\ncost — usually a missing price entry, sometimes a call recorded before the\nentry existed.",
                     "type": "boolean"
                 },
+                "runtime_reports": {
+                    "type": "integer"
+                },
                 "unpriced_calls": {
+                    "type": "integer"
+                },
+                "unpriced_reports": {
                     "type": "integer"
                 }
             }
@@ -9465,6 +14043,9 @@ const docTemplatecontrolplane = `{
                 },
                 "conversation_id": {
                     "type": "string"
+                },
+                "cost_incomplete": {
+                    "type": "boolean"
                 },
                 "ended_at": {
                     "type": "integer"
@@ -9982,6 +14563,25 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "provider.FileChange": {
+            "type": "object",
+            "properties": {
+                "additions": {
+                    "type": "integer"
+                },
+                "deletions": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "description": "Kind is added, modified, deleted, or renamed.",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "Path is repository-relative, matching the Git diff API used to review it.",
+                    "type": "string"
+                }
+            }
+        },
         "provider.FunctionCall": {
             "type": "object",
             "properties": {
@@ -10049,6 +14649,20 @@ const docTemplatecontrolplane = `{
                     "items": {
                         "$ref": "#/definitions/provider.ExtraMessage"
                     }
+                },
+                "file_changes": {
+                    "description": "FileChanges summarises the files the turn created, edited, or removed.\nLike Attachments it is presentation metadata: persisted so a reopened\nchat renders the same change card, and never sent to providers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/provider.FileChange"
+                    }
+                },
+                "file_changes_after_tree": {
+                    "type": "string"
+                },
+                "file_changes_before_tree": {
+                    "description": "FileChangesBeforeTree and FileChangesAfterTree are the worktree snapshot\ntrees the summary was computed from. They let the dashboard revert the\nturn's edits without overwriting later changes.",
+                    "type": "string"
                 },
                 "id": {
                     "description": "ID is the stable transcript-entry id, used to address the files a user\nuploaded with that message.",
@@ -10270,6 +14884,186 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "runtime.AuthStatusInfo": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string"
+                },
+                "login_command": {
+                    "type": "string"
+                },
+                "logout_command": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "supports_headless": {
+                    "type": "boolean"
+                },
+                "supports_login": {
+                    "type": "boolean"
+                },
+                "supports_logout": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "runtime.DetectedRuntime": {
+            "type": "object",
+            "properties": {
+                "binary_path": {
+                    "type": "string"
+                },
+                "capabilities": {
+                    "$ref": "#/definitions/config.RuntimeCapabilities"
+                },
+                "default_api_key_env": {
+                    "type": "string"
+                },
+                "default_args": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "default_auth": {
+                    "type": "string"
+                },
+                "default_command": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "installed": {
+                    "type": "boolean"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "tos_notice": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "runtime.InstallMethod": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "command_preview": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "manual_download": {
+                    "type": "boolean"
+                },
+                "missing_tool": {
+                    "type": "string"
+                },
+                "recommended": {
+                    "type": "boolean"
+                },
+                "source_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "runtime.RuntimeOptionGroup": {
+            "type": "object",
+            "properties": {
+                "allow_custom": {
+                    "type": "boolean"
+                },
+                "config_id": {
+                    "type": "string"
+                },
+                "current": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runtime.RuntimeOptionItem"
+                    }
+                }
+            }
+        },
+        "runtime.RuntimeOptionItem": {
+            "type": "object",
+            "properties": {
+                "context_window": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "thinking": {
+                    "type": "boolean"
+                },
+                "thinking_levels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "value": {
+                    "type": "string"
+                },
+                "vision": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "runtime.RuntimeOptions": {
+            "type": "object",
+            "properties": {
+                "approval_modes": {
+                    "$ref": "#/definitions/runtime.RuntimeOptionGroup"
+                },
+                "models": {
+                    "$ref": "#/definitions/runtime.RuntimeOptionGroup"
+                },
+                "runtime_preset": {
+                    "type": "string"
+                },
+                "runtime_type": {
+                    "type": "string"
+                },
+                "session_modes": {
+                    "$ref": "#/definitions/runtime.RuntimeOptionGroup"
+                },
+                "thinking": {
+                    "$ref": "#/definitions/runtime.RuntimeOptionGroup"
+                },
+                "warning": {
+                    "type": "string"
+                }
+            }
+        },
         "service.ActivityDay": {
             "type": "object",
             "properties": {
@@ -10307,6 +15101,12 @@ const docTemplatecontrolplane = `{
                 },
                 "running": {
                     "type": "boolean"
+                },
+                "runtime_preset": {
+                    "type": "string"
+                },
+                "runtime_type": {
+                    "type": "string"
                 }
             }
         },
@@ -10568,6 +15368,52 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "service.BotsSidebarConfig": {
+            "type": "object",
+            "properties": {
+                "section_order": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "sections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.BotsSidebarSection"
+                    }
+                }
+            }
+        },
+        "service.BotsSidebarItemRef": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "\"agent\" | \"group\"",
+                    "type": "string"
+                }
+            }
+        },
+        "service.BotsSidebarSection": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.BotsSidebarItemRef"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "service.BuiltinToolView": {
             "type": "object",
             "properties": {
@@ -10614,6 +15460,132 @@ const docTemplatecontrolplane = `{
                 "name": {
                     "type": "string",
                     "example": "weather"
+                }
+            }
+        },
+        "service.CardDetailResponse": {
+            "type": "object",
+            "properties": {
+                "blocks": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "card": {
+                    "$ref": "#/definitions/kanban.Card"
+                },
+                "comments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.Comment"
+                    }
+                },
+                "parent": {
+                    "$ref": "#/definitions/kanban.Card"
+                },
+                "run_state": {
+                    "$ref": "#/definitions/service.CardRunState"
+                },
+                "status_history": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.StatusHistoryEntry"
+                    }
+                },
+                "subtasks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.Card"
+                    }
+                },
+                "triggers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.Trigger"
+                    }
+                }
+            }
+        },
+        "service.CardPendingApproval": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "agent": {
+                    "type": "string"
+                },
+                "approval_id": {
+                    "type": "string"
+                },
+                "args": {
+                    "type": "string"
+                },
+                "args_summary": {
+                    "type": "string"
+                },
+                "card_id": {
+                    "type": "string"
+                },
+                "conversation_id": {
+                    "type": "string"
+                },
+                "project_id": {
+                    "type": "string"
+                },
+                "run_id": {
+                    "type": "string"
+                },
+                "subagent": {
+                    "type": "string"
+                },
+                "tool_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.CardRunState": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "type": "string"
+                },
+                "conversation_id": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "max_retries": {
+                    "type": "integer"
+                },
+                "next_retry_at": {
+                    "type": "string"
+                },
+                "pending_approvals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.CardPendingApproval"
+                    }
+                },
+                "queued": {
+                    "type": "boolean"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "retry_count": {
+                    "type": "integer"
+                },
+                "running": {
+                    "type": "boolean"
+                },
+                "trigger_type": {
+                    "type": "string"
+                },
+                "waiting_offline": {
+                    "type": "boolean"
                 }
             }
         },
@@ -10756,6 +15728,9 @@ const docTemplatecontrolplane = `{
                 "observability": {
                     "$ref": "#/definitions/service.ObservabilityPatch"
                 },
+                "runtime": {
+                    "$ref": "#/definitions/service.RuntimePatch"
+                },
                 "synthesizer": {
                     "$ref": "#/definitions/service.SecretPatch"
                 },
@@ -10843,6 +15818,9 @@ const docTemplatecontrolplane = `{
                     "items": {
                         "$ref": "#/definitions/service.ProviderView"
                     }
+                },
+                "runtime": {
+                    "$ref": "#/definitions/service.RuntimeView"
                 },
                 "synthesizer": {
                     "$ref": "#/definitions/service.ServiceSecretView"
@@ -11036,6 +16014,12 @@ const docTemplatecontrolplane = `{
                 "folder_id": {
                     "type": "string"
                 },
+                "git_branch": {
+                    "type": "string"
+                },
+                "has_git": {
+                    "type": "boolean"
+                },
                 "has_more": {
                     "type": "boolean"
                 },
@@ -11088,6 +16072,12 @@ const docTemplatecontrolplane = `{
                 },
                 "user_id": {
                     "type": "integer"
+                },
+                "working_dir": {
+                    "type": "string"
+                },
+                "working_dir_exists": {
+                    "type": "boolean"
                 }
             }
         },
@@ -11114,6 +16104,61 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "service.ConversationProject": {
+            "type": "object",
+            "properties": {
+                "conversation_count": {
+                    "type": "integer"
+                },
+                "exists": {
+                    "type": "boolean"
+                },
+                "git_branch": {
+                    "type": "string"
+                },
+                "has_git": {
+                    "type": "boolean"
+                },
+                "last_active_at": {
+                    "type": "string"
+                },
+                "latest_conversation_id": {
+                    "type": "string"
+                },
+                "latest_title": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.ConversationProjectsResponse": {
+            "type": "object",
+            "properties": {
+                "has_more": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "projects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.ConversationProject"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "service.ConversationSummary": {
             "type": "object",
             "properties": {
@@ -11133,6 +16178,9 @@ const docTemplatecontrolplane = `{
                 },
                 "folder_id": {
                     "type": "string"
+                },
+                "has_git": {
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "string"
@@ -11168,6 +16216,13 @@ const docTemplatecontrolplane = `{
                 },
                 "user_id": {
                     "type": "integer"
+                },
+                "working_dir": {
+                    "description": "WorkingDir is the optional host project folder attached to this chat.",
+                    "type": "string"
+                },
+                "working_dir_exists": {
+                    "type": "boolean"
                 }
             }
         },
@@ -11208,6 +16263,9 @@ const docTemplatecontrolplane = `{
                     }
                 },
                 "name": {
+                    "type": "string"
+                },
+                "working_dir": {
                     "type": "string"
                 }
             }
@@ -11345,6 +16403,282 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "service.GitActionResult": {
+            "type": "object",
+            "properties": {
+                "output": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.GitBranchEntry": {
+            "type": "object",
+            "properties": {
+                "current": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "upstream": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.GitBranchesResponse": {
+            "type": "object",
+            "properties": {
+                "branches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GitBranchEntry"
+                    }
+                },
+                "current": {
+                    "type": "string"
+                },
+                "detached": {
+                    "type": "boolean"
+                },
+                "remotes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "service.GitChangeEntry": {
+            "type": "object",
+            "properties": {
+                "orig_path": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "\"M\" | \"A\" | \"D\" | \"R\" | \"C\" | \"U\" | \"?\"",
+                    "type": "string"
+                }
+            }
+        },
+        "service.GitCommitDetailResponse": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "commit": {
+                    "$ref": "#/definitions/service.GitCommitEntry"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GitCommitFileEntry"
+                    }
+                }
+            }
+        },
+        "service.GitCommitEntry": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "hash": {
+                    "type": "string"
+                },
+                "short_hash": {
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.GitCommitFileEntry": {
+            "type": "object",
+            "properties": {
+                "additions": {
+                    "type": "integer"
+                },
+                "binary": {
+                    "type": "boolean"
+                },
+                "deletions": {
+                    "type": "integer"
+                },
+                "orig_path": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.GitDiffResponse": {
+            "type": "object",
+            "properties": {
+                "additions": {
+                    "type": "integer"
+                },
+                "binary": {
+                    "type": "boolean"
+                },
+                "commit": {
+                    "type": "string"
+                },
+                "deletions": {
+                    "type": "integer"
+                },
+                "diff": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "staged": {
+                    "type": "boolean"
+                },
+                "truncated": {
+                    "type": "boolean"
+                },
+                "untracked": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "service.GitLogPageResponse": {
+            "type": "object",
+            "properties": {
+                "commits": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GitCommitEntry"
+                    }
+                },
+                "has_more": {
+                    "type": "boolean"
+                },
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                }
+            }
+        },
+        "service.GitMultiDiffResponse": {
+            "type": "object",
+            "properties": {
+                "commit": {
+                    "type": "string"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GitDiffResponse"
+                    }
+                },
+                "scope": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "truncated": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "service.GitRevertTurnResult": {
+            "type": "object",
+            "properties": {
+                "reverted": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "service.GitStashEntry": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "ref": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.GitStatusResponse": {
+            "type": "object",
+            "properties": {
+                "ahead": {
+                    "type": "integer"
+                },
+                "behind": {
+                    "type": "integer"
+                },
+                "branch": {
+                    "type": "string"
+                },
+                "clean": {
+                    "type": "boolean"
+                },
+                "detached": {
+                    "type": "boolean"
+                },
+                "has_git": {
+                    "type": "boolean"
+                },
+                "head_oid": {
+                    "type": "string"
+                },
+                "staged": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GitChangeEntry"
+                    }
+                },
+                "unstaged": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GitChangeEntry"
+                    }
+                },
+                "untracked": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.GitChangeEntry"
+                    }
+                },
+                "upstream": {
+                    "type": "string"
+                }
+            }
+        },
         "service.GrantView": {
             "type": "object",
             "properties": {
@@ -11377,6 +16711,12 @@ const docTemplatecontrolplane = `{
                 "discussion_mode": {
                     "type": "string"
                 },
+                "git_branch": {
+                    "type": "string"
+                },
+                "has_git": {
+                    "type": "boolean"
+                },
                 "hide_thinking": {
                     "type": "boolean"
                 },
@@ -11406,6 +16746,12 @@ const docTemplatecontrolplane = `{
                 },
                 "updated_at": {
                     "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                },
+                "working_dir_exists": {
+                    "type": "boolean"
                 }
             }
         },
@@ -11599,6 +16945,20 @@ const docTemplatecontrolplane = `{
                         "$ref": "#/definitions/provider.ExtraMessage"
                     }
                 },
+                "file_changes": {
+                    "description": "FileChanges summarises the project files this turn changed, so the group\ntranscript renders the same change card as a direct chat.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/provider.FileChange"
+                    }
+                },
+                "file_changes_after_tree": {
+                    "type": "string"
+                },
+                "file_changes_before_tree": {
+                    "description": "Snapshot trees the change summary was computed from, for revert.",
+                    "type": "string"
+                },
                 "group_id": {
                     "type": "string"
                 },
@@ -11722,6 +17082,12 @@ const docTemplatecontrolplane = `{
                 "first_unread_message_id": {
                     "type": "string"
                 },
+                "git_branch": {
+                    "type": "string"
+                },
+                "has_git": {
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -11754,6 +17120,12 @@ const docTemplatecontrolplane = `{
                 },
                 "updated_at": {
                     "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                },
+                "working_dir_exists": {
+                    "type": "boolean"
                 }
             }
         },
@@ -11834,6 +17206,26 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "service.KanbanOverviewResponse": {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "$ref": "#/definitions/kanban.OverviewCounts"
+                },
+                "run_states": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/service.CardRunState"
+                    }
+                },
+                "spotlight_cards": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.Card"
+                    }
+                }
+            }
+        },
         "service.LogFile": {
             "type": "object",
             "properties": {
@@ -11868,6 +17260,91 @@ const docTemplatecontrolplane = `{
                 },
                 "name": {
                     "type": "string"
+                }
+            }
+        },
+        "service.ManagedRuntimeView": {
+            "type": "object",
+            "properties": {
+                "auth": {
+                    "$ref": "#/definitions/runtime.AuthStatusInfo"
+                },
+                "binary_path": {
+                    "type": "string"
+                },
+                "capabilities": {
+                    "$ref": "#/definitions/config.RuntimeCapabilities"
+                },
+                "default_api_key_env": {
+                    "type": "string"
+                },
+                "default_args": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "default_auth": {
+                    "type": "string"
+                },
+                "default_command": {
+                    "type": "string"
+                },
+                "defaults": {
+                    "$ref": "#/definitions/service.RuntimeDefaultsView"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "docs_url": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "install_methods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runtime.InstallMethod"
+                    }
+                },
+                "installed": {
+                    "type": "boolean"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "tos_notice": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "update_method": {
+                    "$ref": "#/definitions/runtime.InstallMethod"
+                },
+                "used_by_agents": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.ManagedRuntimesResponse": {
+            "type": "object",
+            "properties": {
+                "management_enabled": {
+                    "type": "boolean"
+                },
+                "runtimes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.ManagedRuntimeView"
+                    }
                 }
             }
         },
@@ -12090,6 +17567,9 @@ const docTemplatecontrolplane = `{
                 "provider": {
                     "$ref": "#/definitions/service.OnboardProviderInput"
                 },
+                "runtime": {
+                    "$ref": "#/definitions/service.OnboardRuntimeInput"
+                },
                 "skills": {
                     "type": "array",
                     "items": {
@@ -12111,6 +17591,93 @@ const docTemplatecontrolplane = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                }
+            }
+        },
+        "service.OnboardRuntimeInput": {
+            "type": "object",
+            "properties": {
+                "additional_dirs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "api_key": {
+                    "type": "string"
+                },
+                "api_key_env": {
+                    "type": "string"
+                },
+                "args": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "auth_source": {
+                    "type": "string",
+                    "example": "cli_login"
+                },
+                "command": {
+                    "type": "string",
+                    "example": "agy"
+                },
+                "idle_timeout_seconds": {
+                    "type": "integer"
+                },
+                "mcp_bridge": {
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "permission_mode": {
+                    "type": "string",
+                    "example": "bridge"
+                },
+                "preset": {
+                    "type": "string",
+                    "example": "antigravity"
+                },
+                "session_mode": {
+                    "type": "string"
+                },
+                "thinking_level": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string",
+                    "example": "acp"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.ProjectBoard": {
+            "type": "object",
+            "properties": {
+                "cards": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/kanban.Card"
+                    }
+                },
+                "facets": {
+                    "$ref": "#/definitions/kanban.CardFacets"
+                },
+                "pagination": {
+                    "$ref": "#/definitions/kanban.CardPagination"
+                },
+                "project": {
+                    "$ref": "#/definitions/kanban.Project"
+                },
+                "run_states": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/service.CardRunState"
                     }
                 }
             }
@@ -12333,6 +17900,235 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "service.RuntimeAuthSessionInfo": {
+            "type": "object",
+            "properties": {
+                "cols": {
+                    "type": "integer"
+                },
+                "command_preview": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "preset": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "integer"
+                }
+            }
+        },
+        "service.RuntimeDefaultsInput": {
+            "type": "object",
+            "properties": {
+                "api_key": {
+                    "type": "string"
+                },
+                "api_key_env": {
+                    "type": "string"
+                },
+                "apply_to_agents": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "args": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "auth_source": {
+                    "type": "string"
+                },
+                "clear_api_key": {
+                    "type": "boolean"
+                },
+                "command": {
+                    "type": "string"
+                },
+                "mcp_bridge": {
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "permission_mode": {
+                    "type": "string"
+                },
+                "session_mode": {
+                    "type": "string"
+                },
+                "thinking_level": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.RuntimeDefaultsView": {
+            "type": "object",
+            "properties": {
+                "api_key": {
+                    "$ref": "#/definitions/service.SecretState"
+                },
+                "api_key_env": {
+                    "type": "string"
+                },
+                "args": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "auth_source": {
+                    "type": "string"
+                },
+                "command": {
+                    "type": "string"
+                },
+                "mcp_bridge": {
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "permission_mode": {
+                    "type": "string"
+                },
+                "preset": {
+                    "type": "string"
+                },
+                "session_mode": {
+                    "type": "string"
+                },
+                "thinking_level": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.RuntimePatch": {
+            "type": "object",
+            "properties": {
+                "additional_dirs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "api_key": {
+                    "type": "string"
+                },
+                "api_key_env": {
+                    "type": "string"
+                },
+                "args": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "auth_source": {
+                    "type": "string"
+                },
+                "command": {
+                    "type": "string"
+                },
+                "idle_timeout_seconds": {
+                    "type": "integer"
+                },
+                "mcp_bridge": {
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "permission_mode": {
+                    "type": "string"
+                },
+                "preset": {
+                    "type": "string"
+                },
+                "session_mode": {
+                    "type": "string"
+                },
+                "thinking_level": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.RuntimeView": {
+            "type": "object",
+            "properties": {
+                "additional_dirs": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "api_key": {
+                    "$ref": "#/definitions/service.SecretState"
+                },
+                "api_key_env": {
+                    "type": "string"
+                },
+                "args": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "auth_source": {
+                    "type": "string"
+                },
+                "capabilities": {
+                    "$ref": "#/definitions/config.RuntimeCapabilities"
+                },
+                "command": {
+                    "type": "string"
+                },
+                "idle_timeout_seconds": {
+                    "type": "integer"
+                },
+                "mcp_bridge": {
+                    "type": "boolean"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "permission_mode": {
+                    "type": "string"
+                },
+                "preset": {
+                    "type": "string"
+                },
+                "session_mode": {
+                    "type": "string"
+                },
+                "thinking_level": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
         "service.ScopeView": {
             "type": "object",
             "properties": {
@@ -12518,6 +18314,9 @@ const docTemplatecontrolplane = `{
                 "conversation_id": {
                     "type": "string"
                 },
+                "cost_incomplete": {
+                    "type": "boolean"
+                },
                 "ended_at": {
                     "type": "integer"
                 },
@@ -12589,6 +18388,9 @@ const docTemplatecontrolplane = `{
                 "auto_scroll": {
                     "type": "boolean"
                 },
+                "bots_sidebar": {
+                    "$ref": "#/definitions/service.BotsSidebarConfig"
+                },
                 "density": {
                     "type": "string"
                 },
@@ -12630,6 +18432,9 @@ const docTemplatecontrolplane = `{
                 },
                 "shell_mode": {
                     "type": "string"
+                },
+                "show_app_nav_rail": {
+                    "type": "boolean"
                 },
                 "show_connection_badge": {
                     "type": "boolean"
@@ -12672,6 +18477,9 @@ const docTemplatecontrolplane = `{
                 "auto_scroll": {
                     "type": "boolean"
                 },
+                "bots_sidebar": {
+                    "$ref": "#/definitions/service.BotsSidebarConfig"
+                },
                 "density": {
                     "type": "string"
                 },
@@ -12713,6 +18521,9 @@ const docTemplatecontrolplane = `{
                 },
                 "shell_mode": {
                     "type": "string"
+                },
+                "show_app_nav_rail": {
+                    "type": "boolean"
                 },
                 "show_connection_badge": {
                     "type": "boolean"
@@ -12965,6 +18776,87 @@ const docTemplatecontrolplane = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "working_dir": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.WorkspaceBrowseEntry": {
+            "type": "object",
+            "properties": {
+                "is_empty": {
+                    "type": "boolean"
+                },
+                "is_git": {
+                    "type": "boolean"
+                },
+                "markers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.WorkspaceBrowseResponse": {
+            "type": "object",
+            "properties": {
+                "can_attach": {
+                    "type": "boolean"
+                },
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.WorkspaceBrowseEntry"
+                    }
+                },
+                "parent": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.WorkspaceRootItem": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "description": "\"agent_workspace\" | \"home\" | \"projects\" | \"custom\"",
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.WorkspaceRootsResponse": {
+            "type": "object",
+            "properties": {
+                "allow_host_browse": {
+                    "type": "boolean"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "os": {
+                    "type": "string"
+                },
+                "roots": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.WorkspaceRootItem"
+                    }
                 }
             }
         },
@@ -12987,6 +18879,177 @@ const docTemplatecontrolplane = `{
                     "type": "boolean"
                 },
                 "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "teams.CreateEdgeInput": {
+            "type": "object",
+            "properties": {
+                "child": {
+                    "type": "string"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "parent": {
+                    "type": "string"
+                }
+            }
+        },
+        "teams.Edge": {
+            "type": "object",
+            "properties": {
+                "child": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "parent": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "teams.Graph": {
+            "type": "object",
+            "properties": {
+                "default_max_concurrent_cards": {
+                    "type": "integer"
+                },
+                "diagram_id": {
+                    "type": "string"
+                },
+                "edges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/teams.Edge"
+                    }
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/teams.Node"
+                    }
+                }
+            }
+        },
+        "teams.LayoutItem": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "x": {
+                    "type": "number"
+                },
+                "y": {
+                    "type": "number"
+                }
+            }
+        },
+        "teams.Node": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "instructions": {
+                    "type": "string"
+                },
+                "max_concurrent_cards": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "x": {
+                    "type": "number"
+                },
+                "y": {
+                    "type": "number"
+                }
+            }
+        },
+        "teams.NodePatch": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "instructions": {
+                    "type": "string"
+                },
+                "max_concurrent_cards": {
+                    "type": "integer"
+                },
+                "x": {
+                    "type": "number"
+                },
+                "y": {
+                    "type": "number"
+                }
+            }
+        },
+        "teams.Settings": {
+            "type": "object",
+            "properties": {
+                "default_max_concurrent_cards": {
+                    "type": "integer"
+                },
+                "diagram_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "teams.SettingsPatch": {
+            "type": "object",
+            "properties": {
+                "default_max_concurrent_cards": {
+                    "type": "integer"
+                }
+            }
+        },
+        "teams.UpdateEdgeInput": {
+            "type": "object",
+            "properties": {
+                "child": {
+                    "type": "string"
+                },
+                "hint": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "parent": {
                     "type": "string"
                 }
             }

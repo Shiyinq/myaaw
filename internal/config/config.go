@@ -62,7 +62,7 @@ var A2AGRPCTLSKey string
 // roughly 4/3.
 var A2AMaxRequestBytes int = 32 << 20
 
-// A2AContactTimeoutSeconds bounds a contact tool call. It must exceed the
+// A2AContactTimeoutSeconds bounds an a2a_contact tool call. It must exceed the
 // remote agent's run timeout, otherwise the caller gives up while the task is
 // still running and a retry creates a duplicate task.
 var A2AContactTimeoutSeconds int = 960
@@ -76,6 +76,7 @@ var Heartbeat HeartbeatConfig
 var TelegramMode string // "webhook" or "polling"
 var Verbose bool
 var CurrentProviderID string
+var Runtime RuntimeConfig
 var AgentMaxIterations int = 100
 var AgentWarningIterations int = 90
 var AgentContextMaxTokens int = 64000
@@ -132,6 +133,7 @@ var (
 const MaxQueueWorkers = 16
 
 type Config struct {
+	Runtime         *RuntimeConfig            `json:"runtime,omitempty"`
 	DefaultProvider string                    `json:"default_provider,omitempty"`
 	Providers       map[string]ProviderConfig `json:"providers,omitempty"`
 	Heartbeat       HeartbeatConfig           `json:"heartbeat"`
@@ -170,6 +172,8 @@ var defaultApprovalsAllow = []string{
 	"computer:screenshot",
 	"computer:wait",
 	"computer:list_windows",
+	"kanban",
+	"mcp:myaaw:kanban",
 }
 
 // DefaultApprovals returns the shipped approval policy. A zero timeout means a
@@ -337,10 +341,19 @@ type ToolPriceConfig struct {
 type ModelPriceConfig struct {
 	Provider    string            `json:"provider,omitempty"`
 	Input       float64           `json:"input"`
-	CacheHit    float64           `json:"cache_hit,omitempty"`
+	CacheHit    *float64          `json:"cache_hit,omitempty"`
 	Output      float64           `json:"output"`
 	OffPeak     *ModelPriceConfig `json:"off_peak,omitempty"`
 	PeakWindows []string          `json:"peak_windows,omitempty"`
+}
+
+// CacheHitRate preserves the native pricer's zero default. External usage
+// can also inspect CacheHit to tell an unpublished rate from an explicit zero.
+func (p ModelPriceConfig) CacheHitRate() float64 {
+	if p.CacheHit == nil {
+		return 0
+	}
+	return *p.CacheHit
 }
 
 // DefaultObservability returns the shipped defaults, independent of this
@@ -664,6 +677,26 @@ func LoadBaseConfig() {
 	CurrentProviderID = ""
 	LLMDefaultModel = ""
 	LLMProviderThinkingLevel = strings.TrimSpace(os.Getenv("LLM_THINKING_LEVEL"))
+	Runtime = DefaultRuntime()
+	if rtType := strings.TrimSpace(os.Getenv("MYAAW_RUNTIME_TYPE")); rtType != "" {
+		Runtime.Type = rtType
+	}
+	if rtPreset := strings.TrimSpace(os.Getenv("MYAAW_RUNTIME_PRESET")); rtPreset != "" {
+		Runtime.Preset = rtPreset
+	}
+	if rtCmd := strings.TrimSpace(os.Getenv("MYAAW_RUNTIME_COMMAND")); rtCmd != "" {
+		Runtime.Command = rtCmd
+	}
+	if rtWD := strings.TrimSpace(os.Getenv("MYAAW_RUNTIME_WORKING_DIR")); rtWD != "" {
+		Runtime.WorkingDir = rtWD
+	}
+	if rtThink := strings.TrimSpace(os.Getenv("MYAAW_RUNTIME_THINKING_LEVEL")); rtThink != "" {
+		Runtime.ThinkingLevel = rtThink
+	}
+	if rtMode := strings.TrimSpace(os.Getenv("MYAAW_RUNTIME_SESSION_MODE")); rtMode != "" {
+		Runtime.SessionMode = rtMode
+	}
+	Runtime = MergeRuntime(&Runtime)
 
 	TranscriberProviderName = os.Getenv("TRANSCRIBER_PROVIDER_NAME")
 	TranscriberAPIKey = os.Getenv("TRANSCRIBER_API_KEY")
@@ -830,6 +863,11 @@ func LoadBaseConfig() {
 
 		Heartbeat = jsonConfig.Heartbeat
 		CronActive = jsonConfig.Cron.Active
+
+		// Priority: config.json Runtime > .env
+		if jsonConfig.Runtime != nil {
+			Runtime = MergeRuntime(jsonConfig.Runtime)
+		}
 
 		// Priority: config.json Providers > .env
 		if jsonConfig.DefaultProvider != "" && jsonConfig.Providers != nil {

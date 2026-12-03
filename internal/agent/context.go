@@ -77,6 +77,15 @@ func newSystemPromptBuilder(channelName string, getwd func() (string, error), en
 }
 
 func (b *SystemPromptBuilder) Build() string {
+	return b.BuildForRuntime(false, "", "")
+}
+
+// BuildForRuntime assembles the system prompt from the agent's home directory.
+// When isExternal is true, Myaaw's native TOOLS.md (which documents built-in
+// Myaaw filesystem/python/bash function names) is omitted so external coding
+// agents use their own native file/shell tools without confusion, and an
+// external runtime summary is appended instead.
+func (b *SystemPromptBuilder) BuildForRuntime(isExternal bool, runtimeLabel, workingDir string) string {
 	var sb strings.Builder
 
 	// 0. Bootstrap (Highest Priority)
@@ -118,6 +127,15 @@ func (b *SystemPromptBuilder) Build() string {
 	sb.WriteString("## Runtime\n")
 	fmt.Fprintf(&sb, "OS: %s\n", runtime.GOOS)
 	fmt.Fprintf(&sb, "Arch: %s\n", runtime.GOARCH)
+	if isExternal {
+		if strings.TrimSpace(runtimeLabel) != "" {
+			fmt.Fprintf(&sb, "Engine: %s (hosted inside Myaaw)\n", strings.TrimSpace(runtimeLabel))
+		}
+		if strings.TrimSpace(workingDir) != "" {
+			fmt.Fprintf(&sb, "Working directory: %s\n", strings.TrimSpace(workingDir))
+		}
+		sb.WriteString("Use your own built-in file, search, and shell tools for coding and filesystem operations. Myaaw ecosystem capabilities (such as kanban, cron, a2a_contact, extra_messages, and custom tools) are exposed via the attached Myaaw MCP server when enabled.\n")
+	}
 	sb.WriteString("\n")
 
 	// 4. Workspace (Dynamic)
@@ -137,6 +155,19 @@ func (b *SystemPromptBuilder) Build() string {
 		fmt.Fprintf(&sb, "- MCP outputs: %s/ (working directory of MCP servers)\n\n", mcpDir)
 	}
 
+	// 4a. Active Project Working Directory (Per-chat optional override)
+	// Exposed for both native and external runtimes when a conversation has an
+	// attached working directory so tools and shell commands default there.
+	if wd := strings.TrimSpace(workingDir); wd != "" && (!isExternal || wd != b.workspaceDir) {
+		sb.WriteString("## Active Project Working Directory\n")
+		fmt.Fprintf(&sb, "Project root: %s\n", wd)
+		if !isExternal {
+			sb.WriteString("This conversation is attached to the project directory above. Relative filesystem paths, bash commands, and python scripts run inside this directory by default; you still have access to the agent home and workspace.\n\n")
+		} else {
+			sb.WriteString("This conversation is attached to the project directory above. Use it as your primary working directory for reading, editing, searching, and running commands.\n\n")
+		}
+	}
+
 	// 4b. File delivery
 	// Identical on every surface: a per-channel sentence would change the cached
 	// prompt prefix when a session moves between surfaces. The surface decides
@@ -153,8 +184,11 @@ func (b *SystemPromptBuilder) Build() string {
 	}
 
 	// 6. Workspace / Context Injection
-	// Order: SOUL, TOOLS, USER
+	// Order: SOUL, TOOLS (native only), USER
 	files := []string{"SOUL.md", "TOOLS.md", "USER.md"}
+	if isExternal {
+		files = []string{"SOUL.md", "USER.md"}
+	}
 
 	for _, fileName := range files {
 		content := b.readContent(fileName)

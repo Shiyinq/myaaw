@@ -1,4 +1,4 @@
-import type { AgentConfig } from './config';
+import type { AgentConfig, RuntimeCapabilities, SecretState } from './config';
 import type { ChatRunInfo } from './chat';
 import type { ConversationSummary } from './conversations';
 
@@ -12,6 +12,156 @@ export interface AgentInfo {
 	created_at?: string;
 	/** Bloub palette key; absent from an older control plane, read it with `colorOf()`. */
 	agent_color?: string;
+	runtime_type?: string;
+	runtime_preset?: string;
+}
+
+export interface DetectedRuntime {
+	id: string;
+	label: string;
+	description: string;
+	type: string;
+	default_command?: string;
+	default_args?: string[];
+	default_api_key_env?: string;
+	default_auth?: string;
+	capabilities: RuntimeCapabilities;
+	tos_notice?: string;
+	installed: boolean;
+	binary_path?: string;
+	version?: string;
+}
+
+export interface RuntimesResponse {
+	runtimes: DetectedRuntime[];
+}
+
+export interface RuntimeInstallMethod {
+	id: string;
+	label: string;
+	command_preview: string;
+	source_url: string;
+	available: boolean;
+	missing_tool?: string;
+	recommended: boolean;
+	manual_download?: boolean;
+}
+
+export type RuntimeAuthStatus =
+	| 'authenticated'
+	| 'free_tier'
+	| 'unauthenticated'
+	| 'api_key_configured'
+	| 'unknown'
+	| 'not_applicable';
+
+export interface RuntimeAuthInfo {
+	status: RuntimeAuthStatus;
+	detail?: string;
+	supports_login: boolean;
+	supports_logout: boolean;
+	supports_headless: boolean;
+	login_command?: string;
+	logout_command?: string;
+}
+
+export interface RuntimeDefaultsView {
+	preset: string;
+	command?: string;
+	args?: string[];
+	model?: string;
+	thinking_level?: string;
+	session_mode?: string;
+	auth_source?: string;
+	api_key_env?: string;
+	api_key: SecretState;
+	permission_mode?: string;
+	mcp_bridge: boolean;
+	updated_at?: string;
+}
+
+export interface RuntimeDefaultsInput {
+	command?: string;
+	args?: string[];
+	model?: string;
+	thinking_level?: string;
+	session_mode?: string;
+	auth_source?: string;
+	api_key_env?: string;
+	api_key?: string;
+	clear_api_key?: boolean;
+	permission_mode?: string;
+	mcp_bridge?: boolean;
+	apply_to_agents?: string[];
+}
+
+export interface ManagedRuntimeView extends DetectedRuntime {
+	docs_url?: string;
+	install_methods: RuntimeInstallMethod[];
+	update_method?: RuntimeInstallMethod;
+	auth: RuntimeAuthInfo;
+	defaults: RuntimeDefaultsView;
+	used_by_agents: string[];
+}
+
+export interface ManagedRuntimesResponse {
+	management_enabled: boolean;
+	runtimes: ManagedRuntimeView[];
+}
+
+export interface RuntimeAuthSessionInfo {
+	id: string;
+	preset: string;
+	mode: string;
+	command_preview: string;
+	cols: number;
+	rows: number;
+}
+
+export interface RuntimeOptionItem {
+	value: string;
+	label: string;
+	description?: string;
+	group?: string;
+	context_window?: number;
+	thinking?: boolean;
+	vision?: boolean;
+	thinking_levels?: string[];
+}
+
+export interface RuntimeOptionGroup {
+	config_id?: string;
+	current?: string;
+	options: RuntimeOptionItem[];
+	allow_custom?: boolean;
+}
+
+export interface RuntimeOptions {
+	runtime_type: string;
+	runtime_preset: string;
+	models: RuntimeOptionGroup;
+	thinking: RuntimeOptionGroup;
+	session_modes: RuntimeOptionGroup;
+	approval_modes: RuntimeOptionGroup;
+	warning?: string;
+}
+
+export interface OnboardRuntime {
+	type?: string;
+	preset?: string;
+	command?: string;
+	args?: string[];
+	working_dir?: string;
+	additional_dirs?: string[];
+	model?: string;
+	thinking_level?: string;
+	session_mode?: string;
+	auth_source?: string;
+	api_key_env?: string;
+	api_key?: string;
+	permission_mode?: string;
+	mcp_bridge?: boolean;
+	idle_timeout_seconds?: number;
 }
 
 export interface AgentsResponse {
@@ -65,6 +215,7 @@ export interface OnboardBot {
 }
 
 export interface OnboardRequest {
+	runtime?: OnboardRuntime;
 	provider?: OnboardProvider;
 	skills?: string[];
 	disable_tools?: string[];

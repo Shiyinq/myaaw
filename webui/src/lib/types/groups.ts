@@ -1,4 +1,4 @@
-import type { AskQuote, ChatFile, TimelineItem } from './chat';
+import type { AskQuote, ChatFile, FileChange, TimelineItem } from './chat';
 import type { ExtraMessage, InteractionState } from './extra';
 
 export type DiscussionMode = 'autonomous' | 'all' | 'mention';
@@ -58,6 +58,11 @@ export interface GroupMessage {
 	quotes?: AskQuote[];
 	attachments?: GroupAttachment[];
 	extra_messages?: ExtraMessage[];
+	/** Project files this turn created, edited, or removed. */
+	file_changes?: FileChange[];
+	/** Snapshot trees the change summary was computed from, for revert. */
+	file_changes_before_tree?: string;
+	file_changes_after_tree?: string;
 	created_at: string;
 }
 
@@ -95,6 +100,10 @@ export interface Group {
 	max_turns: number;
 	hide_thinking?: boolean;
 	hide_tools?: boolean;
+	working_dir?: string;
+	working_dir_exists?: boolean;
+	has_git?: boolean;
+	git_branch?: string;
 	last_read_message_id?: string;
 	read_at?: string;
 	created_at: string;
@@ -117,6 +126,10 @@ export interface GroupSummary {
 	member_count: number;
 	discussion_mode: DiscussionMode;
 	max_turns: number;
+	working_dir?: string;
+	working_dir_exists?: boolean;
+	has_git?: boolean;
+	git_branch?: string;
 	running: boolean;
 	current_agent: string;
 	pending_approval_count?: number;
@@ -153,6 +166,7 @@ export interface CreateGroupRequest {
 	max_turns?: number;
 	hide_thinking?: boolean;
 	hide_tools?: boolean;
+	working_dir?: string;
 }
 
 export interface UpdateGroupRequest {
@@ -163,6 +177,7 @@ export interface UpdateGroupRequest {
 	max_turns?: number;
 	hide_thinking?: boolean;
 	hide_tools?: boolean;
+	working_dir?: string;
 }
 
 export interface SendGroupMessageRequest {

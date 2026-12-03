@@ -4,8 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	pathpkg "path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -15,7 +18,9 @@ import (
 	"myaaw/internal/agentdir"
 	"myaaw/internal/chatdb"
 	"myaaw/internal/provider"
+	"myaaw/internal/workspaceguard"
 
+	"github.com/google/uuid"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -23,6 +28,8 @@ var (
 	ErrConversationNotFound  = errors.New("conversation not found")
 	ErrConversationForbidden = errors.New("conversation belongs to another user")
 	ErrInvalidTitle          = errors.New("title must not be empty")
+	ErrInvalidWorkingDir     = errors.New("invalid working directory")
+	ErrWorkingDirLocked      = errors.New("working directory cannot be changed once attached; start a new chat to use a different folder")
 )
 
 type ConversationSummary struct {
@@ -52,6 +59,10 @@ type ConversationSummary struct {
 	Pinned   bool       `json:"pinned"`
 	PinnedAt *time.Time `json:"pinned_at"`
 	FolderID *string    `json:"folder_id"`
+	// WorkingDir is the optional host project folder attached to this chat.
+	WorkingDir       string `json:"working_dir,omitempty"`
+	WorkingDirExists bool   `json:"working_dir_exists,omitempty"`
+	HasGit           bool   `json:"has_git,omitempty"`
 }
 
 // ConversationFilter narrows a list to one section of the sidebar. The
@@ -63,6 +74,29 @@ type ConversationFilter struct {
 	// Channel keeps only sessions owned by one platform (telegram, discord,
 	// api, cli). Empty lists every platform.
 	Channel string
+	// WorkingDir keeps only conversations attached to an exact project directory.
+	WorkingDir string
+}
+
+// ConversationProject aggregates conversations that share one attached working directory.
+type ConversationProject struct {
+	WorkingDir           string    `json:"working_dir"`
+	Name                 string    `json:"name"`
+	ConversationCount    int       `json:"conversation_count"`
+	LatestConversationID string    `json:"latest_conversation_id"`
+	LatestTitle          string    `json:"latest_title"`
+	LastActiveAt         time.Time `json:"last_active_at"`
+	Exists               bool      `json:"exists"`
+	HasGit               bool      `json:"has_git"`
+	GitBranch            string    `json:"git_branch,omitempty"`
+}
+
+type ConversationProjectsResponse struct {
+	Projects []ConversationProject `json:"projects"`
+	Total    int                   `json:"total"`
+	Limit    int                   `json:"limit"`
+	Offset   int                   `json:"offset"`
+	HasMore  bool                  `json:"has_more"`
 }
 
 type ConversationPage struct {
@@ -95,10 +129,14 @@ type ConversationDetail struct {
 	Active        bool               `json:"active"`
 	CreatedAt     time.Time          `json:"created_at"`
 	UpdatedAt     time.Time          `json:"updated_at"`
-	Pinned        bool               `json:"pinned"`
-	PinnedAt      *time.Time         `json:"pinned_at"`
-	FolderID      *string            `json:"folder_id"`
-	Messages      []provider.Message `json:"messages"`
+	Pinned           bool               `json:"pinned"`
+	PinnedAt         *time.Time         `json:"pinned_at"`
+	FolderID         *string            `json:"folder_id"`
+	WorkingDir       string             `json:"working_dir,omitempty"`
+	WorkingDirExists bool               `json:"working_dir_exists,omitempty"`
+	HasGit           bool               `json:"has_git,omitempty"`
+	GitBranch        string             `json:"git_branch,omitempty"`
+	Messages         []provider.Message `json:"messages"`
 	TotalMessages int                `json:"total_messages"`
 	Limit         int                `json:"limit"`
 	Offset        int                `json:"offset"`
@@ -245,10 +283,18 @@ func visibleMessageCount(messages []provider.Message) int {
 }
 
 // ConversationService reads and mutates conversations in an agent's SQLite database.
-type ConversationService struct{}
+type ConversationService struct {
+	groupWorkingDir func(groupID, agentName string) (string, error)
+}
 
 func NewConversationService() *ConversationService {
 	return &ConversationService{}
+}
+
+// SetGroupWorkingDirResolver lets shared /fs, /git, and /terminal endpoints
+// resolve a group's attached project directory via a "group:<id>" context ID.
+func (s *ConversationService) SetGroupWorkingDirResolver(fn func(groupID, agentName string) (string, error)) {
+	s.groupWorkingDir = fn
 }
 
 // List returns conversations owned by userID. search matches the title only.
@@ -297,6 +343,10 @@ func (s *ConversationService) List(
 		conditions = append(conditions, "c.channel = ?")
 		args = append(args, filter.Channel)
 	}
+	if wd := strings.TrimSpace(filter.WorkingDir); wd != "" {
+		conditions = append(conditions, "COALESCE(c.working_dir, '') = ?")
+		args = append(args, wd)
+	}
 	if search != "" {
 		conditions = append(conditions, `c.title LIKE ? ESCAPE '\'`)
 		args = append(args, "%"+escapeLike(search)+"%")
@@ -318,7 +368,7 @@ func (s *ConversationService) List(
 		order = ` ORDER BY c.pinned_at DESC, c.updated_at DESC, c.created_at DESC`
 	}
 	query := `SELECT c.id, c.user_id, c.scope, c.channel, c.title, c.active, c.created_at, c.updated_at,
-			c.read_at, c.pinned_at, c.folder_id, c.messages,
+			c.read_at, c.pinned_at, c.folder_id, COALESCE(c.working_dir, ''), c.messages,
 			COALESCE(s.chat_name, ''), COALESCE(s.topic_name, ''), COALESCE(s.is_forum, 0)
 		FROM conversations c
 		LEFT JOIN chat_scopes s ON s.scope = c.scope` +
@@ -351,12 +401,16 @@ func (s *ConversationService) List(
 			&readAt,
 			&pinnedAt,
 			&folderID,
+			&summary.WorkingDir,
 			&messages,
 			&summary.ChatName,
 			&summary.TopicName,
 			&summary.IsForum,
 		); err != nil {
 			return page, err
+		}
+		if summary.WorkingDir != "" {
+			summary.WorkingDirExists, summary.HasGit = workingDirStatus(summary.WorkingDir)
 		}
 		if readAt.Valid {
 			value := readAt.Time
@@ -419,7 +473,7 @@ func (s *ConversationService) Get(agentName, id string, userID, limit, offset in
 	defer db.Close()
 
 	const query = `SELECT c.id, c.user_id, c.scope, c.channel, c.title, c.messages, c.active, c.created_at, c.updated_at,
-			c.pinned_at, c.folder_id, COALESCE(s.chat_name, ''), COALESCE(s.topic_name, ''), COALESCE(s.is_forum, 0)
+			c.pinned_at, c.folder_id, COALESCE(c.working_dir, ''), COALESCE(s.chat_name, ''), COALESCE(s.topic_name, ''), COALESCE(s.is_forum, 0)
 		FROM conversations c
 		LEFT JOIN chat_scopes s ON s.scope = c.scope
 		WHERE c.id = ? LIMIT 1`
@@ -441,6 +495,7 @@ func (s *ConversationService) Get(agentName, id string, userID, limit, offset in
 		&detail.UpdatedAt,
 		&pinnedAt,
 		&folderID,
+		&detail.WorkingDir,
 		&detail.ChatName,
 		&detail.TopicName,
 		&detail.IsForum,
@@ -450,6 +505,12 @@ func (s *ConversationService) Get(agentName, id string, userID, limit, offset in
 	}
 	if err != nil {
 		return ConversationDetail{}, err
+	}
+	if detail.WorkingDir != "" {
+		detail.WorkingDirExists, detail.HasGit = workingDirStatus(detail.WorkingDir)
+		if detail.HasGit {
+			detail.GitBranch = workspaceguard.GitBranch(detail.WorkingDir)
+		}
 	}
 	detail.Pinned = pinnedAt.Valid
 	if pinnedAt.Valid {
@@ -511,7 +572,7 @@ func (s *ConversationService) Get(agentName, id string, userID, limit, offset in
 // cheaper than shipping the whole transcript to a browser.
 //
 // limit defaults to 50 and is capped at 200; offset walks the deduplicated list.
-// kinds keeps only the listed rendering kinds (image, video, audio, pdf, file).
+// kinds keeps only the listed rendering kinds (image, video, audio, pdf, file, project).
 func (s *ConversationService) Attachments(
 	agentName, id string,
 	userID, limit, offset int,
@@ -829,6 +890,379 @@ func (s *ConversationService) Rename(agentName, id string, userID int, title str
 		return "", err
 	}
 	return title, nil
+}
+
+// Create creates a new empty API conversation with an optional title, folder,
+// and attached host working directory so the UI can inspect files, Git, and
+// open a project terminal even before the first message is sent.
+func (s *ConversationService) Create(
+	agentName string,
+	userID int,
+	title, workingDir, folderID string,
+) (ConversationDetail, error) {
+	cleanWD := ""
+	if trimmed := strings.TrimSpace(workingDir); trimmed != "" {
+		validated, err := workspaceguard.ValidateDir(agentName, trimmed)
+		if err != nil {
+			return ConversationDetail{}, fmt.Errorf("%w: %v", ErrInvalidWorkingDir, err)
+		}
+		cleanWD = validated
+	}
+
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "New Chat"
+	}
+
+	db, err := openOrCreateAgentDB(agentName)
+	if err != nil {
+		return ConversationDetail{}, err
+	}
+	defer db.Close()
+
+	var folderPtr *string
+	if trimmedFolder := strings.TrimSpace(folderID); trimmedFolder != "" {
+		var folderOwner int
+		err := db.QueryRow(`SELECT user_id FROM chat_folders WHERE id = ? LIMIT 1`, trimmedFolder).Scan(&folderOwner)
+		if err == nil && folderOwner == userID {
+			folderPtr = &trimmedFolder
+		}
+	}
+
+	now := time.Now().UTC()
+	id := uuid.New().String()
+	_, err = db.Exec(
+		`INSERT INTO conversations (id, user_id, scope, channel, working_dir, folder_id, title, messages, active, created_at, updated_at)
+		 VALUES (?, ?, '', 'api', ?, ?, ?, '[]', 1, ?, ?)`,
+		id, userID, cleanWD, folderPtr, title, now, now,
+	)
+	if err != nil {
+		return ConversationDetail{}, err
+	}
+
+	exists, hasGit, gitBranch := false, false, ""
+	if cleanWD != "" {
+		exists, hasGit = workingDirStatus(cleanWD)
+		if hasGit {
+			gitBranch = workspaceguard.GitBranch(cleanWD)
+		}
+	}
+	return ConversationDetail{
+		ID:               id,
+		UserID:           userID,
+		Title:            title,
+		Channel:          "api",
+		Active:           true,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+		FolderID:         folderPtr,
+		WorkingDir:       cleanWD,
+		WorkingDirExists: exists,
+		HasGit:           hasGit,
+		GitBranch:        gitBranch,
+		Messages:         []provider.Message{},
+		Turns:            []ConversationTurn{},
+	}, nil
+}
+
+// UpdateWorkingDir attaches a working directory to a conversation owned by
+// userID that does not yet have one. Once a conversation has a working
+// directory attached, changing or clearing it is rejected with
+// ErrWorkingDirLocked so the user must start a new chat for a different folder.
+func (s *ConversationService) UpdateWorkingDir(
+	agentName, id string,
+	userID int,
+	workingDir string,
+) (string, bool, bool, error) {
+	cleanWD := ""
+	if trimmed := strings.TrimSpace(workingDir); trimmed != "" {
+		validated, err := workspaceguard.ValidateDir(agentName, trimmed)
+		if err != nil {
+			return "", false, false, fmt.Errorf("%w: %v", ErrInvalidWorkingDir, err)
+		}
+		cleanWD = validated
+	}
+
+	db, err := openAgentDB(agentName)
+	if err != nil {
+		return "", false, false, err
+	}
+	if db == nil {
+		return "", false, false, ErrConversationNotFound
+	}
+	defer db.Close()
+
+	var (
+		owner     int
+		currentWD sql.NullString
+	)
+	err = db.QueryRow(
+		`SELECT user_id, COALESCE(working_dir, '') FROM conversations WHERE id = ? LIMIT 1`, id,
+	).Scan(&owner, &currentWD)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, false, ErrConversationNotFound
+	}
+	if err != nil {
+		return "", false, false, err
+	}
+	if owner != userID {
+		return "", false, false, ErrConversationForbidden
+	}
+
+	existingWD := strings.TrimSpace(currentWD.String)
+	if existingWD != "" && existingWD != cleanWD {
+		return "", false, false, ErrWorkingDirLocked
+	}
+
+	if existingWD != cleanWD {
+		if _, err := db.Exec(
+			`UPDATE conversations SET working_dir = ?, external_session_id = '', external_runtime = '', updated_at = ? WHERE id = ?`,
+			cleanWD, time.Now().UTC(), id,
+		); err != nil {
+			return "", false, false, err
+		}
+	}
+
+	exists, hasGit := false, false
+	if cleanWD != "" {
+		exists, hasGit = workingDirStatus(cleanWD)
+	}
+	return cleanWD, exists, hasGit, nil
+}
+
+// ListProjects returns unique host working directories previously attached to
+// conversations for agentName and userID, sorted by most recently active first.
+func (s *ConversationService) ListProjects(agentName string, userID int) ([]ConversationProject, error) {
+	page, err := s.ListProjectsPage(agentName, userID, 200, 0, "")
+	if err != nil {
+		return []ConversationProject{}, err
+	}
+	return page.Projects, nil
+}
+
+// ListProjectsPage returns a paginated, optionally filtered list of unique host
+// working directories previously attached to conversations for agentName and userID.
+func (s *ConversationService) ListProjectsPage(
+	agentName string,
+	userID, limit, offset int,
+	search string,
+) (ConversationProjectsResponse, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	needle := strings.ToLower(strings.TrimSpace(search))
+
+	resp := ConversationProjectsResponse{
+		Projects: []ConversationProject{},
+		Limit:    limit,
+		Offset:   offset,
+	}
+
+	db, err := openAgentDB(agentName)
+	if err != nil {
+		return resp, err
+	}
+	if db == nil {
+		return resp, nil
+	}
+	defer db.Close()
+
+	rows, err := db.Query(
+		`SELECT id, COALESCE(title, ''), COALESCE(working_dir, ''), updated_at
+		 FROM conversations
+		 WHERE user_id = ? AND COALESCE(scope, '') NOT LIKE 'group:%' AND COALESCE(working_dir, '') <> ''
+		 ORDER BY updated_at DESC`,
+		userID,
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "no such table") || strings.Contains(err.Error(), "no such column") {
+			return resp, nil
+		}
+		return resp, err
+	}
+	defer rows.Close()
+
+	byDir := make(map[string]*ConversationProject)
+	order := make([]string, 0, 16)
+	for rows.Next() {
+		var (
+			id, title, wd string
+			updatedAt     time.Time
+		)
+		if err := rows.Scan(&id, &title, &wd, &updatedAt); err != nil {
+			return resp, err
+		}
+		wd = strings.TrimSpace(wd)
+		if wd == "" {
+			continue
+		}
+		if existing, ok := byDir[wd]; ok {
+			existing.ConversationCount++
+			if updatedAt.After(existing.LastActiveAt) {
+				existing.LastActiveAt = updatedAt.UTC()
+				existing.LatestConversationID = id
+				existing.LatestTitle = title
+			}
+			continue
+		}
+		name := filepath.Base(strings.TrimRight(wd, string(filepath.Separator)))
+		if name == "" || name == "." || name == string(filepath.Separator) {
+			name = wd
+		}
+		entry := &ConversationProject{
+			WorkingDir:           wd,
+			Name:                 name,
+			ConversationCount:    1,
+			LatestConversationID: id,
+			LatestTitle:          title,
+			LastActiveAt:         updatedAt.UTC(),
+		}
+		byDir[wd] = entry
+		order = append(order, wd)
+	}
+	if err := rows.Err(); err != nil {
+		return resp, err
+	}
+
+	all := make([]ConversationProject, 0, len(order))
+	for _, wd := range order {
+		entry := *byDir[wd]
+		if needle != "" &&
+			!strings.Contains(strings.ToLower(entry.Name), needle) &&
+			!strings.Contains(strings.ToLower(entry.WorkingDir), needle) {
+			continue
+		}
+		all = append(all, entry)
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		return all[i].LastActiveAt.After(all[j].LastActiveAt)
+	})
+
+	resp.Total = len(all)
+	if offset >= len(all) {
+		return resp, nil
+	}
+	end := offset + limit
+	if end > len(all) {
+		end = len(all)
+	}
+	resp.HasMore = end < len(all)
+
+	// Stat only the returned page on disk so large project histories stay fast.
+	pageItems := make([]ConversationProject, 0, end-offset)
+	for _, item := range all[offset:end] {
+		item.Exists, item.HasGit = workingDirStatus(item.WorkingDir)
+		if item.HasGit {
+			item.GitBranch = workspaceguard.GitBranch(item.WorkingDir)
+		}
+		pageItems = append(pageItems, item)
+	}
+	resp.Projects = pageItems
+	return resp, nil
+}
+
+// ResolveWorkingDir returns the validated attached working directory for a
+// conversation owned by userID. It returns an empty string when the
+// conversation has no attached directory.
+func (s *ConversationService) ResolveWorkingDir(agentName, id string, userID int) (string, error) {
+	trimmedID := strings.TrimSpace(id)
+	if unescaped, err := url.PathUnescape(trimmedID); err == nil {
+		trimmedID = strings.TrimSpace(unescaped)
+	}
+	if groupID, ok := strings.CutPrefix(trimmedID, "group:"); ok && groupID != "" {
+		if s.groupWorkingDir == nil {
+			return "", ErrGroupNotFound
+		}
+		return s.groupWorkingDir(groupID, agentName)
+	}
+	db, err := openAgentDB(agentName)
+	if err != nil {
+		return "", err
+	}
+	if db == nil {
+		return "", ErrConversationNotFound
+	}
+	defer db.Close()
+
+	var (
+		owner      int
+		workingDir sql.NullString
+	)
+	err = db.QueryRow(
+		`SELECT user_id, COALESCE(working_dir, '') FROM conversations WHERE id = ? LIMIT 1`, id,
+	).Scan(&owner, &workingDir)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrConversationNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	if owner != userID {
+		return "", ErrConversationForbidden
+	}
+	dir := strings.TrimSpace(workingDir.String)
+	if dir == "" {
+		return "", nil
+	}
+	validated, err := workspaceguard.ValidateDir(agentName, dir)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalidWorkingDir, err)
+	}
+	return validated, nil
+}
+
+func workingDirStatus(dir string) (exists bool, hasGit bool) {
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return false, false
+	}
+	return true, workspaceguard.HasGit(dir)
+}
+
+func openOrCreateAgentDB(agentName string) (*sql.DB, error) {
+	if err := agentdirValidateAgent(agentName); err != nil {
+		return nil, err
+	}
+	dbPath, err := agentdir.DatabasePath(agentName)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS conversations (
+		id TEXT PRIMARY KEY,
+		user_id INTEGER,
+		scope TEXT NOT NULL DEFAULT '',
+		channel TEXT NOT NULL DEFAULT '',
+		title TEXT,
+		messages TEXT,
+		active BOOLEAN,
+		created_at DATETIME,
+		updated_at DATETIME,
+		read_at DATETIME
+	)`); err != nil {
+		db.Close()
+		return nil, err
+	}
+	// Always ensure additive columns exist after ensuring the base table.
+	if err := chatdb.EnsureSchema(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	ensuredChatSchema.Store(dbPath, true)
+	return db, nil
 }
 
 // MarkRead records the newest turn the reader has acknowledged, so "unread" is

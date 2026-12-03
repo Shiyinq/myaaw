@@ -5,6 +5,8 @@ Myaaw provides an extensible, modular tooling system that empowers AI agents wit
 > Paths such as `~/.myaaw/tools/` in this guide refer to the active agent's directory: `~/.myaaw/agents/<agent>/tools/`. The default agent uses `~/.myaaw/agents/default/tools/`.
 
 > **Looking for on-demand agent skills?** Check out the [Agent Skills Guide](skills.md) for dynamic `SKILL.md` workflows.
+>
+> **Using an External Agent Runtime (`claude`, `codex`, `agy`, `opencode`, `dsh`, `pi`, `omp`)?** The 5 core coding tools (`filesystem`, `bash`, `python`, `subagent`, `provider`) are delegated to the external CLI's own native tools and automatically hidden from the WebUI built-in tool toggles (`/app/new`, `/app/plugins`, `/app/tools`) for external agents. Only the 5 Myaaw ecosystem tools (`cron`, `extra_messages`, `a2a_contact`, `a2a_input`, `a2a_auth_request`), plus `computer` (when enabled) and `custom_tools` from `tools.json`, are exposed over stdio via `myaaw mcp-bridge`. Enabled `mcp_servers` in `tools.json` are forwarded directly to ACP (`agy`, `opencode`, `dsh`, `custom_acp`), Claude Code (`--mcp-config`), Codex (`-c mcp_servers.*`), and Pi (`.pi/mcp.json` + `--approve`). See [External Agent Runtimes](external-agents.md#6-how-external-agents-connect-to-tools--myaaw-mcp-bridge).
 
 ---
 
@@ -32,7 +34,7 @@ Myaaw provides an extensible, modular tooling system that empowers AI agents wit
 ## Overview & Architecture
 
 Myaaw combines three tiers of tools:
-1. **Built-in Tools**: Core capabilities (`bash`, `filesystem`, `cron`, `execute_python`, `provider`, `subagent`).
+1. **Built-in Tools**: Core capabilities (`bash`, `filesystem`, `cron`, `python`, `provider`, `subagent`).
 2. **Custom CLI Tools**: Standalone scripts or executables adhering to the `--schema` and `--execute` protocol.
 3. **MCP Servers**: Industry-standard [Model Context Protocol](https://modelcontextprotocol.io/) servers communicating via `stdio` JSON-RPC.
 
@@ -116,11 +118,12 @@ You can enable or disable built-in tools by setting their boolean flag in `built
 | **Bash** | `"bash"` | Execute system shell commands |
 | **Filesystem** | `"filesystem"` | Read, write, search, and manage local files |
 | **Cron** | `"cron"` | Schedule one-time or recurring tasks and reminders |
-| **Python** | `"python"` or `"execute_python"` | Dynamic Python code execution in isolated venv |
+| **Python** | `"python"` (alias `"execute_python"`) | Dynamic Python code execution in isolated venv |
 | **Provider** | `"provider"` | Change or switch LLM providers dynamically |
 | **Subagent** | `"subagent"` | Spawn autonomous subagents for task delegation |
-| **Contact** | `"contact"` | Manage contacts and delegate tasks to another agent via the A2A protocol (`send`, `list`, `get`, `add`) |
+| **A2A Contact** | `"a2a_contact"` (alias `"contact"`) | Manage contacts and delegate tasks to another agent via the A2A protocol (`send`, `status`, `list`, `get`, `add`) |
 | **A2A Input** | `"a2a_input"` | Ask an A2A caller for missing information (`input-required`) |
+| **A2A Auth Request** | `"a2a_auth_request"` | Ask an A2A caller to authenticate or authorize (`auth-required`) |
 
 > **Note**: If a built-in tool is omitted from `builtin_tools`, it defaults to `true` (enabled).
 
@@ -480,7 +483,7 @@ tail -f ~/.myaaw/logs/tools.log
 2026/08/14 02:29:08 Tools configuration changed, reloading...
 2026/08/14 02:29:08 Built-in tool 'bash' disabled by config
 2026/08/14 02:29:08 Custom tool 'hello_helper' disabled by config
-2026/08/14 02:29:08 Total active tools: 24 | Tools: [cron execute_python filesystem playwright_browser_click playwright_browser_close ... provider subagent]
+2026/08/14 02:29:08 Total active tools: 24 | Tools: [cron filesystem playwright_browser_click playwright_browser_close ... provider python subagent]
 ```
 
 ---

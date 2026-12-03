@@ -8,9 +8,11 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"myaaw/internal/agentdir"
+	"myaaw/internal/config"
 	"myaaw/internal/daemon"
 )
 
@@ -31,16 +33,32 @@ type AgentInfo struct {
 	CreatedAt string `json:"created_at"`
 	// AgentColor is always resolved: an agent registered before colours existed
 	// reads back as the palette default, so clients never have to know it.
-	AgentColor string `json:"agent_color"`
+	AgentColor    string `json:"agent_color"`
+	RuntimeType   string `json:"runtime_type,omitempty"`
+	RuntimePreset string `json:"runtime_preset,omitempty"`
 }
 
 // AgentService resolves per-agent paths, ports, and reachability.
 type AgentService struct {
 	reachTimeout time.Duration
+	runtimeMgr   *RuntimeManageService
+	onDelete     func(string)
 }
 
 func NewAgentService() *AgentService {
 	return &AgentService{reachTimeout: 150 * time.Millisecond}
+}
+
+// SetRuntimeManager attaches the shared RuntimeManageService so agent onboarding
+// can inherit global runtime defaults stored in controlplane.db.
+func (s *AgentService) SetRuntimeManager(mgr *RuntimeManageService) {
+	s.runtimeMgr = mgr
+}
+
+// SetOnDelete registers a cleanup callback invoked after an agent is removed
+// (used by Cockpit Teams to drop deleted agent nodes and edges).
+func (s *AgentService) SetOnDelete(fn func(string)) {
+	s.onDelete = fn
 }
 
 // Delete removes an agent directory and unregisters it. The default agent is
@@ -84,7 +102,13 @@ func (s *AgentService) Delete(name string) error {
 	if err := os.RemoveAll(root); err != nil {
 		return err
 	}
-	return agentdir.UnregisterAgent(name)
+	if err := agentdir.UnregisterAgent(name); err != nil {
+		return err
+	}
+	if s.onDelete != nil {
+		s.onDelete(name)
+	}
+	return nil
 }
 
 // SetDefault marks an initialized agent as the registry default.
@@ -106,22 +130,33 @@ func (s *AgentService) List() ([]AgentInfo, error) {
 		return nil, err
 	}
 
-	agents := make([]AgentInfo, 0, len(names))
-	for _, name := range names {
-		info := AgentInfo{
-			Name:       name,
-			Default:    name == registry.Default,
-			CreatedAt:  createdAtRFC3339(registry, name),
-			AgentColor: agentdir.AgentColorOrDefault(registry.Agents[name].AgentColor),
-		}
-		baseURL, port, err := s.resolve(name)
-		if err == nil {
-			info.BaseURL = baseURL
-			info.Port = port
-			info.Running = s.reachable(baseURL, port)
-		}
-		agents = append(agents, info)
+	agents := make([]AgentInfo, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		idx := i
+		agentName := name
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rtType, rtPreset := resolveAgentRuntime(agentName)
+			info := AgentInfo{
+				Name:          agentName,
+				Default:       agentName == registry.Default,
+				CreatedAt:     createdAtRFC3339(registry, agentName),
+				AgentColor:    agentdir.AgentColorOrDefault(registry.Agents[agentName].AgentColor),
+				RuntimeType:   rtType,
+				RuntimePreset: rtPreset,
+			}
+			baseURL, port, rErr := s.resolve(agentName)
+			if rErr == nil {
+				info.BaseURL = baseURL
+				info.Port = port
+				info.Running = s.reachable(baseURL, port)
+			}
+			agents[idx] = info
+		}()
 	}
+	wg.Wait()
 	return agents, nil
 }
 
@@ -139,11 +174,14 @@ func (s *AgentService) Get(name string) (AgentInfo, error) {
 		return AgentInfo{}, err
 	}
 
+	rtType, rtPreset := resolveAgentRuntime(name)
 	info := AgentInfo{
-		Name:       name,
-		Default:    name == registry.Default,
-		CreatedAt:  createdAtRFC3339(registry, name),
-		AgentColor: agentdir.AgentColorOrDefault(registry.Agents[name].AgentColor),
+		Name:          name,
+		Default:       name == registry.Default,
+		CreatedAt:     createdAtRFC3339(registry, name),
+		AgentColor:    agentdir.AgentColorOrDefault(registry.Agents[name].AgentColor),
+		RuntimeType:   rtType,
+		RuntimePreset: rtPreset,
 	}
 	baseURL, port, err := s.resolve(name)
 	if err != nil {
@@ -236,6 +274,19 @@ func (s *AgentService) reachable(baseURL string, port int) bool {
 	}
 	_ = conn.Close()
 	return true
+}
+
+func resolveAgentRuntime(name string) (string, string) {
+	path, err := agentdir.ConfigPath(name)
+	if err != nil {
+		return config.RuntimeTypeMyaaw, "myaaw"
+	}
+	cfg, err := config.LoadConfigFile(path)
+	if err != nil || cfg == nil || cfg.Runtime == nil {
+		return config.RuntimeTypeMyaaw, "myaaw"
+	}
+	merged := config.MergeRuntime(cfg.Runtime)
+	return merged.Type, merged.Preset
 }
 
 func readEnvFile(path string) map[string]string {

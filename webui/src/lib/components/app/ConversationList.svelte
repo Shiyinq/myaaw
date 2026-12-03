@@ -1,11 +1,14 @@
 <script lang="ts">
+	import ConversationHistorySkeleton from './ConversationHistorySkeleton.svelte';
 	import {
 		Check,
 		ChevronDown,
 		ChevronRight,
+		Folder,
 		FolderInput,
 		FolderPlus,
 		Loader2,
+		PanelsTopLeft,
 		Pencil,
 		Pin,
 		PinOff,
@@ -351,6 +354,11 @@
 			return channel ? `${server} › #${channel}` : server;
 		}
 
+		if (parts[0] === 'kanban') {
+			const seq = parts[2]?.trim();
+			return seq ? `${t('myaaw.cockpit.kanban')} #${seq}` : t('myaaw.cockpit.kanban');
+		}
+
 		if (parts[0] !== 'tg') return entry.chat_name?.trim() || scope;
 
 		if (parts.length >= 3) {
@@ -372,6 +380,12 @@
 	/** Full identity behind the badge, revealed on hover. */
 	function scopeTitle(entry: ConversationSummary): string {
 		return [entry.scope, entry.chat_name, entry.topic_name].filter(Boolean).join(' · ');
+	}
+
+	/** Folder display name for an attached project working directory. */
+	function projectName(dir?: string): string {
+		if (!dir) return '';
+		return dir.replace(/\/+$/, '').split('/').pop() || dir;
 	}
 
 	function startRename(item: ConversationSummary) {
@@ -690,16 +704,29 @@
 							>
 								{#if entry.scope.startsWith('dc:')}
 									<DiscordIcon class="h-2.5 w-2.5 shrink-0" />
+								{:else if entry.scope.startsWith('kanban:')}
+									<PanelsTopLeft class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 								{:else}
 									<Send class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
 								{/if}
 								<span class="min-w-0 truncate">{scopeLabel(entry)}</span>
 							</span>
 						{/if}
-						<span class="block w-full truncate">
-							{formatWhen(entry.updated_at)} · {t('myaaw.conversations.messages', {
-								count: entry.message_count
-							})}
+						<span class="flex w-full min-w-0 items-center gap-1.5">
+							{#if entry.working_dir}
+								<span
+									class="inline-flex max-w-[45%] min-w-0 shrink items-center gap-1 rounded bg-muted px-1 py-px font-medium text-foreground/70"
+									title={entry.working_dir}
+								>
+									<Folder class="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+									<span class="min-w-0 truncate">{projectName(entry.working_dir)}</span>
+								</span>
+							{/if}
+							<span class="min-w-0 flex-1 truncate">
+								{formatWhen(entry.updated_at)} · {t('myaaw.conversations.messages', {
+									count: entry.message_count
+								})}
+							</span>
 						</span>
 					</span>
 				</button>
@@ -837,7 +864,7 @@
 	<div class="min-h-0 flex-1 overflow-y-auto p-2" bind:this={listViewport}>
 		{#if searching}
 			{#if conversationHistory.results.loading && conversationHistory.results.items.length === 0}
-				<p class="px-2 py-3 text-xs text-muted-foreground">{t('common.loading')}</p>
+				<ConversationHistorySkeleton />
 			{:else if conversationHistory.results.items.length === 0}
 				<p class="px-2 py-3 text-xs text-muted-foreground">
 					{t('myaaw.chat.history_no_results')}
@@ -1034,9 +1061,7 @@
 							{#if !isCollapsed(folder.id)}
 								<div class="ml-4 border-l pl-1">
 									{#if conversationHistory.sectionFor(folder.id).loading && conversationHistory.sectionFor(folder.id).items.length === 0}
-										<p class="px-2 py-2 text-[11px] text-muted-foreground">
-											{t('common.loading')}
-										</p>
+										<ConversationHistorySkeleton rows={2} />
 									{:else if conversationHistory.sectionFor(folder.id).items.length === 0}
 										<p class="px-2 py-2 text-[11px] text-muted-foreground">
 											{t('myaaw.chat.folder_empty')}
@@ -1125,8 +1150,8 @@
 					{/if}
 				</div>
 				{#if !isSectionCollapsed('recents')}
-					{#if conversationHistory.recents.loading && conversationHistory.recents.items.length === 0}
-						<p class="px-2 py-3 text-xs text-muted-foreground">{t('common.loading')}</p>
+					{#if conversationHistory.recents.items.length === 0 && (conversationHistory.recents.loading || (!conversationHistory.recents.loaded && !conversationHistory.recents.failed && (!agentSelection.loaded || Boolean(agentSelection.selected))))}
+						<ConversationHistorySkeleton />
 					{:else if conversationHistory.recents.items.length === 0}
 						<p class="px-2 py-3 text-xs text-muted-foreground">{t('myaaw.chat.history_empty')}</p>
 					{/if}

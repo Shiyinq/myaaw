@@ -50,10 +50,31 @@ type OnboardBotInput struct {
 	OwnerIDs []string `json:"owner_ids,omitempty"`
 }
 
+// OnboardRuntimeInput selects the execution engine (native myaaw or an external
+// CLI agent such as antigravity, claude_code, omp, pi, codex, or custom_acp).
+type OnboardRuntimeInput struct {
+	Type               string   `json:"type,omitempty" example:"acp"`
+	Preset             string   `json:"preset,omitempty" example:"antigravity"`
+	Command            string   `json:"command,omitempty" example:"agy"`
+	Args               []string `json:"args,omitempty"`
+	WorkingDir         string   `json:"working_dir,omitempty"`
+	AdditionalDirs     []string `json:"additional_dirs,omitempty"`
+	Model              string   `json:"model,omitempty"`
+	ThinkingLevel      string   `json:"thinking_level,omitempty"`
+	SessionMode        string   `json:"session_mode,omitempty"`
+	AuthSource         string   `json:"auth_source,omitempty" example:"cli_login"`
+	APIKeyEnv          string   `json:"api_key_env,omitempty"`
+	APIKey             string   `json:"api_key,omitempty"`
+	PermissionMode     string   `json:"permission_mode,omitempty" example:"bridge"`
+	MCPBridge          *bool    `json:"mcp_bridge,omitempty"`
+	IdleTimeoutSeconds *int     `json:"idle_timeout_seconds,omitempty"`
+}
+
 // OnboardRequest is the one-shot create/reconfigure payload. Omitting a section
 // keeps its current value; on a new agent the omitted parts fall back to the
 // template defaults.
 type OnboardRequest struct {
+	Runtime      *OnboardRuntimeInput   `json:"runtime,omitempty"`
 	Provider     *OnboardProviderInput  `json:"provider,omitempty"`
 	Skills       []string               `json:"skills,omitempty"`
 	DisableTools *[]string              `json:"disable_tools,omitempty"`
@@ -91,7 +112,7 @@ func (s *AgentService) Onboard(name string, req OnboardRequest) (OnboardResult, 
 		}
 	}
 
-	input, err := buildOnboardInput(name, req)
+	input, err := buildOnboardInput(name, req, s.runtimeMgr)
 	if err != nil {
 		return OnboardResult{}, err
 	}
@@ -125,9 +146,90 @@ func (s *AgentService) Onboard(name string, req OnboardRequest) (OnboardResult, 
 	return OnboardResult{Created: !existed, Config: view, Warnings: warnings}, nil
 }
 
-func buildOnboardInput(name string, req OnboardRequest) (onboard.Input, error) {
+func buildOnboardInput(name string, req OnboardRequest, runtimeMgr *RuntimeManageService) (onboard.Input, error) {
 	var in onboard.Input
 	existing := readConfigIfExists(name)
+
+	if req.Runtime != nil {
+		rt := config.RuntimeConfig{
+			Type:               req.Runtime.Type,
+			Preset:             req.Runtime.Preset,
+			Command:            req.Runtime.Command,
+			Args:               req.Runtime.Args,
+			WorkingDir:         req.Runtime.WorkingDir,
+			AdditionalDirs:     req.Runtime.AdditionalDirs,
+			Model:              req.Runtime.Model,
+			ThinkingLevel:      req.Runtime.ThinkingLevel,
+			SessionMode:        req.Runtime.SessionMode,
+			AuthSource:         req.Runtime.AuthSource,
+			APIKeyEnv:          req.Runtime.APIKeyEnv,
+			APIKey:             req.Runtime.APIKey,
+			PermissionMode:     req.Runtime.PermissionMode,
+			MCPBridge:          req.Runtime.MCPBridge,
+			IdleTimeoutSeconds: req.Runtime.IdleTimeoutSeconds,
+		}
+		if existing != nil && existing.Runtime != nil && rt.APIKey == "" {
+			rt.APIKey = existing.Runtime.APIKey
+		}
+		// Seed omitted fields on a new external agent (and fallback API key) from
+		// Global Runtime Defaults saved in Settings.
+		presetKey := strings.TrimSpace(rt.Preset)
+		if presetKey == "" {
+			presetKey = strings.TrimSpace(rt.Type)
+		}
+		if runtimeMgr != nil && presetKey != "" && presetKey != config.RuntimeTypeMyaaw {
+			if def, hasDef := runtimeMgr.RawDefaults(presetKey); hasDef {
+				if strings.TrimSpace(rt.Command) == "" && def.Command != "" {
+					rt.Command = def.Command
+				}
+				if len(rt.Args) == 0 && len(def.Args) > 0 {
+					rt.Args = append([]string(nil), def.Args...)
+				}
+				if existing == nil {
+					if rt.Model == "" && def.Model != "" {
+						rt.Model = def.Model
+					}
+					if rt.ThinkingLevel == "" && def.ThinkingLevel != "" {
+						rt.ThinkingLevel = def.ThinkingLevel
+					}
+					if rt.SessionMode == "" && def.SessionMode != "" {
+						rt.SessionMode = def.SessionMode
+					}
+					if rt.AuthSource == "" && def.AuthSource != "" {
+						rt.AuthSource = def.AuthSource
+					}
+					if rt.APIKeyEnv == "" && def.APIKeyEnv != "" {
+						rt.APIKeyEnv = def.APIKeyEnv
+					}
+					if rt.PermissionMode == "" && def.PermissionMode != "" {
+						rt.PermissionMode = def.PermissionMode
+					}
+					if rt.MCPBridge == nil {
+						mcpVal := def.MCPBridge
+						rt.MCPBridge = &mcpVal
+					}
+				}
+				effectiveAuth := strings.TrimSpace(rt.AuthSource)
+				if effectiveAuth == "" {
+					effectiveAuth = def.AuthSource
+				}
+				if effectiveAuth == config.AuthSourceAPIKey && rt.APIKey == "" && def.APIKey != "" {
+					rt.APIKey = def.APIKey
+				}
+			}
+		}
+		merged := config.MergeRuntime(&rt)
+		var botCheck *config.GlobalBotConfig
+		if req.Bot != nil {
+			botCheck = &config.GlobalBotConfig{Type: req.Bot.Type}
+		} else if existing != nil {
+			botCheck = &existing.Bot
+		}
+		if err := config.ValidateRuntime(&merged, botCheck); err != nil {
+			return in, fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+		}
+		in.Runtime = &merged
+	}
 
 	if req.Provider != nil {
 		p := req.Provider

@@ -24,12 +24,22 @@ definitions:
       scope:
         description: |-
           Scope optionally isolates a session from the default DM/API list, e.g.
-          "group:<group_id>" for control-plane multi-agent group chats.
+          "group:<group_id>" or "kanban:<project_id>:<card_seq>".
         type: string
       text:
         type: string
+      trigger_type:
+        description: |-
+          TriggerType optionally tags autonomous background runs (e.g. "kanban") so
+          the agent wraps the prompt in a <trigger kind="..."> block.
+        type: string
       user_id:
         type: integer
+      working_dir:
+        description: |-
+          WorkingDir optionally attaches an existing host directory to a new or
+          empty conversation so both native and external runtimes operate in it.
+        type: string
     type: object
   api.TimelineItem:
     properties:
@@ -158,6 +168,16 @@ definitions:
         type: array
       conversation_id:
         type: string
+      file_changes:
+        items:
+          $ref: '#/definitions/provider.FileChange'
+        type: array
+      file_changes_after_tree:
+        type: string
+      file_changes_before_tree:
+        description: FileChangesBeforeTree and FileChangesAfterTree let a client revert
+          the turn.
+        type: string
       run_id:
         type: string
       text:
@@ -177,6 +197,20 @@ definitions:
         type: integer
       total_tokens:
         type: integer
+    type: object
+  provider.FileChange:
+    properties:
+      additions:
+        type: integer
+      deletions:
+        type: integer
+      kind:
+        description: Kind is added, modified, deleted, or renamed.
+        type: string
+      path:
+        description: Path is repository-relative, matching the Git diff API used to
+          review it.
+        type: string
     type: object
 host: localhost:8080
 info:
@@ -384,9 +418,10 @@ paths:
       - API
   /api/events:
     get:
-      description: A `conversation.updated` event is emitted when a cron, heartbeat,
-        or sub-agent turn lands. The payload names the conversation; read it for the
-        transcript. A `HEARTBEAT_OK` turn is not stored, so it emits nothing.
+      description: Server-Sent Events emitting `agent.activity` (initial snapshot
+        and live turn start/finish transitions), `conversation.updated` when a cron/heartbeat/sub-agent
+        turn lands, and `approval.required`/`approval.resolved` for gated tool calls.
+        A `HEARTBEAT_OK` turn is not stored, so it emits no `conversation.updated`.
       produces:
       - text/event-stream
       responses:

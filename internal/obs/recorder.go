@@ -44,6 +44,7 @@ type Recorder struct {
 	firstToken   time.Time
 	requestIndex int
 	llmCost      float64
+	runtimeCosts []runtimeCost
 	toolCost     float64
 	ended        bool
 
@@ -60,10 +61,17 @@ type Recorder struct {
 	wg       sync.WaitGroup
 }
 
+type runtimeCost struct {
+	provider.ModelUsage
+	unpricedCache int
+	cost          *float64 // nil for an unknown price or unreconciled token breakdown
+}
+
 type batch struct {
-	run    *Run
-	spans  []Span
-	export *exportJob
+	runtimeCosts []runtimeCost
+	run          *Run
+	spans        []Span
+	export       *exportJob
 }
 
 type exportJob struct {
@@ -579,6 +587,33 @@ func (r *Recorder) closeStepLocked(at time.Time) {
 	r.step = nil
 }
 
+func (r *Recorder) priceRuntimeUsage(reports []provider.ModelUsage) {
+	at := time.UnixMilli(r.run.StartedAt)
+	model := reports[0].Model
+	for _, report := range reports {
+		if model != report.Model {
+			model = "multiple"
+		}
+		item := runtimeCost{ModelUsage: report}
+		u := report.Usage
+		price, known := r.pricer.PriceAt(report.Model, at)
+		validCounts := u.PromptTokens >= u.CachedInputTokens && u.CachedInputTokens >= 0 &&
+			u.CompletionTokens >= u.ThoughtsTokens && u.ThoughtsTokens >= 0 &&
+			u.PromptTokens+u.CompletionTokens == u.TotalTokens
+		if known && validCounts && !report.AmbiguousTokens {
+			if price.CacheHitMissing {
+				// The zero default leaves cached reads out of the subtotal.
+				item.unpricedCache = u.CachedInputTokens
+			}
+			cost := price.cost(u)
+			item.cost = &cost
+			r.llmCost += cost
+		}
+		r.runtimeCosts = append(r.runtimeCosts, item)
+	}
+	r.run.Model = model
+}
+
 func (r *Recorder) endRunLocked(ev Event, at time.Time) {
 	r.closeStepLocked(at)
 
@@ -603,6 +638,9 @@ func (r *Recorder) endRunLocked(ev Event, at time.Time) {
 		if r.run.InputTokens < 0 {
 			r.run.InputTokens = 0
 		}
+	}
+	if len(ev.RuntimeUsage) > 0 && r.requestIndex == 0 {
+		r.priceRuntimeUsage(ev.RuntimeUsage)
 	}
 	r.run.ModelCostUSD = r.llmCost
 	r.run.ToolCostUSD = r.toolCost
@@ -716,6 +754,7 @@ func (r *Recorder) enqueueLocked() {
 	if r.runDirty {
 		runCopy := r.run
 		b.run = &runCopy
+		b.runtimeCosts = r.runtimeCosts
 		r.runDirty = false
 	}
 	r.enqueue(b)
@@ -760,7 +799,13 @@ func (r *Recorder) drain() {
 		r.queue = r.queue[1:]
 
 		if b.run != nil {
-			if err := r.store.UpsertRun(*b.run); err != nil {
+			var err error
+			if len(b.runtimeCosts) > 0 {
+				err = r.store.writeRuntimeRun(*b.run, b.runtimeCosts)
+			} else {
+				err = r.store.UpsertRun(*b.run)
+			}
+			if err != nil {
 				r.recordErr(err)
 			}
 		}

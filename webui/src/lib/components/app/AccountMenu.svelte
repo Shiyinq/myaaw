@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Info, Keyboard, LogOut, Settings2 } from 'lucide-svelte';
-	import { serverStore } from '$lib/stores/server.svelte';
-	import * as Dialog from '$lib/components/ui/dialog';
+	import { Info, Keyboard, LogOut, Network, Settings2 } from 'lucide-svelte';
+	import AboutDialog from '$lib/components/app/AboutDialog.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { authStore, shortcutHelp } from '$lib/stores';
@@ -27,22 +26,6 @@
 	const profileActive = $derived(page.url.pathname.startsWith('/app/profile'));
 
 	let aboutOpen = $state(false);
-	let versions = $state<Awaited<ReturnType<typeof serverStore.fetchVersion>> | null>(null);
-	let versionLoading = $state(false);
-
-	async function showAbout() {
-		aboutOpen = true;
-		if (versionLoading) return;
-		versionLoading = true;
-		versions = null;
-		try {
-			versions = await serverStore.fetchVersion();
-		} catch {
-			// Older or unreachable control planes cannot provide their build version.
-		} finally {
-			versionLoading = false;
-		}
-	}
 
 	async function logout() {
 		await authStore.logout();
@@ -87,17 +70,21 @@
 					<span class="text-[10px] font-bold uppercase">{initials}</span>
 				</Button>
 			{:else}
-				<Button {...props} variant="outline" class="h-auto w-full justify-start gap-2 py-2">
+				<Button
+					{...props}
+					variant="outline"
+					class="h-auto w-full justify-start gap-2 py-2 text-left"
+				>
 					<span
 						class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold uppercase"
 					>
 						{initials}
 					</span>
-					<span class="flex min-w-0 flex-col items-start leading-tight">
+					<span class="flex min-w-0 flex-1 flex-col items-start text-left leading-tight">
 						<span class="w-full truncate text-sm font-medium">
 							{authStore.profile?.username ?? '—'}
 						</span>
-						<span class="text-[10px] text-muted-foreground">
+						<span class="w-full truncate text-[10px] text-muted-foreground">
 							user #{authStore.profile?.user_id ?? '—'}
 						</span>
 					</span>
@@ -113,6 +100,10 @@
 			</span>
 		</DropdownMenu.Item>
 		<DropdownMenu.Separator />
+		<DropdownMenu.Item onclick={() => goto('/app/cockpit')}>
+			<Network class="mr-2 h-4 w-4" />
+			{t('myaaw.cockpit.title')}
+		</DropdownMenu.Item>
 		<DropdownMenu.Item onclick={() => goto('/app/settings')}>
 			<Settings2 class="mr-2 h-4 w-4" />
 			{t('myaaw.nav.settings')}
@@ -121,7 +112,7 @@
 			<Keyboard class="mr-2 h-4 w-4" />
 			{t('myaaw.shortcuts.title')}
 		</DropdownMenu.Item>
-		<DropdownMenu.Item onclick={showAbout}>
+		<DropdownMenu.Item onclick={() => (aboutOpen = true)}>
 			<Info class="mr-2 h-4 w-4" />
 			{t('myaaw.about.menu')}
 		</DropdownMenu.Item>
@@ -133,25 +124,4 @@
 	</DropdownMenu.Content>
 </DropdownMenu.Root>
 
-<Dialog.Root bind:open={aboutOpen}>
-	<Dialog.Content>
-		<Dialog.Header>
-			<Dialog.Title>{t('myaaw.about.title')}</Dialog.Title>
-			<Dialog.Description>{t('myaaw.about.description')}</Dialog.Description>
-		</Dialog.Header>
-		<dl class="grid gap-3">
-			<div>
-				<dt class="text-xs text-muted-foreground">{t('myaaw.about.webui')}</dt>
-				<dd class="font-mono break-all">
-					{page.data.webuiVersion || t('myaaw.about.unversioned')}
-				</dd>
-			</div>
-			<div>
-				<dt class="text-xs text-muted-foreground">{t('myaaw.about.binary')}</dt>
-				<dd class="font-mono break-all" aria-live="polite">
-					{versionLoading ? t('common.loading') : versions?.version || t('myaaw.about.unavailable')}
-				</dd>
-			</div>
-		</dl>
-	</Dialog.Content>
-</Dialog.Root>
+<AboutDialog bind:open={aboutOpen} />

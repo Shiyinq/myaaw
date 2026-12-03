@@ -170,7 +170,16 @@ func (s *ToolsService) ToggleBuiltin(agentName, name string, enabled bool) error
 	if cfg.BuiltinTools == nil {
 		cfg.BuiltinTools = make(map[string]bool)
 	}
-	cfg.BuiltinTools[name] = enabled
+	switch name {
+	case "contact", "a2a_contact":
+		delete(cfg.BuiltinTools, "contact")
+		cfg.BuiltinTools["a2a_contact"] = enabled
+	case "execute_python", "python":
+		delete(cfg.BuiltinTools, "execute_python")
+		cfg.BuiltinTools["python"] = enabled
+	default:
+		cfg.BuiltinTools[name] = enabled
+	}
 	return saveToolsConfig(agentName, cfg)
 }
 
@@ -388,7 +397,7 @@ func validateBuiltinName(name string) error {
 			return nil
 		}
 	}
-	if name == "python" { // alias handled by the loader
+	if name == "execute_python" || name == "contact" { // aliases handled by the loader
 		return nil
 	}
 	return fmt.Errorf("%w: %s", ErrUnknownBuiltin, name)
@@ -414,7 +423,7 @@ func validateManagedToolName(name, command string) error {
 			return fmt.Errorf("%w: %s is a built-in tool name", ErrInvalidToolName, name)
 		}
 	}
-	if strings.EqualFold(name, "python") {
+	if strings.EqualFold(name, "execute_python") || strings.EqualFold(name, "contact") {
 		return fmt.Errorf("%w: %s is a built-in tool name", ErrInvalidToolName, name)
 	}
 	if strings.TrimSpace(command) == "" {
@@ -475,6 +484,14 @@ func builtinEnabled(name string, filter map[string]bool) bool {
 		}
 	case "python":
 		if enabled, ok := filter["execute_python"]; ok {
+			return enabled
+		}
+	case "a2a_contact":
+		if enabled, ok := filter["contact"]; ok {
+			return enabled
+		}
+	case "contact":
+		if enabled, ok := filter["a2a_contact"]; ok {
 			return enabled
 		}
 	}

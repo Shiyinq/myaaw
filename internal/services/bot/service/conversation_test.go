@@ -94,6 +94,16 @@ func (f *fakeConversationRepo) UpdateConversationById(id string, messages []prov
 }
 
 func (f *fakeConversationRepo) UpdateConversationTitle(string, string) error { return nil }
+func (f *fakeConversationRepo) UpdateExternalSession(string, string, string) error {
+	return nil
+}
+
+func (f *fakeConversationRepo) UpdateWorkingDir(id string, workingDir string) error {
+	if conv, ok := f.conversations[id]; ok {
+		conv.WorkingDir = workingDir
+	}
+	return nil
+}
 
 func (f *fakeConversationRepo) DeleteConversationById(string) error { return nil }
 
@@ -295,6 +305,10 @@ func TestBuildUserMessageTagsTriggerTurns(t *testing.T) {
 }
 
 func TestBuildUserMessageWrapsUploadPathsInAttachedBlock(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	svc := &BotServiceImpl{llmProvider: provider.NewOpenAIProvider("http://127.0.0.1:1", "sk-test", "test-model")}
 
 	uploads := []provider.Upload{
@@ -384,6 +398,10 @@ func TestBuildConversationMessagesStoresUploads(t *testing.T) {
 }
 
 func TestBuildUserMessageImagesWithoutText(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	svc := &BotServiceImpl{llmProvider: provider.NewOpenAIProvider("http://127.0.0.1:1", "sk-test", "test-model")}
 
 	msg := svc.buildUserMessage(&channel.IncomingMessage{Images: []string{"AAAA"}}, nil)

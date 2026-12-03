@@ -1,4 +1,5 @@
 <script lang="ts">
+	import AttachmentPanelSkeleton from './AttachmentPanelSkeleton.svelte';
 	import { untrack } from 'svelte';
 	import {
 		File as FileIcon,
@@ -12,7 +13,6 @@
 		X
 	} from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
-	import { Skeleton } from '$lib/components/ui/skeleton';
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
 	import { conversationsStore } from '$lib/stores/conversations.svelte';
 	import { filesStore } from '$lib/stores/files.svelte';
@@ -51,14 +51,11 @@
 	/** Files per page, matching the conversation list. */
 	const PAGE = 50;
 
-	type Filter = 'all' | 'projects' | 'images' | 'videos' | 'audio' | 'documents';
+	type Filter = 'all' | 'media' | 'documents';
 	const FILTERS: { id: Filter; kinds: string }[] = [
 		{ id: 'all', kinds: '' },
-		{ id: 'projects', kinds: 'project' },
-		{ id: 'images', kinds: 'image' },
-		{ id: 'videos', kinds: 'video' },
-		{ id: 'audio', kinds: 'audio' },
-		{ id: 'documents', kinds: 'pdf,file' }
+		{ id: 'media', kinds: 'image,video,audio' },
+		{ id: 'documents', kinds: 'pdf,file,project' }
 	];
 
 	let filter = $state<Filter>('all');
@@ -71,6 +68,9 @@
 	let error = $state('');
 	let generation = 0;
 	let loadKey = '';
+	let settledScope = $state('');
+	const scope = $derived(JSON.stringify([agent, conversationId, filter]));
+	const pendingScope = $derived(Boolean(agent && conversationId) && settledScope !== scope);
 
 	/** The filter currently requested, so the chips can keep their label. */
 	const kinds = $derived(FILTERS.find((entry) => entry.id === filter)?.kinds ?? '');
@@ -112,6 +112,8 @@
 
 	async function load(reset: boolean) {
 		if (!agent || !conversationId) {
+			generation += 1;
+			settledScope = '';
 			items = [];
 			total = 0;
 			hasMore = false;
@@ -121,8 +123,15 @@
 			error = '';
 			return;
 		}
+		const requestScope = scope;
 		if (reset) {
 			generation += 1;
+			if (pendingScope) {
+				items = [];
+				total = 0;
+				hasMore = false;
+				loaded = false;
+			}
 			loading = true;
 			error = '';
 		} else {
@@ -156,6 +165,7 @@
 			error = getErrorMessage(err);
 		} finally {
 			if (current === generation) {
+				if (reset) settledScope = requestScope;
 				loading = false;
 				loadingMore = false;
 			}
@@ -203,14 +213,8 @@
 
 	function filterLabel(id: Filter): string {
 		switch (id) {
-			case 'projects':
-				return t('myaaw.chat.attachments_filter_projects');
-			case 'images':
-				return t('myaaw.chat.attachments_filter_images');
-			case 'videos':
-				return t('myaaw.chat.attachments_filter_videos');
-			case 'audio':
-				return t('myaaw.chat.attachments_filter_audio');
+			case 'media':
+				return t('myaaw.chat.attachments_filter_media');
 			case 'documents':
 				return t('myaaw.chat.attachments_filter_documents');
 			default:
@@ -239,41 +243,37 @@
 		</div>
 	{/if}
 
-	<div
-		role="group"
-		aria-label={t('myaaw.chat.attachments_filters')}
-		class="flex shrink-0 flex-nowrap items-center gap-0.5 overflow-x-auto overscroll-x-contain px-2 pt-2 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-	>
-		{#each FILTERS as entry (entry.id)}
-			<button
-				type="button"
-				aria-pressed={filter === entry.id}
-				class={cn(
-					'shrink-0 whitespace-nowrap rounded-full border px-1 py-1 text-[11px] font-medium transition-colors',
-					filter === entry.id
-						? 'border-transparent bg-primary text-primary-foreground'
-						: 'text-muted-foreground hover:bg-muted hover:text-foreground'
-				)}
-				onclick={() => (filter = entry.id)}
-			>
-				{filterLabel(entry.id)}
-			</button>
-		{/each}
+	<div class="mx-3 my-2 shrink-0 overflow-hidden rounded-lg border">
+		<div role="group" aria-label={t('myaaw.chat.attachments_filters')} class="min-w-0">
+			<div class="relative grid grid-cols-3 p-0.5">
+				<span
+					aria-hidden="true"
+					class="pointer-events-none absolute inset-y-0.5 left-0.5 rounded-md bg-primary transition-transform duration-200 ease-out"
+					style:width={`calc((100% - 0.25rem) / ${FILTERS.length})`}
+					style:transform={`translateX(${FILTERS.findIndex((entry) => entry.id === filter) * 100}%)`}
+				></span>
+				{#each FILTERS as entry (entry.id)}
+					<button
+						type="button"
+						aria-pressed={filter === entry.id}
+						class={cn(
+							'relative min-w-0 rounded-md px-0.5 py-1.5 text-xs font-medium wrap-anywhere transition-colors duration-150',
+							filter === entry.id
+								? 'text-primary-foreground'
+								: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+						)}
+						onclick={() => (filter = entry.id)}
+					>
+						{filterLabel(entry.id)}
+					</button>
+				{/each}
+			</div>
+		</div>
 	</div>
 
 	<div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-		{#if loading && items.length === 0}
-			<div class="space-y-1.5" aria-hidden="true">
-				{#each { length: 6 } as _, index (index)}
-					<div class="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
-						<Skeleton class="h-10 w-10 shrink-0 rounded-md" />
-						<div class="min-w-0 flex-1 space-y-1.5">
-							<Skeleton class="h-2.5 w-2/3 rounded-full" />
-							<Skeleton class="h-2 w-1/3 rounded-full" />
-						</div>
-					</div>
-				{/each}
-			</div>
+		{#if pendingScope || (loading && !loaded && items.length === 0)}
+			<AttachmentPanelSkeleton />
 		{:else if error && items.length === 0}
 			<div class="flex flex-col items-center gap-2 px-2 py-6 text-center">
 				<p class="text-xs text-destructive">{error}</p>
@@ -288,13 +288,13 @@
 			</div>
 		{/if}
 
-		{#if items.length > 0}
+		{#if !pendingScope && items.length > 0}
 			<p class="px-2 pb-1 text-[10px] font-medium tracking-widest text-muted-foreground uppercase">
 				{t('myaaw.chat.attachments_count', { count: total })}
 			</p>
 			<ul class="space-y-0.5">
 				{#each items as item (item.path)}
-					<li class="flex items-center gap-1 rounded-lg hover:bg-muted/60">
+					<li class="group/item relative flex items-center rounded-lg hover:bg-muted/60">
 						{#if item.kind === 'project'}
 							<ProjectCard
 								{agent}
@@ -353,7 +353,7 @@
 						{/if}
 						<button
 							type="button"
-							class="mr-1 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+							class="pointer-events-none absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-md bg-muted/95 text-muted-foreground opacity-0 shadow-2xs transition-opacity group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100 hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:mr-1 [@media(hover:none)]:translate-y-0 [@media(hover:none)]:bg-transparent [@media(hover:none)]:opacity-100 [@media(hover:none)]:shadow-none"
 							title={t('myaaw.chat.attachments_show_in_chat')}
 							aria-label={t('myaaw.chat.attachments_show_in_chat')}
 							onclick={() => onShowInChat(item)}
@@ -365,7 +365,7 @@
 			</ul>
 		{/if}
 
-		{#if items.length > 0 && hasMore}
+		{#if !pendingScope && items.length > 0 && hasMore}
 			<div use:sentinel class="flex h-8 items-center justify-center">
 				{#if loadingMore}
 					<Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />

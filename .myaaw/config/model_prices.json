@@ -1,5 +1,5 @@
 {
-    "_comment": "Official API prices as of 2026-11-09, in USD per 1 million text tokens, Paid Standard (not Free/Batch/Flex/Fast/Priority). input = cache miss; cache_hit = cache read; output includes billed reasoning/thinking tokens. All _ keys are documentation only and are IGNORED by the loader; they do not enable automatic billing features. Each model entry also carries optional provider metadata for catalog alignment; it is preserved on write but does not affect billing or routing.",
+    "_comment": "Official API rates in USD per 1 million text tokens. The base catalog was verified on 2026-11-09. Runtime additions were checked on 2026-11-28. input = cache miss, cache_hit = cache read, and output includes billed reasoning tokens. Underscore-prefixed keys are documentation. Provider metadata is preserved on write.",
     "_schema": {
         "version": 1,
         "verified_at": "2026-11-09",
@@ -8,7 +8,7 @@
         "runtime_integration": true,
         "key_format": "Exact provider model ID; keys starting with _ are metadata, not models. Aliases and snapshots have their own runtime entries. A model entry replaces the whole built-in price for that key rather than merging field by field.",
         "price_fields": {
-            "provider": "Optional catalog metadata: openai, gemini, deepseek, or anthropic. Preserved across control-plane writes but not used for billing or routing.",
+            "provider": "Optional catalog metadata: openai, gemini, deepseek, anthropic, or opencode. Preserved across control-plane writes but not used for billing or routing.",
             "input": "Required. Cache-miss prompt price.",
             "cache_hit": "Optional. Cached prompt-token price. Omitted when caching is unsupported or no rate is published; the loader reads a missing value as 0, which is not a claim that caching is free.",
             "output": "Required. Completion price, including billed reasoning/thinking tokens where the provider charges them as output.",
@@ -16,7 +16,7 @@
             "peak_windows": "Optional array of 'Mon-Fri HH:MM-HH:MM UTC' windows. The window itself is peak; off_peak applies outside all windows. The parser does not model provider-specific holidays."
         },
         "tier_semantics": {
-            "standard": "All runtime entries use the Paid Standard synchronous tier. Free, Batch, Flex, Fast/Priority, and fine-tuned rates are not mixed into these numbers.",
+            "standard": "Base model IDs use Paid Standard synchronous API rates. Exact opencode/ IDs listed as free by OpenCode carry that route's published zero token rates. Free offers can expire.",
             "long_context": "Runtime entries use short-context rates where providers publish tiers. Higher long-context rates are recorded in _long_context_reference but are NOT applied automatically, so estimates may understate charges for large prompts.",
             "additional_charges": "Cache writes, cache storage, tools/search/grounding, Fast mode, data-residency uplift, and separately priced audio/image/video tokens are recorded in _additional_charges_reference and are NOT calculated by the current loader.",
             "missing_values": "Unpublished or unavailable metadata values are omitted rather than invented. Do not treat an omitted cache_hit or long-context tier as a free charge."
@@ -25,6 +25,10 @@
         "source_policy": "Official provider pricing, model, lifecycle, and caching documentation only. No unpublished model IDs or rates are invented; published dates are recorded in _lifecycle_notes and _scheduled_changes_reference for maintenance."
     },
     "_sources": {
+        "google_cloud_partner_pricing": "https://cloud.google.com/model-garden/partner-models/pricing",
+        "antigravity_models": "https://antigravity.google/docs/models",
+        "antigravity_plans": "https://antigravity.google/docs/plans",
+        "opencode_pricing": "https://opencode.ai/docs/console/models/",
         "openai_pricing": "https://developers.openai.com/api/docs/pricing.md",
         "openai_models": "https://developers.openai.com/api/docs/models/all.md",
         "openai_model_details": "https://developers.openai.com/api/docs/models/{model_id}.md",
@@ -55,13 +59,15 @@
         "Anthropic deprecated models are listed only while they remain callable; models already retired on the first-party Claude API are excluded."
     ],
     "_scope": {
+        "unpriced_antigravity_options": ["gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-pro-orchestrator-argon"],
+        "antigravity_note": "Each CLI Orchestrator pairs its selected planner with Gemini 4 Hydrogen. Estimating a turn requires usage per model. The GPT-OSS 120B Medium entry uses the published Google Cloud partner rate for the underlying model as an API-equivalent estimate. Individual account charges depend on quota and overages. Google lists input and output prices only for this model.",
         "included": "Active, preview, and deprecated text/reasoning/coding models that have not shut down; verified aliases/snapshots; text-token components of multimodal models with published text input and output rates.",
         "excluded": "Models that have shut down, embeddings, moderation, fine-tuned/custom pricing, media-only models without text output prices, and open-weight models without official hosted API prices. No unpublished model IDs or rates are invented.",
         "unpriced_gemini_latest_aliases": ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-pro-latest"],
         "gemini_latest_note": "These aliases are officially listed, but their current targets are unverified; no prices are guessed.",
         "unpriced_managed_agents": ["deep-research-preview-04-2026", "deep-research-max-preview-04-2026", "antigravity-preview-09-2026"],
         "managed_agents_note": "Billed according to the underlying models and tools, not a single fixed input/cache/output price triplet per agent.",
-        "no_paid_hosted_price": ["gemma-4-26b-a4b-it", "gemma-4-31b-it", "gpt-oss-120b", "gpt-oss-20b"],
+        "unpriced_open_weight_base_ids": ["gemma-4-26b-a4b-it", "gemma-4-31b-it", "gpt-oss-120b", "gpt-oss-20b"],
         "deepseek_retired_ids": ["deepseek-chat", "deepseek-reasoner"],
         "deepseek_retired_note": "The official changelog states that both IDs were discontinued on 2026-07-24. Use deepseek-flash; the version names DeepSeek-V4.1-Flash-1017/DeepSeek-V4-Pro-0813 are not documented API model parameter values.",
         "uncertain_ids": {
@@ -103,6 +109,8 @@
     "_long_context_reference": {
         "_note": "DOCUMENTATION ONLY: the loader does not use this object. Higher rates apply based on prompt/request/session length, not just tokens above the threshold. Snapshots and aliases use the corresponding parent/target model's tier.",
         "openai_input_tokens_gt_272000": {
+            "gpt-6.2-astra": {"input": 16.0, "cache_hit": 0.8, "output": 60.0},
+            "gpt-6.2-sol": {"input": 4.0, "cache_hit": 0.2, "output": 15.0},
             "gpt-6-astra": {"input": 20.0, "cache_hit": 2.0, "output": 75.0},
             "gpt-6.1-sol": {"input": 4.0, "cache_hit": 0.2, "output": 15.0},
             "gpt-6.1-terra": {"input": 2.0, "cache_hit": 0.1, "output": 7.5},
@@ -155,6 +163,7 @@
     "_scheduled_changes_reference": {
         "_note": "DOCUMENTATION ONLY; no automatic date-based switching. All rates remain in USD per 1 million tokens, except storage rates, which are per hour.",
         "2026-12-01": {
+            "gemini-4-carbon": {"input": 4.0, "cache_hit": 0.2, "output": 20.0},
             "gemini-4-argon": {"input": 4.0, "cache_hit": 0.2, "output": 20.0},
             "gemini-2.5-pro": {"routes_to": "gemini-3.8-flash", "input": 0.75, "cache_hit": 0.075, "output": 3.75},
             "gemini-2.5-flash": {"routes_to": "gemini-3.5-flash-lite", "input": 0.3, "cache_hit": 0.03, "output": 2.5},
@@ -201,6 +210,8 @@
         "off_peak": {"input": 0.15, "cache_hit": 0.003, "output": 0.6},
         "peak_windows": ["Mon-Fri 01:00-04:00 UTC", "Mon-Fri 06:00-10:00 UTC"]
     },
+    "gpt-6.2-astra": {"provider": "openai", "input": 8.0, "cache_hit": 0.4, "output": 40.0},
+    "gpt-6.2-sol": {"provider": "openai", "input": 2.0, "cache_hit": 0.1, "output": 10.0},
     "gpt-6-astra": {"provider": "openai", "input": 10.0, "cache_hit": 1.0, "output": 50.0},
     "gpt-6.1-sol": {"provider": "openai", "input": 2.0, "cache_hit": 0.1, "output": 10.0},
     "gpt-6.1-terra": {"provider": "openai", "input": 1.0, "cache_hit": 0.05, "output": 5.0},
@@ -277,6 +288,10 @@
     "gpt-image-1.5": {"provider": "openai", "input": 5.0, "cache_hit": 1.25, "output": 10.0},
     "gpt-image-1.5-2025-12-16": {"provider": "openai", "input": 5.0, "cache_hit": 1.25, "output": 10.0},
     "chatgpt-image-latest": {"provider": "openai", "input": 5.0, "cache_hit": 1.25, "output": 10.0},
+    "gpt-oss-120b-medium": {"provider": "gemini", "input": 0.09, "output": 0.36},
+    "gemini-4-neon": {"provider": "gemini", "input": 3.0, "cache_hit": 0.15, "output": 15.0},
+    "gemini-4-carbon": {"provider": "gemini", "input": 2.0, "cache_hit": 0.1, "output": 10.0},
+    "gemini-4-hydrogen": {"provider": "gemini", "input": 1.5, "cache_hit": 0.075, "output": 7.5},
     "gemini-4-argon": {"provider": "gemini", "input": 2.0, "cache_hit": 0.1, "output": 10.0},
     "gemini-3.8-flash": {"provider": "gemini", "input": 0.75, "cache_hit": 0.075, "output": 3.75},
     "gemini-3.7-flash": {"provider": "gemini", "input": 0.75, "cache_hit": 0.075, "output": 3.75},
@@ -320,5 +335,16 @@
     "claude-sonnet-4-5-20250929": {"provider": "anthropic", "input": 3.0, "cache_hit": 0.3, "output": 15.0},
     "claude-haiku-5-5": {"provider": "anthropic", "input": 0.1, "cache_hit": 0.01, "output": 0.5},
     "claude-haiku-4-5": {"provider": "anthropic", "input": 1.0, "cache_hit": 0.1, "output": 5.0},
-    "claude-haiku-4-5-20251001": {"provider": "anthropic", "input": 1.0, "cache_hit": 0.1, "output": 5.0}
+    "claude-haiku-4-5-20251001": {"provider": "anthropic", "input": 1.0, "cache_hit": 0.1, "output": 5.0},
+    "opencode/beam-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/big-pickle": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/deepseek-v4.1-flash-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/flint-40b-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/hy4-flash-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/iceman-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/mimo-v2.6-flash-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/nemotron-3.5-lightning-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/nemotron-3.5-super-vl-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/seaglass-alpha-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0},
+    "opencode/tidepool-alpha-free": {"provider": "opencode", "input": 0.0, "cache_hit": 0.0, "output": 0.0}
 }

@@ -4,13 +4,16 @@ import {
 	type ConversationUpdatedEvent
 } from '$lib/apis/events';
 import { showChatNotification } from '$lib/notifications/browser.svelte';
+import { agentActivity, type AgentActivityEvent } from '$lib/stores/agentActivity.svelte';
 import { approvalQueue, type ApprovalEvent } from '$lib/stores/approvalQueue.svelte';
 import { playNotification } from '$lib/sound/notify.svelte';
 import { agentSelection } from '$lib/stores/selectedAgent.svelte';
 import { conversationHistory } from '$lib/stores/conversationHistory.svelte';
 import { conversationsStore } from '$lib/stores/conversations.svelte';
 import { groupsStore } from '$lib/stores/groups.svelte';
+import { kanbanStore } from '$lib/stores/kanban.svelte';
 import { preferences } from '$lib/stores/preferences.svelte';
+import { teamsStore } from '$lib/stores/teams.svelte';
 import { unreadChats } from '$lib/stores/unreadChats.svelte';
 import type { GroupMessage, GroupRunState } from '$lib/types';
 
@@ -26,8 +29,20 @@ const listeners = new Set<Listener>();
 let activeController: AbortController | null = null;
 let activeKey = '';
 let unloadHooked = false;
+let historyRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 /** Last event handled per conversation, so a reconnect cannot double-notify. */
 const lastSeen = new Map<string, string>();
+
+function scheduleHistoryRefresh(agent: string, delayMs = 300) {
+	if (!agent || agentSelection.selected !== agent) return;
+	if (historyRefreshTimer) clearTimeout(historyRefreshTimer);
+	historyRefreshTimer = setTimeout(() => {
+		historyRefreshTimer = null;
+		if (agentSelection.selected === agent) {
+			conversationHistory.refresh();
+		}
+	}, delayMs);
+}
 
 function notify(event: ConversationUpdatedEvent) {
 	for (const listener of [...listeners]) listener(event);
@@ -142,6 +157,25 @@ function connectAll(agents: string[], key: string) {
 					}
 					return;
 				}
+				if (sse.event === 'teams.updated') {
+					void teamsStore.refresh();
+					return;
+				}
+				if (sse.event === 'kanban.updated') {
+					kanbanStore.handleSSE(sse.data);
+					const payload = sse.data as {
+						kind?: string;
+						run_state?: { running?: boolean; agent?: string; conversation_id?: string };
+					} | null;
+					if (
+						payload?.kind === 'card.run_state' &&
+						payload.run_state?.agent &&
+						(payload.run_state.conversation_id || payload.run_state.running)
+					) {
+						scheduleHistoryRefresh(payload.run_state.agent, 150);
+					}
+					return;
+				}
 				if (sse.event === 'approval.required') {
 					const payload = sse.data as (ApprovalEvent & { agent?: string }) | null;
 					const agent = payload?.agent || '';
@@ -151,6 +185,19 @@ function connectAll(agents: string[], key: string) {
 				if (sse.event === 'approval.resolved') {
 					const payload = sse.data as ApprovalEvent | null;
 					if (payload) approvalQueue.resolved(payload);
+					return;
+				}
+				if (sse.event === 'agent.activity') {
+					const payload = sse.data as AgentActivityEvent | null;
+					if (payload?.agent) {
+						const hadState = Boolean(agentActivity.get(payload.agent));
+						const wasBusy = agentActivity.isBusy(payload.agent);
+						agentActivity.update(payload.agent, payload);
+						const nextBusy = agentActivity.isBusy(payload.agent);
+						if (hadState && wasBusy !== nextBusy) {
+							scheduleHistoryRefresh(payload.agent, nextBusy ? 350 : 150);
+						}
+					}
 					return;
 				}
 				if (sse.event !== 'conversation.updated') return;
@@ -195,5 +242,10 @@ export const chatUpdates = {
 		activeController?.abort();
 		activeController = null;
 		activeKey = '';
+		if (historyRefreshTimer) {
+			clearTimeout(historyRefreshTimer);
+			historyRefreshTimer = null;
+		}
+		agentActivity.clear();
 	}
 };

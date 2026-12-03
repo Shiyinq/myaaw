@@ -1,5 +1,5 @@
 {
-    "_comment": "Model API capability catalog template, researched from official documentation as of 2026-11-09. Model keys match model_prices.json. The Myaaw runtime reads this file for reasoning: capabilities.thinking, thinking.effort_values, and thinking.can_disable drive the dashboard thinking picker and the request parameter. Other flags remain descriptive and do not change requests, routing, or tool handling.",
+    "_comment": "Model API capability catalog. The base entries were researched on 2026-11-09 and runtime additions on 2026-11-28. Model keys match model_prices.json. Myaaw reads capabilities.thinking, thinking.effort_values and thinking.can_disable for reasoning controls, and limits.context_window_tokens for context information.",
     "_schema": {
         "version": 1,
         "verified_at": "2026-11-09",
@@ -12,7 +12,7 @@
             "modality_arrays": "Documented modalities; null means the list is unknown. An omitted modality does not automatically imply an explicit prohibition. Values: text/image/audio/video. PDF/documents are input formats, not additional modalities in this template."
         },
         "fields": {
-            "provider": "openai | gemini | deepseek | anthropic; the provider's official API service, not a guarantee of support in the application's current adapter.",
+            "provider": "openai | gemini | deepseek | anthropic | opencode. Identifies the provider or hosted route described by the entry.",
             "status": "active | preview | deprecated | unknown. Deprecated may indicate a legacy ID that still routes to an active model. Status does not guarantee availability for a particular account.",
             "input_modalities": "Array of documented native input modalities, or null.",
             "output_modalities": "Array of documented native output modalities, or null. Text metadata on image models does not necessarily mean free-form conversational text output; see notes. Audio transcription is distinguished from a text response modality.",
@@ -35,7 +35,8 @@
         }
     },
     "_research_notes": [
-        "Scope: 124 exact IDs from model_prices.json, including aliases and snapshots; not 124 distinct architectures/models. Prices are not used as evidence of model capabilities.",
+        "The catalog covers 141 exact IDs from model_prices.json, including hosted routes, aliases, and snapshots. OpenCode route metadata was checked using its official model-list command. Prices do not establish capabilities.",
+        "Antigravity CLI Orchestrator options pair a planner (Neon, Carbon, or Argon) with a Hydrogen executor. The component models have individual profiles. https://antigravity.google/docs/models#orchestrator",
         "Research uses public documentation, not paid inference tests or authenticated models.list requests. Some restricted/private models have no public cards; their flags remain null rather than being guessed from family names.",
         "Snapshots use canonical profiles only when the snapshots are officially documented. Where separate specifications are unavailable, inheritance limitations are explained in notes. Latest aliases can change and must be researched again.",
         "Individually supported features are not necessarily compatible in combination, such as tools + thinking + forced tool choice or structured outputs + built-in tools. A true flag means at least one supported configuration exists; configuration restrictions still apply.",
@@ -326,6 +327,122 @@
             "Responses ignores web_search for Flash, and ignores file_search/code_interpreter/computer_use and other unsupported built-in tools. External client functions remain available and can implement these tasks. Standalone Search/Fetch APIs and harness integrations are not counted as native model tools or a distinct URL-context feature."
         ],
         "alias_of": "deepseek-flash"
+    },
+    "gpt-6.2-astra": {
+        "provider": "openai",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "image"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": true,
+            "json_mode": null,
+            "streaming": true,
+            "prompt_caching": true,
+            "batch_api": true
+        },
+        "thinking": {
+            "can_disable": false,
+            "effort_values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+            ],
+            "notes": "The API rejects none. Use reasoning.effort on Responses or reasoning_effort on Chat Completions."
+        },
+        "builtin_tools": {
+            "web_search": true,
+            "code_execution": true,
+            "file_search": true,
+            "image_generation": true,
+            "computer_use": true,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 1050000,
+            "max_input_tokens": 922000,
+            "max_output_tokens": 128000
+        },
+        "endpoints": [
+            "chat_completions",
+            "responses",
+            "batch"
+        ],
+        "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-6.2-astra.md",
+            "https://developers.openai.com/api/docs/guides/deployment-checklist"
+        ],
+        "notes": [
+            "Tool calling requires the Responses API."
+        ]
+    },
+    "gpt-6.2-sol": {
+        "provider": "openai",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "image"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": true,
+            "json_mode": null,
+            "streaming": true,
+            "prompt_caching": true,
+            "batch_api": true
+        },
+        "thinking": {
+            "can_disable": false,
+            "effort_values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+            ],
+            "notes": "The API rejects none. Use reasoning.effort on Responses or reasoning_effort on Chat Completions."
+        },
+        "builtin_tools": {
+            "web_search": true,
+            "code_execution": true,
+            "file_search": true,
+            "image_generation": true,
+            "computer_use": true,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 1050000,
+            "max_input_tokens": 922000,
+            "max_output_tokens": 128000
+        },
+        "endpoints": [
+            "chat_completions",
+            "responses",
+            "batch"
+        ],
+        "sources": [
+            "https://developers.openai.com/api/docs/models/gpt-6.2-sol.md",
+            "https://developers.openai.com/api/docs/guides/deployment-checklist"
+        ],
+        "notes": [
+            "Tool calling requires the Responses API."
+        ]
     },
     "gpt-6-astra": {
         "provider": "openai",
@@ -4995,6 +5112,232 @@
             "Vision denotes documented image input/editing, not general visual question answering. Native image output is not the hosted image_generation tool. Cached-input prices do not establish prompt-caching behavior, and the guide's explicit GPT Image 2/2.5 caching restrictions are not generalized to this ID. JSON mode, reasoning controls, and token limits remain unknown."
         ]
     },
+    "gpt-oss-120b-medium": {
+        "provider": "gemini",
+        "status": "active",
+        "input_modalities": [
+            "text"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": false,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": false,
+            "effort_values": [
+                "medium"
+            ],
+            "notes": "Antigravity exposes this selection with Medium reasoning. The underlying gpt-oss-120b model also supports low and high on other deployments."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 131072,
+            "max_input_tokens": null,
+            "max_output_tokens": 131072
+        },
+        "endpoints": null,
+        "sources": [
+            "https://antigravity.google/docs/models",
+            "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/maas/openai/gpt-oss-120b",
+            "https://developers.openai.com/api/docs/models/gpt-oss-120b"
+        ],
+        "notes": [
+            "Limits describe the underlying Google Cloud partner model. Antigravity can apply its own quotas and context management."
+        ]
+    },
+    "gemini-4-neon": {
+        "provider": "gemini",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "image",
+            "audio",
+            "video"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": true,
+            "json_mode": null,
+            "streaming": true,
+            "prompt_caching": true,
+            "batch_api": true
+        },
+        "thinking": {
+            "can_disable": false,
+            "effort_values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh"
+            ],
+            "notes": "The model accepts the listed thinking levels. The lowest documented level is low."
+        },
+        "builtin_tools": {
+            "web_search": true,
+            "code_execution": true,
+            "file_search": true,
+            "image_generation": null,
+            "computer_use": true,
+            "url_context": true
+        },
+        "limits": {
+            "context_window_tokens": 1048576,
+            "max_input_tokens": null,
+            "max_output_tokens": 1048576
+        },
+        "endpoints": [
+            "interactions",
+            "batch_generate_content"
+        ],
+        "sources": [
+            "https://aistudio.google.com/docs/models/gemini-4-neon.md",
+            "https://aistudio.google.com/docs/thinking.md",
+            "https://aistudio.google.com/docs/long-decode"
+        ],
+        "notes": [
+            "The combined window includes input, thinking, and output. The default synchronous output limit is 65,536 tokens. Reaching the higher output limit requires long decode. Prompt caching is implicit. PDF inputs are also documented."
+        ]
+    },
+    "gemini-4-carbon": {
+        "provider": "gemini",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "image",
+            "audio",
+            "video"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": true,
+            "json_mode": null,
+            "streaming": true,
+            "prompt_caching": true,
+            "batch_api": true
+        },
+        "thinking": {
+            "can_disable": false,
+            "effort_values": [
+                "low",
+                "medium",
+                "high"
+            ],
+            "notes": "The model accepts the listed thinking levels. The lowest documented level is low."
+        },
+        "builtin_tools": {
+            "web_search": true,
+            "code_execution": true,
+            "file_search": true,
+            "image_generation": null,
+            "computer_use": true,
+            "url_context": true
+        },
+        "limits": {
+            "context_window_tokens": 1048576,
+            "max_input_tokens": null,
+            "max_output_tokens": 1048576
+        },
+        "endpoints": [
+            "interactions",
+            "batch_generate_content"
+        ],
+        "sources": [
+            "https://aistudio.google.com/docs/models/gemini-4-carbon.md",
+            "https://aistudio.google.com/docs/thinking.md",
+            "https://aistudio.google.com/docs/long-decode"
+        ],
+        "notes": [
+            "The combined window includes input, thinking, and output. The default synchronous output limit is 65,536 tokens. Reaching the higher output limit requires long decode. Prompt caching is implicit. PDF inputs are also documented."
+        ]
+    },
+    "gemini-4-hydrogen": {
+        "provider": "gemini",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "image",
+            "audio",
+            "video"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": true,
+            "json_mode": null,
+            "streaming": true,
+            "prompt_caching": true,
+            "batch_api": true
+        },
+        "thinking": {
+            "can_disable": false,
+            "effort_values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh"
+            ],
+            "notes": "The model accepts the listed thinking levels. The lowest documented level is low."
+        },
+        "builtin_tools": {
+            "web_search": true,
+            "code_execution": true,
+            "file_search": true,
+            "image_generation": null,
+            "computer_use": true,
+            "url_context": true
+        },
+        "limits": {
+            "context_window_tokens": 1048576,
+            "max_input_tokens": null,
+            "max_output_tokens": 1048576
+        },
+        "endpoints": [
+            "interactions",
+            "batch_generate_content"
+        ],
+        "sources": [
+            "https://aistudio.google.com/docs/models/gemini-4-hydrogen.md",
+            "https://aistudio.google.com/docs/thinking.md",
+            "https://aistudio.google.com/docs/long-decode"
+        ],
+        "notes": [
+            "The combined window includes input, thinking, and output. The default synchronous output limit is 65,536 tokens. Reaching the higher output limit requires long decode. Prompt caching is implicit. PDF inputs are also documented."
+        ]
+    },
     "gemini-4-argon": {
         "provider": "gemini",
         "status": "active",
@@ -6844,6 +7187,591 @@
             "Caching, Batch API, code execution, file search, schema-constrained outputs and URL context are explicitly unsupported by the model card/tool matrix; Google Search and ordinary function calling are supported. No computer-use support is inferred from vision.",
             "Synchronous versus asynchronous tool execution is distinct from parallel function calling; a multi-call message or non-blocking execution alone is not treated as model-specific parallel support.",
             "Legacy Preview, earliest possible shutdown 2026-11-17; migrate to gemini-3.8-live. The lifecycle table still categorizes it under Preview models. Supports synchronous and asynchronous function calling; exact parallel calling support is not established. The card has an 8,192-token output limit, unlike later Live cards' 65,536."
+        ]
+    },
+    "opencode/beam-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": false,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+            ],
+            "notes": "Effort values are the variants advertised by the OpenCode CLI for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 1048576,
+            "max_input_tokens": null,
+            "max_output_tokens": 131072
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/big-pickle": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": false,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": null,
+            "notes": "The OpenCode CLI advertises reasoning but lists no named effort variants for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 200000,
+            "max_input_tokens": 160000,
+            "max_output_tokens": 32000
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/deepseek-v4.1-flash-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "image"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": [
+                "low",
+                "high",
+                "max"
+            ],
+            "notes": "Effort values are the variants advertised by the OpenCode CLI for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 200000,
+            "max_input_tokens": null,
+            "max_output_tokens": 32000
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/flint-40b-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": false,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+            ],
+            "notes": "Effort values are the variants advertised by the OpenCode CLI for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 262144,
+            "max_input_tokens": null,
+            "max_output_tokens": 65536
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/hy4-flash-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "image"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": true,
+            "effort_values": [
+                "none",
+                "high"
+            ],
+            "notes": "Effort values are the variants advertised by the OpenCode CLI for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 1048576,
+            "max_input_tokens": 983040,
+            "max_output_tokens": 65536
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/iceman-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": false,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": null,
+            "notes": "The OpenCode CLI advertises reasoning but lists no named effort variants for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 262144,
+            "max_input_tokens": null,
+            "max_output_tokens": 131072
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/mimo-v2.6-flash-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "audio",
+            "image",
+            "video"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": null,
+            "notes": "The OpenCode CLI advertises reasoning but lists no named effort variants for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 200000,
+            "max_input_tokens": null,
+            "max_output_tokens": 32000
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/nemotron-3.5-lightning-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": false,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": null,
+            "notes": "The OpenCode CLI advertises reasoning but lists no named effort variants for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 262144,
+            "max_input_tokens": null,
+            "max_output_tokens": 262144
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/nemotron-3.5-super-vl-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text",
+            "image"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": true,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": true,
+            "effort_values": [
+                "none",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh"
+            ],
+            "notes": "Effort values are the variants advertised by the OpenCode CLI for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 1048576,
+            "max_input_tokens": 1048576,
+            "max_output_tokens": 131072
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/seaglass-alpha-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": false,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": [
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+            ],
+            "notes": "Effort values are the variants advertised by the OpenCode CLI for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 1048576,
+            "max_input_tokens": null,
+            "max_output_tokens": 131072
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
+        ]
+    },
+    "opencode/tidepool-alpha-free": {
+        "provider": "opencode",
+        "status": "active",
+        "input_modalities": [
+            "text"
+        ],
+        "output_modalities": [
+            "text"
+        ],
+        "capabilities": {
+            "thinking": true,
+            "vision": false,
+            "function_calling": true,
+            "parallel_function_calling": null,
+            "structured_outputs": null,
+            "json_mode": null,
+            "streaming": null,
+            "prompt_caching": null,
+            "batch_api": null
+        },
+        "thinking": {
+            "can_disable": null,
+            "effort_values": [
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+            ],
+            "notes": "Effort values are the variants advertised by the OpenCode CLI for this route."
+        },
+        "builtin_tools": {
+            "web_search": null,
+            "code_execution": null,
+            "file_search": null,
+            "image_generation": null,
+            "computer_use": null,
+            "url_context": null
+        },
+        "limits": {
+            "context_window_tokens": 1048576,
+            "max_input_tokens": null,
+            "max_output_tokens": 131072
+        },
+        "endpoints": [
+            "chat_completions"
+        ],
+        "sources": [
+            "https://opencode.ai/docs/console/models/",
+            "https://opencode.ai/docs/cli/#models"
+        ],
+        "notes": [
+            "Modalities, tool calling, reasoning variants, and limits were read from opencode models opencode --verbose on 2026-11-28."
         ]
     },
     "claude-fable-5-1": {

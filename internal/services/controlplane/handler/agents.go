@@ -183,7 +183,7 @@ func (h *Handler) ChatRunStream(c fiber.Ctx) error {
 // EventsAll multiplexes conversation and approval SSE events for all running
 // (or requested) agents over a single stream.
 // @Summary      Multiplexed conversation events
-// @Description  Server-Sent Events multiplexing `conversation.updated`, `approval.required`, and `approval.resolved` across multiple agents over one connection.
+// @Description  Server-Sent Events multiplexing `conversation.updated`, `agent.activity`, `approval.required`, and `approval.resolved` across multiple agents over one connection.
 // @Tags         Chat
 // @Produce      text/event-stream
 // @Security     BearerAuth

@@ -9,6 +9,7 @@ import (
 	"myaaw/internal/agent/approvals"
 	"myaaw/internal/channel"
 	api "myaaw/internal/channel/api"
+	"myaaw/internal/provider"
 	"myaaw/internal/services/bot/service"
 	"myaaw/internal/utils"
 	"strconv"
@@ -28,12 +29,16 @@ func requestIDFor(requestID string) string {
 }
 
 type ChatResponse struct {
-	Text           string               `json:"text"`
-	ConversationID string               `json:"conversation_id,omitempty"`
-	RunID          string               `json:"run_id,omitempty"`
-	Timeline       []api.TimelineItem   `json:"timeline,omitempty"`
-	Usage          *UsageResponse       `json:"usage,omitempty"`
-	Attachments    []AttachmentResponse `json:"attachments,omitempty"`
+	Text           string                `json:"text"`
+	ConversationID string                `json:"conversation_id,omitempty"`
+	RunID          string                `json:"run_id,omitempty"`
+	Timeline       []api.TimelineItem    `json:"timeline,omitempty"`
+	Usage          *UsageResponse        `json:"usage,omitempty"`
+	Attachments    []AttachmentResponse  `json:"attachments,omitempty"`
+	FileChanges    []provider.FileChange `json:"file_changes,omitempty"`
+	// FileChangesBeforeTree and FileChangesAfterTree let a client revert the turn.
+	FileChangesBeforeTree string `json:"file_changes_before_tree,omitempty"`
+	FileChangesAfterTree  string `json:"file_changes_after_tree,omitempty"`
 }
 
 // AttachmentResponse is one delivered file. The client fetches the bytes from
@@ -176,10 +181,13 @@ func (s *BotHandlerImpl) writeChatResult(c fiber.Ctx, run *apiRun, res apiRunRes
 
 	out := res.out
 	resp := ChatResponse{
-		Text:           out.Text,
-		ConversationID: out.ConversationID,
-		RunID:          out.RunID,
-		Timeline:       run.timeline.Items(),
+		Text:                  out.Text,
+		ConversationID:        out.ConversationID,
+		RunID:                 out.RunID,
+		Timeline:              run.timeline.Items(),
+		FileChanges:           out.FileChanges,
+		FileChangesBeforeTree: out.FileChangesBeforeTree,
+		FileChangesAfterTree:  out.FileChangesAfterTree,
 	}
 	for _, att := range out.Attachments {
 		if att.Path == "" {

@@ -20,17 +20,21 @@ type StepStat struct {
 
 // ModelStat aggregates model requests.
 type ModelStat struct {
-	Model          string  `json:"model"`
-	Calls          int     `json:"calls"`
-	InputTokens    int     `json:"input_tokens"`
-	OutputTokens   int     `json:"output_tokens"`
-	CacheHitTokens int     `json:"cache_hit_tokens"`
-	CostUSD        float64 `json:"cost_usd"`
+	Model string `json:"model"`
+	Calls int    `json:"calls"`
+	// CallsIncomplete means some usage was reported without a request count.
+	CallsIncomplete bool    `json:"calls_incomplete"`
+	InputTokens     int     `json:"input_tokens"`
+	OutputTokens    int     `json:"output_tokens"`
+	CacheHitTokens  int     `json:"cache_hit_tokens"`
+	CostUSD         float64 `json:"cost_usd"`
 	// Priced is false when at least one call spent tokens without recording a
 	// cost — usually a missing price entry, sometimes a call recorded before the
 	// entry existed.
-	Priced        bool `json:"priced"`
-	UnpricedCalls int  `json:"unpriced_calls,omitempty"`
+	Priced          bool `json:"priced"`
+	UnpricedCalls   int  `json:"unpriced_calls,omitempty"`
+	RuntimeReports  int  `json:"runtime_reports,omitempty"`
+	UnpricedReports int  `json:"unpriced_reports,omitempty"`
 }
 
 // TriggerStat aggregates runs by what started them.
@@ -169,26 +173,38 @@ func (s *Store) Summary(from, to int64) (Summary, error) {
 	return summary, nil
 }
 
-// unpricedFilter matches a run that spent tokens but recorded no cost. The
-// heuristic mirrors the CLI cost label: a priced model always produces a
-// positive cost once it has tokens, so cost 0 with tokens means no price entry.
-const unpricedFilter = `COALESCE(model_cost_usd, 0) = 0 AND (COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) > 0`
+// Older runs and native requests use the original zero-cost heuristic.
+const legacyUnpriced = `COALESCE(model_cost_usd, 0) = 0 AND (COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) > 0
+    AND NOT EXISTS (SELECT 1 FROM runtime_usage WHERE run_id = runs.id)`
+
+const unpricedFilter = `((` + legacyUnpriced + `) OR
+    EXISTS (SELECT 1 FROM runtime_usage WHERE run_id = runs.id AND (cost_usd IS NULL OR unpriced_cache_tokens > 0)))`
+
+const unpricedUsage = `WITH unpriced AS (
+    SELECT id, model, input_tokens, output_tokens FROM runs
+    WHERE started_at BETWEEN ?1 AND ?2 AND ` + legacyUnpriced + `
+    UNION ALL
+    SELECT r.id, u.model, CASE WHEN u.cost_usd IS NULL THEN u.input_tokens ELSE u.unpriced_cache_tokens END,
+        CASE WHEN u.cost_usd IS NULL THEN u.output_tokens ELSE 0 END FROM runs r
+    JOIN runtime_usage u ON u.run_id = r.id
+    WHERE r.started_at BETWEEN ?1 AND ?2 AND (u.cost_usd IS NULL OR u.unpriced_cache_tokens > 0)
+) `
 
 // fillUnpriced reports how much of the window could not be priced, so a reader
 // never mistakes CostUSD for the complete spend.
 func (s *Store) fillUnpriced(summary *Summary, from, to int64) error {
-	err := s.db.QueryRow(`SELECT COUNT(*),
+	err := s.db.QueryRow(unpricedUsage+`SELECT COUNT(DISTINCT id),
 			COALESCE(SUM(input_tokens), 0),
 			COALESCE(SUM(output_tokens), 0)
-		FROM runs WHERE started_at BETWEEN ? AND ? AND `+unpricedFilter, from, to).
+		FROM unpriced`, from, to).
 		Scan(&summary.UnpricedRuns, &summary.UnpricedInputTokens, &summary.UnpricedOutputTokens)
 	if err != nil {
 		return fmt.Errorf("summarise unpriced runs: %w", err)
 	}
 	summary.CostComplete = summary.UnpricedRuns == 0
 
-	rows, err := s.db.Query(`SELECT DISTINCT COALESCE(model, '')
-		FROM runs WHERE started_at BETWEEN ? AND ? AND `+unpricedFilter, from, to)
+	rows, err := s.db.Query(unpricedUsage+`SELECT DISTINCT COALESCE(model, '')
+		FROM unpriced`, from, to)
 	if err != nil {
 		return fmt.Errorf("summarise unpriced models: %w", err)
 	}
@@ -285,13 +301,23 @@ func (s *Store) fillStepStats(summary *Summary, from, to int64) error {
 }
 
 func (s *Store) fillModelStats(summary *Summary, from, to int64) error {
-	rows, err := s.db.Query(`SELECT COALESCE(s.name, ''), COUNT(*),
-			COALESCE(SUM(s.input_tokens), 0), COALESCE(SUM(s.output_tokens), 0),
-			COALESCE(SUM(s.cache_hit_tokens), 0), COALESCE(SUM(s.cost_usd), 0),
-			COALESCE(SUM(CASE WHEN COALESCE(s.cost_usd, 0) = 0 AND (COALESCE(s.input_tokens, 0) + COALESCE(s.output_tokens, 0)) > 0 THEN 1 ELSE 0 END), 0)
-		FROM spans s JOIN runs r ON r.id = s.run_id
-		WHERE s.kind = 'llm' AND r.started_at BETWEEN ? AND ?
-		GROUP BY s.name ORDER BY SUM(s.cost_usd) DESC`, from, to)
+	// Pi/OMP persist one usage row per message_end and Codex one per new
+	// tokenUsage.last snapshot. ACP and Claude can aggregate several requests
+	// in one report. NULL preserves that distinction for existing rows too.
+	rows, err := s.db.Query(`WITH usage AS (
+        SELECT s.name AS model, 1 AS calls, 0 AS reports, s.input_tokens, s.output_tokens, s.cache_hit_tokens, s.cost_usd,
+            COALESCE(s.cost_usd, 0) = 0 AND (COALESCE(s.input_tokens, 0) + COALESCE(s.output_tokens, 0)) > 0 AS unpriced
+        FROM spans s JOIN runs r ON r.id = s.run_id
+        WHERE s.kind = 'llm' AND r.started_at BETWEEN ?1 AND ?2
+        UNION ALL
+        SELECT u.model, CASE WHEN substr(r.provider || ':', 1, instr(r.provider || ':', ':') - 1) IN ('pi', 'omp', 'codex') THEN 1 END,
+            1, u.input_tokens, u.output_tokens, u.cache_hit_tokens, u.cost_usd, (u.cost_usd IS NULL OR u.unpriced_cache_tokens > 0)
+        FROM runtime_usage u JOIN runs r ON r.id = u.run_id
+        WHERE r.started_at BETWEEN ?1 AND ?2
+    )
+    SELECT COALESCE(model, ''), COUNT(calls), COUNT(calls) < COUNT(*), SUM(reports), COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+        COALESCE(SUM(cache_hit_tokens), 0), COALESCE(SUM(cost_usd), 0), COUNT(calls) FILTER (WHERE unpriced), SUM(reports * unpriced)
+    FROM usage GROUP BY model ORDER BY SUM(cost_usd) DESC`, from, to)
 	if err != nil {
 		return fmt.Errorf("summarise models: %w", err)
 	}
@@ -299,12 +325,12 @@ func (s *Store) fillModelStats(summary *Summary, from, to int64) error {
 
 	for rows.Next() {
 		var stat ModelStat
-		if err := rows.Scan(&stat.Model, &stat.Calls, &stat.InputTokens,
+		if err := rows.Scan(&stat.Model, &stat.Calls, &stat.CallsIncomplete, &stat.RuntimeReports, &stat.InputTokens,
 			&stat.OutputTokens, &stat.CacheHitTokens, &stat.CostUSD,
-			&stat.UnpricedCalls); err != nil {
+			&stat.UnpricedCalls, &stat.UnpricedReports); err != nil {
 			return fmt.Errorf("scan model stat: %w", err)
 		}
-		stat.Priced = stat.UnpricedCalls == 0
+		stat.Priced = stat.UnpricedCalls == 0 && stat.UnpricedReports == 0
 		summary.ByModel = append(summary.ByModel, stat)
 	}
 	return rows.Err()

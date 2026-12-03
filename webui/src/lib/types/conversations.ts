@@ -1,4 +1,4 @@
-import type { Attachment } from './chat';
+import type { Attachment, FileChange } from './chat';
 import type { ExtraMessage } from './extra';
 
 export interface ContentPart {
@@ -42,6 +42,11 @@ export interface Message {
 	attachments?: Attachment[];
 	/** Structured rich display / interactive blocks emitted by extra_messages. */
 	extra_messages?: ExtraMessage[];
+	/** Project files this turn created, edited, or removed. */
+	file_changes?: FileChange[];
+	/** Snapshot trees the change summary was computed from, for revert. */
+	file_changes_before_tree?: string;
+	file_changes_after_tree?: string;
 }
 
 /** A file a user attached to a message; persisted on the agent. */
@@ -75,6 +80,9 @@ export interface ConversationSummary {
 	pinned?: boolean;
 	pinned_at?: string | null;
 	folder_id?: string | null;
+	working_dir?: string;
+	working_dir_exists?: boolean;
+	has_git?: boolean;
 }
 
 /** One user-created group of conversations. */
@@ -99,6 +107,27 @@ export interface ChatFolderDelete {
 
 export interface ConversationPage {
 	conversations: ConversationSummary[];
+	total: number;
+	limit: number;
+	offset: number;
+	has_more: boolean;
+}
+
+/** Aggregated project working directory across an agent's conversations. */
+export interface ConversationProject {
+	working_dir: string;
+	name: string;
+	conversation_count: number;
+	latest_conversation_id: string;
+	latest_title: string;
+	last_active_at: string;
+	exists: boolean;
+	has_git: boolean;
+	git_branch?: string;
+}
+
+export interface ConversationProjectsResponse {
+	projects: ConversationProject[];
 	total: number;
 	limit: number;
 	offset: number;
@@ -166,6 +195,10 @@ export interface ConversationDetail {
 	active: boolean;
 	created_at: string;
 	updated_at: string;
+	working_dir?: string;
+	working_dir_exists?: boolean;
+	has_git?: boolean;
+	git_branch?: string;
 	messages: Message[];
 	total_messages: number;
 	limit: number;

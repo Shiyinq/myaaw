@@ -47,11 +47,11 @@ func (r *BotServiceImpl) approvalGate(ctx context.Context, msg *channel.Incoming
 }
 
 // isUnattendedRun reports whether a run has no interactive user attached:
-// cron, heartbeat, subagent completion notifications, inbound A2A, and
-// headless runs.
+// cron, heartbeat, subagent completion notifications, unattended kanban
+// reports, inbound A2A, and headless runs.
 func isUnattendedRun(msg *channel.IncomingMessage) bool {
 	switch strings.ToLower(strings.TrimSpace(msg.TriggerType)) {
-	case "cron", "heartbeat", "subagent":
+	case "cron", "heartbeat", "subagent", "kanban":
 		return true
 	}
 	switch strings.ToLower(strings.TrimSpace(msg.Channel)) {

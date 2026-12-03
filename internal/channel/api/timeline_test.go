@@ -243,6 +243,29 @@ func TestTimelineDoneIncludesUsage(t *testing.T) {
 	}
 }
 
+func TestTimelineDoneIncludesFileChanges(t *testing.T) {
+	timeline, events := collectTimeline()
+
+	timeline.Done(&channel.OutgoingMessage{
+		Text: "done",
+		FileChanges: []provider.FileChange{
+			{Path: "index.html", Additions: 3, Deletions: 1, Kind: "modified"},
+		},
+	})
+
+	if len(*events) != 1 || (*events)[0].Name != "done" {
+		t.Fatalf("events = %v, want one done event", eventNames(*events))
+	}
+	data, ok := (*events)[0].Data.(map[string]any)
+	if !ok {
+		t.Fatalf("done data = %#v", (*events)[0].Data)
+	}
+	changes, ok := data["file_changes"].([]provider.FileChange)
+	if !ok || len(changes) != 1 || changes[0].Path != "index.html" || changes[0].Additions != 3 {
+		t.Fatalf("file_changes = %#v", data["file_changes"])
+	}
+}
+
 func TestTimelineDoneReplacesStreamedText(t *testing.T) {
 	timeline, _ := collectTimeline()
 

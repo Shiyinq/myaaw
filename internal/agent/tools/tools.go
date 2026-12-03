@@ -27,6 +27,9 @@ type ToolsContext struct {
 	TopicID        string
 	ChatType       string
 	Scope          string
+	// WorkingDir is the optional per-conversation project working directory
+	// attached to this chat (empty when the chat uses the default agent workspace).
+	WorkingDir string
 }
 
 // SetEnv returns env with key set to value, replacing any existing entries.
@@ -244,6 +247,16 @@ func isBuiltinEnabled(name string, filter map[string]bool) bool {
 	}
 	if name == "python" {
 		if enabled, exists := filter["execute_python"]; exists {
+			return enabled
+		}
+	}
+	if name == "a2a_contact" {
+		if enabled, exists := filter["contact"]; exists {
+			return enabled
+		}
+	}
+	if name == "contact" {
+		if enabled, exists := filter["a2a_contact"]; exists {
 			return enabled
 		}
 	}

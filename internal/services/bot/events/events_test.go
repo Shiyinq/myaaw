@@ -52,3 +52,39 @@ func TestBrokerFansOutAndCancels(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
+func TestActivityBrokerTracksConcurrentRunsAndIdempotentEnd(t *testing.T) {
+	b := newActivityBroker()
+	if snap := b.Snapshot(); snap.Busy || snap.ActiveRuns != 0 {
+		t.Fatalf("initial snapshot = %+v, want idle", snap)
+	}
+
+	ch, cancel := b.Subscribe()
+	defer cancel()
+
+	end1 := b.Begin("api", "kanban:proj-1", "kanban")
+	ev1 := <-ch
+	if !ev1.Busy || ev1.ActiveRuns != 1 || ev1.Trigger != "kanban" {
+		t.Fatalf("ev1 = %+v, want busy=true active_runs=1 trigger=kanban", ev1)
+	}
+
+	end2 := b.Begin("telegram", "", "")
+	ev2 := <-ch
+	if !ev2.Busy || ev2.ActiveRuns != 2 {
+		t.Fatalf("ev2 = %+v, want active_runs=2", ev2)
+	}
+
+	// Double-calling end1 must be idempotent and only decrement once.
+	end1()
+	end1()
+	ev3 := <-ch
+	if !ev3.Busy || ev3.ActiveRuns != 1 {
+		t.Fatalf("ev3 = %+v, want busy=true active_runs=1", ev3)
+	}
+
+	end2()
+	ev4 := <-ch
+	if ev4.Busy || ev4.ActiveRuns != 0 {
+		t.Fatalf("ev4 = %+v, want idle", ev4)
+	}
+}

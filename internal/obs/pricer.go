@@ -1,6 +1,7 @@
 package obs
 
 import (
+	"encoding/json"
 	"log"
 	"regexp"
 	"strconv"
@@ -88,6 +89,10 @@ func (p *Pricer) Cost(model string, usage provider.Usage, at time.Time) float64 
 		return 0
 	}
 
+	return price.cost(usage)
+}
+
+func (price Price) cost(usage provider.Usage) float64 {
 	prompt := usage.PromptTokens
 	completion := usage.CompletionTokens
 	if prompt == 0 && usage.TotalTokens > 0 {
@@ -128,6 +133,17 @@ func modelKeys(model string) []string {
 		return nil
 	}
 	keys := []string{base}
+	// DeepSeek Harness exposes its ACP model selector as a JSON pair. Both
+	// first-party account types use the base model for an API price estimate.
+	if strings.HasPrefix(base, "[") {
+		var selector []string
+		if json.Unmarshal([]byte(base), &selector) == nil && len(selector) == 2 &&
+			(selector[0] == "deepseek-official" || selector[0] == "deepseek-account") &&
+			strings.HasPrefix(selector[1], "deepseek-") {
+			keys = append(keys, selector[1])
+		}
+		return keys
+	}
 	if idx := strings.LastIndex(base, "/"); idx >= 0 && idx+1 < len(base) {
 		keys = append(keys, base[idx+1:])
 	}

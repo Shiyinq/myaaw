@@ -221,11 +221,12 @@ func FromEvent(event agent.AgentEvent) (obs.Event, bool) {
 // EndEvent builds the terminal event from a run result.
 func EndEvent(result agent.RunResult) obs.Event {
 	event := obs.Event{
-		Type:       obs.EventRunEnd,
-		Time:       result.EndedAt,
-		Usage:      result.Usage,
-		StopReason: result.StopReason,
-		Status:     obs.StatusFromStopReason(result.StopReason, result.Err),
+		Type:         obs.EventRunEnd,
+		Time:         result.EndedAt,
+		Usage:        result.Usage,
+		RuntimeUsage: result.RuntimeUsage,
+		StopReason:   result.StopReason,
+		Status:       obs.StatusFromStopReason(result.StopReason, result.Err),
 	}
 	if result.Err != nil {
 		event.Err = result.Err.Error()

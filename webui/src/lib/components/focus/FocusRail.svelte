@@ -28,7 +28,7 @@
 	shell never shifts and there is no drawer to discover. Phones use FocusTabBar.
 -->
 <aside
-	class="fixed inset-y-0 left-0 z-40 hidden w-14 flex-col items-center gap-1 border-r bg-card py-2 md:flex"
+	class="relative hidden w-14 shrink-0 flex-col items-center gap-1 border-r bg-card py-2 md:flex"
 	aria-label={t('myaaw.focus.rail_label')}
 >
 	<!-- The chat screen floats its own mark; every other page keeps the rail brand. -->

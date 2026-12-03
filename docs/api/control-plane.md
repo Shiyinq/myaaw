@@ -57,7 +57,7 @@ Store the returned `token` and send it on every other request:
 Authorization: Bearer <token>
 ```
 
-Credentials, synced dashboard settings, and multi-agent group chats live in the SQLite database `~/.myaaw/controlplane/controlplane.db` (`0700` directory, `0600` database file, WAL mode). The `auth_account` table stores the username, bcrypt password hash (never plaintext), `role` (defaults to `"admin"`), and agent `user_id` (default `0`). Clients do not need to send `user_id`.
+Credentials, synced dashboard settings, global external runtime defaults (`runtime_defaults`), and multi-agent group chats live in the SQLite database `~/.myaaw/controlplane/controlplane.db` (`0700` directory, `0600` database file, WAL mode). The `auth_account` table stores the username, bcrypt password hash (never plaintext), `role` (defaults to `"admin"`), and agent `user_id` (default `0`). Clients do not need to send `user_id`.
 
 ## 3. Authentication
 
@@ -91,8 +91,17 @@ Chat and conversation endpoints use this ID automatically. Clients do not need t
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/agents` | list agents with `default`, `running`, `port`, `base_url` |
+| `GET` | `/agents` | list agents with `default`, `running`, `port`, `base_url`, `agent_color`, `runtime_type`, `runtime_preset` |
 | `GET` | `/capabilities` | provider presets, embedded skills and built-in tools for the onboarding form |
+| `GET` | `/runtimes` | supported agent runtimes (built-in `myaaw` + external CLI presets) with live host binary discovery |
+| `GET` | `/runtimes/manage` | external runtime management view (install status, official install/update recipes, non-intrusive CLI auth status, masked global defaults, and agents using each runtime) |
+| `GET` | `/runtimes/:id/manage` | refresh install, auth, and global defaults for one external runtime preset |
+| `PUT` | `/runtimes/:id/defaults` | save global default configuration (and optional masked global API key) for an external runtime preset |
+| `POST` | `/runtimes/:id/install` | SSE stream running a compiled-in official vendor installer (`official_script`, `npm`, `bun`, `brew`) |
+| `POST` | `/runtimes/:id/update` | SSE stream running the official update command for an installed external runtime |
+| `POST` | `/runtimes/:id/auth/session` | open a scoped interactive PTY running the official CLI `login` or `logout` command (`stream`, `input`, `resize`, `DELETE` under `/runtimes/:id/auth/session/:sid`) |
+| `POST` | `/runtime/options` | live dynamic discovery for an unsaved runtime selection (used by the New Agent form before the agent exists; `?refresh=1` bypasses 60s cache) |
+| `GET` | `/agents/:name/runtime/options` | live dynamic discovery of models, thinking levels, native CLI session modes, and Myaaw approval modes (`?refresh=1` bypasses 60s cache) |
 | `GET` | `/agents/:name` | one agent |
 | `POST` | `/agents/:name/onboard` | create or reconfigure an agent with the full setup in one call |
 | `DELETE` | `/agents/:name` | delete agent data (default agent is protected) |
@@ -121,7 +130,60 @@ curl -X POST http://localhost:9000/agents/myfriend/onboard \
   }'
 ```
 
-`201` means the agent was created, `200` means it was reconfigured. The body is `{created, config, warnings}`; `warnings` carries non-fatal issues such as a failed Telegram webhook registration.
+`201` means the agent was created, `200` means it was reconfigured. The body is `{created, config, warnings}`; `warnings` carries non-fatal issues such as a failed Telegram webhook registration or a high-frequency heartbeat warning on a `cli_login` external runtime.
+
+`POST /agents/:name/onboard` also accepts an optional `runtime` object (`preset`, `type`, `command`, `args`, `working_dir`, `additional_dirs`, `model`, `thinking_level`, `session_mode`, `auth_source`, `api_key_env`, `api_key`, `permission_mode`, `mcp_bridge`, `idle_timeout_seconds`) to create or switch an agent to an external CLI engine such as Claude Code (`claude_code`), OpenAI Codex CLI (`codex`), Google Antigravity (`antigravity`), OpenCode (`opencode`), DeepSeek Harness (`deepseek_harness`), Pi (`pi`), Oh My Pi (`omp`), or `custom_acp`. Unspecified fields on new agents automatically inherit saved global defaults from `PUT /runtimes/:id/defaults`. When an external runtime is selected, `provider` is optional; `bot.type: "public"` is rejected when `auth_source` is `"cli_login"`. See [External Agent Runtimes](../agents/external-agents.md).
+
+```bash
+curl -X POST http://localhost:9000/agents/coder-agy/onboard \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "runtime": {
+      "preset": "antigravity",
+      "auth_source": "cli_login",
+      "permission_mode": "bridge",
+      "mcp_bridge": true
+    },
+    "bot": {"type": "private", "owner_ids": ["123456789"]}
+  }'
+```
+
+### Runtimes catalog & Global Management (`GET /runtimes`, `/runtimes/manage`)
+
+`GET /runtimes` is not scoped to an agent: it returns every built-in runtime preset (ordered from built-in `myaaw`, popular official vendor CLIs, open-source CLIs, to `custom_acp`) alongside live host binary discovery (searching the process `PATH` plus common user/package-manager directories such as `~/.local/bin`, Homebrew, `nvm`, `fnm`, `bun`, etc.) so onboarding forms can show which CLIs are installed and their detected versions.
+
+`/runtimes/manage` and `/runtimes/:id/{manage,defaults,install,update,auth/session}` back **Settings → External Runtimes (`/app/settings#runtimes`)**:
+- `POST /runtimes/:id/install` and `POST /runtimes/:id/update` execute only compiled-in official vendor recipes (never arbitrary user shell strings) and stream logs over SSE.
+- `POST /runtimes/:id/auth/session` launches only allowlisted official CLI `login`/`logout` subcommands in a scoped PTY (never a general interactive shell). Set `MYAAW_RUNTIME_MANAGEMENT=0` to disable host install/update/login actions (`403`) while keeping read-only status and global defaults enabled.
+- `PUT /runtimes/:id/defaults` stores per-runtime defaults and a write-only masked global `api_key` in `controlplane.db` (`runtime_defaults`), with optional `apply_to_agents: true` to propagate changes to existing agents using that runtime.
+
+```bash
+curl http://localhost:9000/runtimes -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "runtimes": [
+    {
+      "id": "myaaw",
+      "type": "myaaw",
+      "label": "Myaaw (Built-in)",
+      "installed": true,
+      "version": "built-in"
+    },
+    {
+      "id": "antigravity",
+      "type": "acp",
+      "label": "Google Antigravity (agy)",
+      "default_command": "agy",
+      "default_args": ["acp"],
+      "installed": true,
+      "binary_path": "/Users/you/.local/bin/agy",
+      "version": "1.5.17"
+    }
+  ]
+}
+```
 
 ### Capabilities catalog
 
@@ -323,6 +385,16 @@ the 200-character preview and `args` the full raw JSON. Answer with
 `POST /agents/:name/approvals/:id/decision`; the endpoint works for requests
 raised by a sub-agent even after the originating chat stream closed.
 
+Each running agent also emits `agent.activity` immediately upon connecting (as
+an initial snapshot) and whenever any turn starts or finishes across chat,
+Kanban, group, Telegram, Discord, or cron — powering live working/idle status
+indicators (e.g. on the Cockpit Teams diagram):
+
+```text
+event: agent.activity
+data: {"agent":"myfriend","active_runs":1,"busy":true,"channel":"api","scope":"kanban:proj-1:12","trigger":"kanban","at":"2026-11-06T18:03:00.120Z"}
+```
+
 `EventSource` cannot send a POST body, so use `fetch` with `ReadableStream`:
 
 ```js
@@ -403,19 +475,19 @@ See [Tool Approvals](../agents/approvals.md) for fields, grant scopes, and per-c
 
 ## 6. Filesystem
 
-Virtual roots are `/home`, `/user`, `/skills`, and `/jobs`. `/user` holds content the person using the agent provided, such as files and images attached in chat (`/user/uploads/<conversation>/<message>/`). Paths outside those roots, other agents, traversal, and symlink escapes are rejected.
+Virtual roots are `/home`, `/user`, `/skills`, and `/jobs` — plus `/project` when `conversation_id` is passed and that conversation has an attached host working directory (see [Section 24](#24-workspace-and-source-control)). `/user` holds content the person using the agent provided, such as files and images attached in chat (`/user/uploads/<conversation>/<message>/`). Paths outside those roots, other agents, traversal, symlink escapes, cross-root renames, and mutations inside `/project/.git` are rejected.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/agents/:name/fs?path=/home` | list a directory (`path` empty → the virtual roots) |
-| `GET` | `/agents/:name/fs/read?path=/home/AGENTS.md` | read a text file |
-| `POST` | `/agents/:name/fs/write` | write `{path, content}` |
-| `POST` | `/agents/:name/fs/mkdir` | create `{path}` |
-| `POST` | `/agents/:name/fs/rename` | `{from, to}` |
-| `DELETE` | `/agents/:name/fs?path=...&recursive=true` | delete a file or directory |
-| `GET` | `/agents/:name/fs/raw?path=...` | stream the raw bytes (images, video, audio, PDF, any binary) |
-| `POST` | `/agents/:name/fs/sign` | sign up to 200 media paths for a short-lived `/fs/raw` URL: `{"paths":[...]}` → `{expires_at, urls:{path:"exp=…&sig=…"}}` |
-| `GET` | `/agents/:name/fs/search?q=milk&path=/home` | search text |
+| `GET` | `/agents/:name/fs?path=/home&conversation_id=` | list a directory (`path` empty → the virtual roots) |
+| `GET` | `/agents/:name/fs/read?path=/home/AGENTS.md&conversation_id=` | read a text file |
+| `POST` | `/agents/:name/fs/write` | write `{path, content, conversation_id?}` |
+| `POST` | `/agents/:name/fs/mkdir` | create `{path, conversation_id?}` |
+| `POST` | `/agents/:name/fs/rename` | `{from, to, conversation_id?}` |
+| `DELETE` | `/agents/:name/fs?path=...&recursive=true&conversation_id=` | delete a file or directory |
+| `GET` | `/agents/:name/fs/raw?path=...&conversation_id=` | stream the raw bytes (images, video, audio, PDF, any binary) |
+| `POST` | `/agents/:name/fs/sign` | sign up to 200 media paths for a short-lived `/fs/raw` URL: `{"paths":[...], "conversation_id?":""}` → `{expires_at, urls:{path:"exp=…&sig=…"}}` |
+| `GET` | `/agents/:name/fs/search?q=milk&path=/home&conversation_id=` | search text |
 
 Editing an agent's instructions:
 
@@ -663,7 +735,7 @@ List response:
 
 Rules:
 
-- Built-in tools (`bash`, `filesystem`, `cron`, `execute_python` with alias `python`, `provider`, `subagent`, `contact`, `a2a_input`) can only be enabled or disabled.
+- Built-in tools (`a2a_auth_request`, `a2a_contact` with alias `contact`, `a2a_input`, `bash`, `computer`, `cron`, `extra_messages`, `filesystem`, `provider`, `python` with alias `execute_python`, `subagent`) can only be enabled or disabled.
 - Custom tool `name` and MCP server `name` must be unique; duplicates return `409`.
 - `schema` is optional for custom tools; omit it to let the loader discover it via `--schema`. Sending `"schema": null` on `PATCH` removes an inline schema. A present inline schema is returned in list/create/patch responses.
 - A provided schema must follow the OpenAI function format from the tools docs: valid JSON, `"type": "function"`, and a `function.name` matching the tool name.
@@ -813,7 +885,7 @@ Use `POST /providers/models` with `{ "type": "openai_chatgpt", "auth_mode": "oau
 
 ## 12. Config
 
-`GET /agents/:name/config` returns providers, channels, bot settings, heartbeat, cron, transcriber, synthesizer, and observability with all secrets masked.
+`GET /agents/:name/config` returns `runtime`, providers, channels, bot settings, heartbeat, cron, transcriber, synthesizer, observability, and approvals with all secrets masked.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -822,13 +894,17 @@ Use `POST /providers/models` with `{ "type": "openai_chatgpt", "auth_mode": "oau
 | `POST` | `/agents/:name/config/reset` | restore the whole `config.json` to the template (resets providers and channels too) |
 | `PATCH` | `/agents/:name/config/reset` | reset only the named bot fields and sections |
 
-`PATCH /config` covers `bot` (`type`, `owner_ids`, and every tuning field), `heartbeat` (`active`, `channel`, `to`, `thread_id`, `session_id`, `chat_type`, `every`), `cron.active`, `transcriber`, `synthesizer`, and `observability`. Omitted fields are left untouched, so a key is never deleted:
+`PATCH /config` covers `runtime`, `bot` (`type`, `owner_ids`, and every tuning field), `heartbeat` (`active`, `channel`, `to`, `thread_id`, `session_id`, `chat_type`, `every`), `cron.active`, `transcriber`, `synthesizer`, `observability`, and `approvals`. Omitted fields are left untouched, so a key is never deleted:
 
 ```bash
 curl -X PATCH http://localhost:9000/agents/myfriend/config \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"bot":{"type":"public","max_iterations":50},"heartbeat":{"active":false}}'
 ```
+
+### Runtime settings
+
+`GET /agents/:name/config` always includes a merged `runtime` view (`type`, `preset`, `command`, `args`, `working_dir`, `additional_dirs`, `model`, `thinking_level`, `session_mode`, `auth_source`, `api_key_env`, masked `api_key`, `permission_mode`, `mcp_bridge`, `idle_timeout_seconds`, and `capabilities`). `PATCH /agents/:name/config` validates the updated `runtime` block against `bot.type` (for example rejecting `bot.type: "public"` with `auth_source: "cli_login"`). Sending an empty `runtime.api_key` keeps any stored key. See [External Agent Runtimes](../agents/external-agents.md).
 
 `PATCH /config/reset` takes the same section names and restores them from the template. Every section accepts `true` for the whole section, `[]` for the same thing, or a list of field names; `false` leaves it alone. So `{"bot": []}` resets the whole bot section, `{"bot": ["type"]}` resets one bot field, and `{"heartbeat": ["every"], "approvals": ["mode"]}` resets two fields in two sections. The heartbeat fields are `active`, `channel`, `to`, `thread_id`, `session_id`, `chat_type`, and `every`. Providers and channels are not touched by this variant.
 
@@ -882,11 +958,13 @@ turning recording on: the trace database is opened once per process.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/agents/:name/conversations?search=&limit=&offset=` | paginated conversation list (`pinned`, `unfiled`, `folder`, `channel` filters) |
+| `GET` | `/agents/:name/conversations?search=&limit=&offset=&working_dir=` | paginated conversation list (`pinned`, `unfiled`, `folder`, `channel`, `working_dir` filters) |
+| `POST` | `/agents/:name/conversations` | create an empty conversation `{title?, working_dir?, folder_id?}` |
 | `GET` | `/agents/:name/conversations/activity?from=&to=` | per-day conversation counts for the dashboard activity map |
-| `GET` | `/agents/:name/conversations/:id?limit=&offset=` | conversation with a page of messages |
+| `GET` | `/agents/:name/conversations/projects?search=&limit=&offset=` | paginated list of unique attached `working_dir` projects `{projects, total, limit, offset, has_more}` with chat count, latest session, `exists`, and `has_git` |
+| `GET` | `/agents/:name/conversations/:id?limit=&offset=` | conversation with a page of messages (includes `working_dir`, `working_dir_exists`, `has_git`, `git_branch`) |
 | `GET` | `/agents/:name/conversations/:id/attachments?limit=&offset=&kind=` | every file in the conversation, deduplicated by path |
-| `PATCH` | `/agents/:name/conversations/:id` | rename `{title}` |
+| `PATCH` | `/agents/:name/conversations/:id` | update `{title?, working_dir?}` (`working_dir` can only be attached once; changing or clearing an already-attached folder returns `409 Conflict` — start a new chat instead) |
 | `DELETE` | `/agents/:name/conversations/:id` | delete a conversation |
 | `PUT` | `/agents/:name/conversations/:id/pin` | pin or unpin `{pinned}` |
 | `PUT` | `/agents/:name/conversations/:id/folder` | move into a folder, or to Recents with `{"folder_id": null}` |
@@ -927,7 +1005,7 @@ administration, but a chat run always uses the configured control-plane user,
 so the agent's ownership check can still return `403` for a session created by
 someone else.
 
-**Create.** There is no explicit create endpoint: call chat without `conversation_id` and use the `conversation_id` returned in the response.
+**Create.** Call `POST /agents/:name/conversations` to pre-create a conversation (for example, to attach a `working_dir` before the first message), or call chat without `conversation_id` and use the `conversation_id` returned in the response. Every conversation summary and detail row also includes optional `working_dir`, `working_dir_exists`, and `has_git` fields when a project folder is attached; conversation detail and create responses additionally include `git_branch` (branch name or 7-character detached HEAD hash) when `has_git` is true.
 
 ### List
 
@@ -1018,7 +1096,7 @@ curl "http://localhost:9000/agents/myfriend/conversations/conv-id/attachments?li
 | Field | Meaning |
 |---|---|
 | `path` | virtual path (`/home/…` for agent files, `/user/uploads/…` for user uploads) |
-| `kind` | rendering kind: `image`, `video`, `audio`, `pdf`, or `file`; derived from the MIME type or extension when an older entry has none |
+| `kind` | rendering kind: `image`, `video`, `audio`, `pdf`, `file`, or `project`; derived from the MIME type or extension when an older entry has none |
 | `origin` | `agent` for delivered files, `user` for uploads |
 | `message_id` | transcript entry id that carried the file, when stored |
 | `message_index` | position of that entry in the whole transcript, used by "Show in chat" |
@@ -1027,8 +1105,9 @@ curl "http://localhost:9000/agents/myfriend/conversations/conv-id/attachments?li
 - `limit` defaults to 50 and never exceeds 200; `offset` walks the deduplicated
   list from the oldest entry. Pages never overlap because the order is stable
   (`created_at`, then `message_index`).
-- `kind` is a comma-separated filter over the rendering kinds. `documents`
-  expands to `pdf,file`; any unknown value is a `400`.
+- `kind` is a comma-separated filter over the rendering kinds (`image`, `video`,
+  `audio`, `pdf`, `file`, `project`). `documents` expands to `pdf,file`, and
+  `projects` aliases `project`; any unknown value is a `400`.
 - `total` counts every file after deduplication **and** kind filtering, not the
   size of this page. A client can request `limit=1` just to read `total` (the
   dashboard badge does this) and still get the full count; `has_more` only says
@@ -1532,6 +1611,7 @@ An agent that has never recorded a run returns an empty summary (`runs: 0`) inst
 | Chat | `POST /agents/:name/chat`, `POST /agents/:name/chat/stream`, `POST /agents/:name/chat/stop`, `GET /agents/:name/chat/runs`, `GET /agents/:name/chat/run/:id/stream`, `GET /events`, `GET /agents/:name/events` |
 | Approvals | `GET /agents/:name/approvals`, `POST /agents/:name/approvals/:id/decision`, `DELETE /agents/:name/approvals/grants`, `DELETE /agents/:name/approvals/grants/:key`, `DELETE /agents/:name/approvals/grants/:key/sessions/:conversation` |
 | Files | `GET/DELETE /agents/:name/fs`, `GET /fs/raw`, `POST /fs/sign`, `GET /fs/read`, `GET /fs/search`, `POST /fs/write`, `POST /fs/mkdir`, `POST /fs/rename` |
+| Workspace | `GET /workspace/roots`, `GET /workspace/browse`, `POST /agents/:name/workspace/mkdir` |
 | Context | `GET /agents/:name/context`, `GET /context/file?path=`, `PUT /context/file` |
 | Skills | `GET /agents/:name/skills`, `POST /skills/:skill/install`, `GET /skills/builtin/:skill`, `GET /skills/builtin/:skill/file?path=`, `GET /skills/:skill`, `GET /skills/:skill/file?path=`, `PATCH /skills/:skill`, `DELETE /skills/:skill`, `DELETE /skills/:skill/config` |
 | Tools | `GET /agents/:name/tools`, `POST /tools/custom`, `POST /tools/mcp`, `PATCH /tools/builtin/:tool`, `PATCH /tools/custom/:tool`, `PATCH /tools/mcp/:tool`, `DELETE /tools/custom/:tool`, `DELETE /tools/mcp/:tool` |
@@ -1539,17 +1619,20 @@ An agent that has never recorded a run returns an empty summary (`runs: 0`) inst
 | Providers | `GET/POST /providers`, `PUT/DELETE /providers/:id`, `POST /providers/default`, `POST /providers/models`, `GET /providers/:id/models`, `GET /models/capabilities` |
 | Channels | `GET /channels`, `PUT/DELETE /channels/:channel` |
 | Config | `GET /config`, `PATCH /config`, `POST /config/reset`, `PATCH /config/reset` |
-| Conversations | `GET /conversations?search=&pinned=&unfiled=&folder=&channel=`, `GET /conversations/activity?from=&to=`, `GET /conversations/:id`, `GET /conversations/:id/attachments?limit=&offset=&kind=`, `PATCH /conversations/:id`, `DELETE /conversations/:id`, `PUT /conversations/:id/pin`, `PUT /conversations/:id/folder`, `POST /conversations/:id/read`, `POST /conversations/:id/interactions` |
+| Conversations | `GET/POST /conversations`, `GET /conversations/activity?from=&to=`, `GET /conversations/projects`, `GET/PATCH/DELETE /conversations/:id`, `GET /conversations/:id/attachments?limit=&offset=&kind=`, `PUT /conversations/:id/pin`, `PUT /conversations/:id/folder`, `POST /conversations/:id/read`, `POST /conversations/:id/interactions` |
+| Git | `GET /conversations/:id/git/status`, `GET /git/log`, `GET /git/diff`, `GET /git/diffs`, `GET /git/commits/:hash`, `POST /git/stage`, `POST /git/unstage`, `POST /git/discard`, `POST /git/commit`, `GET /git/branches`, `POST /git/checkout`, `POST /git/fetch`, `POST /git/pull`, `POST /git/push`, `GET/POST /git/stashes`, `POST /git/stashes/apply`, `POST /git/stashes/pop`, `POST /git/stashes/drop` |
 | Chat folders | `GET /chat-folders`, `POST /chat-folders`, `PATCH /chat-folders/:folder`, `DELETE /chat-folders/:folder` |
+| Terminal | `GET/POST /terminal`, `GET /terminal-stream?ids=`, `GET/DELETE /terminal/:id`, `GET /terminal/:id/stream`, `POST /terminal/:id/input`, `POST /terminal/:id/resize`, `POST /terminal/:id/heartbeat` |
 | Logs | `GET /logs`, `GET /logs/stream` |
 | Server | `GET /server/status`, `POST /server/start`, `POST /server/stop`, `POST /server/restart` |
 | Cron | `GET/POST /cron`, `DELETE /cron/:id`, `POST /cron/:id/run`, `GET /cron/:id/history` |
 | Observability | `GET /observability/summary`, `GET /observability/sessions`, `GET /observability/sessions/:id`, `GET /observability/sessions/:id/stats`, `GET /observability/runs`, `GET /observability/runs/:id`, `DELETE /observability/runs` |
 | Backups | `GET/POST /backups`, `GET/DELETE /backups/:name`, `POST /backups/:name/restore` |
 | Groups | `GET/POST /groups`, `GET/PATCH/DELETE /groups/:id`, `POST/DELETE /groups/:id/messages`, `POST /groups/:id/interactions`, `POST /groups/:id/stop`, `POST /groups/:id/continue`, `GET /groups/:id/stream` |
+| Settings | `GET /settings`, `PATCH /settings` |
 | System | `GET /health`, `GET /docs/*` |
 
-All `/agents/...` paths are prefixed with `/agents/:name`. `GET /capabilities`, `GET /models/capabilities`, `POST /providers/models`, `/skills/builtin/*`, `/backups`, and `/groups` are the routes outside an agent: the first three let a dashboard build and check an agent before it exists or render the model picker, the built-in skills are embedded in the binary, `/backups` is host-level because one archive can hold every agent plus the registry, and `/groups` coordinates multi-agent rooms across agents.
+All `/agents/...` paths are prefixed with `/agents/:name`. `GET /capabilities`, `GET /models/capabilities`, `POST /providers/models`, `/skills/builtin/*`, `/backups`, `/groups`, and `/settings` are the routes outside an agent: the first three let a dashboard build and check an agent before it exists or render the model picker, the built-in skills are embedded in the binary, `/backups` is host-level because one archive can hold every agent plus the registry, `/groups` coordinates multi-agent rooms across agents, and `/settings` syncs dashboard UI preferences (including Bots sidebar sections) across devices.
 
 ## 19. Errors
 
@@ -1588,15 +1671,16 @@ The flag exists because the launchd/systemd units carry no environment of their 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/agents/:name/terminal` | `{enabled}` probe |
-| `POST` | `/agents/:name/terminal` | open a shell, body `{cols, rows}`, returns `{id, shell, cwd, cols, rows}` |
+| `POST` | `/agents/:name/terminal` | open a shell, body `{cols, rows, cwd?, conversation_id?}`, returns `{id, shell, cwd, cols, rows}` |
+| `GET` | `/agents/:name/terminal-stream?ids=a,b` | multiplexed SSE (`text/event-stream`) streaming base64 PTY chunks `{id, data?, closed?}` for multiple sessions over one connection (1.5 s heartbeat ping) |
 | `GET` | `/agents/:name/terminal/:id` | describe a live session; this is the reattach probe |
-| `GET` | `/agents/:name/terminal/:id/stream` | chunked `application/octet-stream` with the PTY output |
+| `GET` | `/agents/:name/terminal/:id/stream` | chunked `application/octet-stream` with raw PTY output for one session |
 | `POST` | `/agents/:name/terminal/:id/input` | raw body bytes are written to the PTY |
 | `POST` | `/agents/:name/terminal/:id/resize` | `{cols, rows}` |
 | `POST` | `/agents/:name/terminal/:id/heartbeat` | refresh the idle clock while the tab is open |
 | `DELETE` | `/agents/:name/terminal/:id` | kill the shell (idempotent) |
 
-The session is a real PTY running `$SHELL` as the **same OS user as `myaaw api`**, with `TERM=xterm-256color`, `MYAAW_AGENT=<name>`, and the working directory set to `~/.myaaw/agents/<agent>/home`. It is not sandboxed by the agent's tool approvals. Sessions live in memory, are capped at two per agent, and survive a dropped stream: the shell keeps running for a **five minute grace window** so a reload or a trip to another page can reattach with `GET /agents/:name/terminal/:id`. One goroutine reads the PTY and fans out to at most one stream, so attaching again supersedes the reader a dead page left behind, and up to 256 KiB printed while no stream was attached is replayed on the next attach. Anything untouched for the whole window is reaped, a detached shell yields its slot to a new connection, and `DELETE` kills one immediately.
+The session is a real PTY running `$SHELL` as the **same OS user as `myaaw api`**, with `TERM=xterm-256color`, `MYAAW_AGENT=<name>`, and the working directory set to the requested `cwd`, the conversation's attached working directory (when `conversation_id` is passed), or `~/.myaaw/agents/<agent>/home` by default. It is not sandboxed by the agent's tool approvals. Sessions live in memory, are capped at **eight concurrent shells per agent**, and survive a dropped stream: the shell keeps running for a **five minute grace window** so a reload or a trip to another page can reattach with `GET /agents/:name/terminal/:id`. One goroutine reads the PTY and fans out to at most one stream, so attaching again supersedes the reader a dead page left behind, and up to 256 KiB printed while no stream was attached is replayed on the next attach. Multi-tab dashboards subscribe to `GET /agents/:name/terminal-stream?ids=...` so up to 8 shells share a single HTTP/1.1 connection without starving keystrokes or API calls. Anything untouched for the whole window is reaped, a detached shell yields its slot to a new connection, and `DELETE` kills one immediately.
 
 ```bash
 # Open, then read the stream in one terminal and type into it from another
@@ -1644,7 +1728,7 @@ Host-level multi-agent chat rooms coordinated by the control plane. Rooms, membe
 | `GET` | `/groups` | list groups sorted by `updated_at` descending (`{"groups": [...]}`) |
 | `POST` | `/groups` | create a group → `201` `Group` |
 | `GET` | `/groups/:id?limit=&offset=&before_id=` | fetch group metadata, a page of messages, and live `run_state` |
-| `PATCH` | `/groups/:id` | update `name`, `description`, `members`, `discussion_mode`, or `max_turns` |
+| `PATCH` | `/groups/:id` | update `name`, `description`, `members`, `discussion_mode`, `max_turns`, display flags, or attach an initial `working_dir` (`409` if changing/clearing an already-attached folder) |
 | `DELETE` | `/groups/:id` | stop any active run, close SSE subscribers, and delete the group (`{"deleted": true}`) |
 | `DELETE` | `/groups/:id/messages` | stop any active run, clear messages, reset member cursors/sessions (`{"cleared": true}`) |
 | `POST` | `/groups/:id/messages` | send a user message and start (or interrupt) orchestration → `202` `{"message", "run_state"}` |
@@ -1664,7 +1748,9 @@ Host-level multi-agent chat rooms coordinated by the control plane. Rooms, membe
   - `members`: required array of at least 1 initialized agent name (deduplicated preserving order; unknown agents return `400`).
   - `discussion_mode`: `"autonomous"` (default), `"all"`, or `"mention"`.
   - `max_turns`: optional, defaults to `8` when omitted or `0`, allowed range `1`–`50`.
-- **Update (`PATCH /groups/:id`)**: all fields are optional pointers; omitted fields stay unchanged. Updating `members` preserves `last_seen_message_id` and `conversation_id` for existing members while new members start empty.
+  - `working_dir`: optional host project directory validated by `workspaceguard`. When set, `Group` and `GroupSummary` responses also include hydrated `working_dir_exists`, `has_git`, and `git_branch` fields, and every orchestrated member turn receives `working_dir` in `/api/chat/stream`.
+- **Update (`PATCH /groups/:id`)**: all fields are optional pointers; omitted fields stay unchanged. Updating `members` preserves `last_seen_message_id` and `conversation_id` for existing members while new members start empty. `working_dir` can be attached once; attempting to change or clear an already-attached folder returns `409 Conflict`.
+- **Shared project Files, Git, and Terminal**: pass `group:<group_id>` as `conversation_id` (query param on `/agents/:name/fs*`, path param on `/agents/:name/conversations/:id/git/*`, or body field on `POST /agents/:name/terminal`) to reuse the exact same workspace endpoints for a group's attached `working_dir`.
 - **Send message (`POST /groups/:id/messages`)**: accepts `{text, reply_to_id?, quotes?, images?, files?}`. Requires non-empty trimmed `text`, or at least one entry in `images` or `files` (`400` otherwise). When `reply_to_id` is supplied, it must reference an existing message in the same group (`400` otherwise). The authenticated control-plane `user_id` is injected automatically when forwarding turns to agent daemons.
 - **Pagination (`GET /groups/:id`)**:
   - `limit`: optional page size (`0` or omitted returns all messages for backwards compatibility; capped at `500`).
@@ -1809,3 +1895,134 @@ Immediately upon connecting, the control plane emits a `status` snapshot with th
 | `turn_end` | `{"group_id","agent","turn","max_turns","message_id","stopped","passed","done_signal"}` | After each agent turn finishes, passes (`[PASS]`), or fails |
 | `run_end` | `{"group_id","reason","turn_count","max_turns","paused","run_state"}` | When the orchestration loop ends (`completed`, `max_turns`, `stopped`, `interrupted`, `no_online_members`, or `error`) |
 | `error` | `{"group_id","agent"?,"error"}` | On offline/unreachable agent skip or upstream agent stream error |
+
+
+## 24. Workspace and Source Control
+
+Optional per-chat working directory (`working_dir`) support lets a conversation attach a host folder on the machine running `myaaw api`, browse/edit files under the virtual `/project` root, run multi-tab terminals in that directory, and perform Git Source Control actions from the dashboard.
+
+### Host directory picker
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/workspace/roots?agent=` | host identity and shortcut directories (`HOME`, optional agent workspace, allowed roots) |
+| `GET` | `/workspace/browse?agent=&path=&hidden=` | list safe subdirectories under an allowed host directory |
+| `POST` | `/agents/:name/workspace/mkdir` | create a new empty folder `{parent, name}` inside an allowed host directory (`201 {path}`) |
+
+- All paths are validated through `workspaceguard` (rejects relative paths, symlinks escaping allowed roots, system roots such as `/`, `/etc`, `/usr`, `/System`, `/var`, `/proc`, `/sys`, sensitive dotfiles such as `.ssh`/`.gnupg`/`.aws`, and other agents' `.myaaw` state).
+- `GET /workspace/roots` returns the agent's `Agent Workspace` first and `Agent Projects` second, followed by readable host shortcuts (`Development`, `Projects`, `Code`, `Workspace`, `Home`; `Desktop` and `Documents` are omitted from default shortcuts). Both `GET /workspace/roots` and `GET /workspace/browse` skip OS-restricted or unreadable directories.
+- Optional allowlist / opt-out via `MYAAW_WORKSPACE_ROOTS` (path-list separated) and `MYAAW_ALLOW_HOST_DIRS=0`.
+
+### Per-conversation Git Source Control
+
+All routes below operate on the Git repository attached to conversation `:id` (requiring conversation ownership and a valid Git worktree; serialized per repository with a mutex, `GIT_TERMINAL_PROMPT=0`, and credential scrubbing on errors/output).
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/agents/:name/conversations/:id/git/status` | branch, upstream, ahead/behind counts, and changed/staged/untracked files |
+| `GET` | `/agents/:name/conversations/:id/git/log?limit=&offset=` | paginated commit history `{commits, limit, offset, has_more}` |
+| `GET` | `/agents/:name/conversations/:id/git/diff?path=&staged=&untracked=&commit=` | unified diff for one changed file or one file in a historical commit |
+| `GET` | `/agents/:name/conversations/:id/git/diffs?scope=&commit=` | aggregated multi-file diff (`scope=all\|staged\|unstaged` or `commit=<hash>`) |
+| `GET` | `/agents/:name/conversations/:id/git/commits/:hash` | commit metadata and changed file list |
+| `POST` | `/agents/:name/conversations/:id/git/stage` | stage `{paths?, all?}` |
+| `POST` | `/agents/:name/conversations/:id/git/unstage` | unstage `{paths?, all?}` |
+| `POST` | `/agents/:name/conversations/:id/git/discard` | discard unstaged edits `{paths?, all?, include_untracked?}` (never removes gitignored files) |
+| `POST` | `/agents/:name/conversations/:id/git/commit` | create or amend a commit `{message, amend?}` |
+| `GET` | `/agents/:name/conversations/:id/git/branches` | list local and remote branches |
+| `POST` | `/agents/:name/conversations/:id/git/checkout` | switch to or create a branch `{branch, create?, from?}` |
+| `POST` | `/agents/:name/conversations/:id/git/fetch` | run `git fetch --prune` |
+| `POST` | `/agents/:name/conversations/:id/git/pull` | run `git pull --ff-only` |
+| `POST` | `/agents/:name/conversations/:id/git/push` | push active branch `{set_upstream?}` |
+| `GET` | `/agents/:name/conversations/:id/git/stashes` | list stashes `{stashes: [...]}` |
+| `POST` | `/agents/:name/conversations/:id/git/stashes` | save stash `{message?, include_untracked?}` |
+| `POST` | `/agents/:name/conversations/:id/git/stashes/apply` | apply stash `{ref?}` without dropping |
+| `POST` | `/agents/:name/conversations/:id/git/stashes/pop` | apply and remove stash `{ref?}` |
+| `POST` | `/agents/:name/conversations/:id/git/stashes/drop` | permanently drop stash `{ref}` |
+
+## 25. Dashboard Settings
+
+Dashboard preferences are stored in `~/.myaaw/controlplane/controlplane.db` (`settings` table, `data_json` column) so appearance, behavior, and Bots sidebar organization stay in sync across browsers and devices.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/settings` | return the normalized `Settings` object |
+| `PATCH` | `/settings` | merge a partial `SettingsPatch`, normalize, persist, and return the updated `Settings` |
+
+### Key fields
+
+- **Appearance & Shell:** `locale` (`"en"` | `"id"`), `theme_mode` (`"light"` | `"dark"` | `"system"`), `theme`, `density` (`"comfortable"` | `"compact"`), `text_scale` (`100`–`125`), `reduce_motion`, `shell_mode` (`"bots"` | `"studio"` | `"focus"` | `"classic"`), `focus_agent`, `show_host_badge`, `show_connection_badge`, `show_run_mascot`, `show_app_nav_rail` (defaults to `false` and applies in Bots, Studio, and Classic modes). When the mini sidebar is hidden, the sidebar provides the profile dropdown in every shell mode.
+- **Chat & Speech:** `send_key` (`"enter"` | `"mod-enter"`), `auto_scroll`, `steps` (`"summary"` | `"expanded"`), `keep_drafts`, `queue_messages`, `interrupt_on_send` (mutually exclusive with `queue_messages`), `speak_responses`, `speech_rate` (`0.75`–`1.5`), `speech_lang`, `speech_voice`, `dictation_lang`.
+- **Notifications:** `notify_enabled`, `notify_browser`, `notify_sound`, `notify_volume` (`0`–`1`).
+- **Bots Mode Sidebar (`bots_sidebar`):** persists custom mixed sections (Agents + Groups) and section ordering across devices.
+
+```bash
+curl -X PATCH http://localhost:9000/settings \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "bots_sidebar": {
+      "section_order": ["sec_work", "groups", "agents"],
+      "sections": [
+        {
+          "id": "sec_work",
+          "name": "Work",
+          "items": [
+            {"kind": "agent", "id": "myaagy"},
+            {"kind": "group", "id": "grp_123"}
+          ]
+        }
+      ]
+    }
+  }'
+```
+
+#### `bots_sidebar` normalization rules
+- **Default:** `{"section_order": ["groups", "agents"], "sections": []}`.
+- **Reserved IDs:** `"groups"`, `"agents"`, and `"unread"` cannot be used as custom section IDs (`"unread"` is virtual and always pinned at the top by the dashboard).
+- **1 item = 1 section:** each `{"kind": "agent"|"group", "id": "..."}` reference may appear in at most one custom section; duplicates are pruned (first occurrence wins). Items not listed in any custom section belong to their built-in section (`groups` or `agents`).
+- **Order repair:** `section_order` is deduplicated, drops unknown IDs, and appends any missing built-in (`groups`, `agents`) or custom section IDs so no section is ever lost.
+- **Limits:** up to `30` custom sections, section IDs and names capped at `64` characters. Per-device collapse state is stored client-side in `localStorage`.
+
+## 26. Cockpit (Teams & Kanban)
+
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v12). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+
+### Team endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/cockpit/teams` | return the active Team graph (`diagram_id`, `default_max_concurrent_cards`, `nodes`, and `edges`) |
+| `PATCH` | `/cockpit/teams/settings` | update team-wide settings (`default_max_concurrent_cards`, `1–50`, default `8`) — takes effect live without restart |
+| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`display_name` max 20 chars, `description` max 160 chars, `x`, `y`, `instructions` max 2000 chars, `max_concurrent_cards` where `0` follows team default or `1–50`) |
+| `DELETE` | `/cockpit/teams/nodes/:nodeId` | remove an agent node and its incident edges (root `user` cannot be deleted) |
+| `PATCH` | `/cockpit/teams/layout` | persist `{nodes: [{id, x, y}]}` canvas coordinates in bulk |
+| `POST` | `/cockpit/teams/edges` | create a directed delegation edge `{parent, child, label?, hint?}` (DAG-validated; `label` max 20 chars, `hint` max 280 chars) |
+| `PATCH` | `/cockpit/teams/edges/:edgeId` | update an edge's `label` (max 20 chars) or `hint` (max 280 chars) |
+| `DELETE` | `/cockpit/teams/edges/:edgeId` | remove a delegation edge |
+
+### Kanban endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/cockpit/kanban/overview` | lightweight global Kanban overview (`counts` with `total_projects`, `active_cards`, `attention_cards`, `status_counts`; top compact `spotlight_cards` via `?spotlight_limit=`; live `run_states`) |
+| `GET` | `/cockpit/kanban/projects` | list Kanban projects (including seeded default `General`) with card status counts; supports `?q=`, `?limit=`, `?offset=`, `?include_id=`, returning `{projects, total, limit, offset, has_more}` |
+| `POST` | `/cockpit/kanban/projects` | create a Kanban project `{name, description?, working_dir?, color?}` |
+| `GET` | `/cockpit/kanban/projects/:projectId` | fetch project board (`project`, `cards`, `pagination`, cross-filtered `facets`, and live `run_states` including `pending_approvals`); supports `?status=`, `?exclude_outcomes=`, `?priority=`, `?assignee=`, `?q=`, `?sort=`, `?dir=`, `?limit=`, `?offset=`, `?per_status_limit=`, `?compact=` |
+| `PATCH` | `/cockpit/kanban/projects/:projectId` | update project metadata or `working_dir` |
+| `DELETE` | `/cockpit/kanban/projects/:projectId` | delete a non-default project and its cards |
+| `POST` | `/cockpit/kanban/projects/:projectId/cards` | create a card `{title, description?, criteria?, assignee?, status?, priority?, parent_id?, blocked_by?, working_dir?}` (`priority`: `low` \| `medium` \| `high` \| `urgent`, default `medium`) |
+| `GET` | `/cockpit/kanban/cards/:cardId` | fetch card detail (`card`, `parent`, `subtasks`, `blocks`, `comments`, timestamped `status_history`, `triggers`, `run_state`) |
+| `PATCH` | `/cockpit/kanban/cards/:cardId` | update card fields, status, `priority`, assignee, dependencies, or artifacts |
+| `DELETE` | `/cockpit/kanban/cards/:cardId` | delete a card |
+| `POST` | `/cockpit/kanban/cards/:cardId/review` | submit review `{decision: "approve" \| "request_changes", feedback?}` on a `review` card |
+| `POST` | `/cockpit/kanban/cards/:cardId/comments` | append `{body, kind?: "note" \| "question" \| "answer", target_actor?}` |
+| `POST` | `/cockpit/kanban/cards/:cardId/dispatch` | manually trigger or re-run execution for the card's assignee |
+| `POST` | `/cockpit/kanban/cards/:cardId/stop` | cancel the active autonomous agent run for this card |
+
+### Real-time SSE, Parallel Execution & Shared Workspace
+
+- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes, `kanban.updated` whenever projects, cards, comments, or live `card.run_state` change, and `agent.activity` whenever any agent starts or finishes a turn (`busy`, `active_runs`, `channel`, `scope`, `trigger`).
+- **Live `CardRunState` (`run_states[cardId]` / `run_state`):** tracks `running`, `queued` (waiting behind the agent's effective parallel card cap), `agent`, `conversation_id` (populated immediately once the agent emits `event: conversation`), `trigger_type` (`assigned`, `unblocked`, `revision_requested`, `question`, `card_ready_for_review`, `origin_report`), `request_id`, `waiting_offline`, `retry_count`, `max_retries`, `next_retry_at`, `last_error`, and `pending_approvals`.
+- **Parallel per-agent execution:** cards run concurrently per agent in isolated sessions (`scope: "kanban:<project_id>:<seq>"`) up to `team_nodes.max_concurrent_cards` (when `> 0`) or `team_diagrams.default_max_concurrent_cards` (default **`8`**), while triggers for the same card are serialized. Raising either limit wakes queued cards immediately. Active triggers renew their SQLite lease via heartbeat and expire superseded pending triggers when a card moves to `review` or `done`.
+- **Working directory fallback:** when a Kanban project/card does not configure an explicit `working_dir`, the dispatcher lazily creates and attaches `~/.myaaw/shared/kanban/<project_id>` as the card conversation's `working_dir` (preserving each agent's own `home/workspace/`).
+- **Conversations visibility:** isolated Kanban card sessions use `scope: "kanban:<project_id>:<seq>"` and appear in the agent's conversation list alongside Telegram/Discord scopes so users can inspect full transcripts and resolve pending approvals from either Cockpit or Chat.

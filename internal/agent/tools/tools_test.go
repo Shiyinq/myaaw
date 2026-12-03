@@ -34,3 +34,27 @@ func TestSetEnvAppendsNewKey(t *testing.T) {
 		t.Errorf("unexpected value: %v", got)
 	}
 }
+
+func TestIsBuiltinEnabledContactAlias(t *testing.T) {
+	if isBuiltinEnabled("a2a_contact", map[string]bool{"contact": false}) {
+		t.Fatal("a2a_contact should follow legacy contact=false alias")
+	}
+	if !isBuiltinEnabled("a2a_contact", map[string]bool{"contact": false, "a2a_contact": true}) {
+		t.Fatal("explicit a2a_contact=true should take precedence over legacy contact=false")
+	}
+	if isBuiltinEnabled("contact", map[string]bool{"a2a_contact": false}) {
+		t.Fatal("contact lookup should follow a2a_contact=false")
+	}
+}
+
+func TestIsBuiltinEnabledPythonAlias(t *testing.T) {
+	if isBuiltinEnabled("python", map[string]bool{"execute_python": false}) {
+		t.Fatal("python should follow legacy execute_python=false alias")
+	}
+	if !isBuiltinEnabled("python", map[string]bool{"execute_python": false, "python": true}) {
+		t.Fatal("explicit python=true should take precedence over legacy execute_python=false")
+	}
+	if isBuiltinEnabled("execute_python", map[string]bool{"python": false}) {
+		t.Fatal("execute_python lookup should follow python=false")
+	}
+}
