@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 
 	"myaaw/internal/kanban"
@@ -9,6 +10,23 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 )
+
+func parseQueryInt(raw string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func parseQueryBool(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
 
 // cockpitTeamLayoutRequest is the JSON payload for PATCH /cockpit/teams/layout.
 type cockpitTeamLayoutRequest struct {
@@ -192,20 +210,49 @@ func (h *Handler) DeleteCockpitTeamEdge(c fiber.Ctx) error {
 
 // --- Cockpit Kanban Handlers ---
 
-// ListKanbanProjects lists all Kanban projects with card status counts.
+// GetKanbanOverview returns lightweight global Cockpit Kanban counts, top
+// spotlight cards, and live run states without loading full project boards.
+// @Summary      Get Kanban overview summary
+// @Tags         Cockpit
+// @Produce      json
+// @Security     BearerAuth
+// @Param        limit query int false "Max spotlight cards (default 12, max 50)"
+// @Success      200 {object} service.KanbanOverviewResponse
+// @Failure      401 {object} common.ErrorResponse
+// @Router       /cockpit/kanban/overview [get]
+func (h *Handler) GetKanbanOverview(c fiber.Ctx) error {
+	limit := parseQueryInt(c.Query("limit"))
+	overview, err := h.cockpit.GetKanbanOverview(limit)
+	if err != nil {
+		return mapCockpitError(c, err)
+	}
+	return c.JSON(overview)
+}
+
+// ListKanbanProjects lists Kanban projects with optional search and pagination.
 // @Summary      List Kanban projects
 // @Tags         Cockpit
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200 {object} map[string][]kanban.Project
+// @Param        q query string false "Search by project name, description, or working_dir"
+// @Param        limit query int false "Page size (0 = all projects)"
+// @Param        offset query int false "Pagination offset"
+// @Param        include_id query string false "Ensure this project ID is included on page 0"
+// @Success      200 {object} kanban.ProjectPage
 // @Failure      401 {object} common.ErrorResponse
 // @Router       /cockpit/kanban/projects [get]
 func (h *Handler) ListKanbanProjects(c fiber.Ctx) error {
-	projects, err := h.cockpit.ListProjects()
+	filter := kanban.ProjectFilter{
+		Search:    strings.TrimSpace(c.Query("q")),
+		Limit:     parseQueryInt(c.Query("limit")),
+		Offset:    parseQueryInt(c.Query("offset")),
+		IncludeID: strings.TrimSpace(c.Query("include_id")),
+	}
+	page, err := h.cockpit.ListProjectsPage(filter)
 	if err != nil {
 		return mapCockpitError(c, err)
 	}
-	return c.JSON(fiber.Map{"projects": projects})
+	return c.JSON(page)
 }
 
 // CreateKanbanProject creates a new Kanban project board.
@@ -231,16 +278,24 @@ func (h *Handler) CreateKanbanProject(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(p)
 }
 
-// GetKanbanProject returns a Kanban project board with cards and live run states.
+// GetKanbanProject returns a Kanban project board with cards, live run states,
+// server-computed facets, and pagination metadata.
 // @Summary      Get Kanban project board
 // @Tags         Cockpit
 // @Produce      json
 // @Security     BearerAuth
 // @Param        projectId path string true "Project ID"
 // @Param        status query string false "Filter by card status"
+// @Param        exclude_outcomes query bool false "Exclude failed and cancelled cards when status is empty"
 // @Param        priority query string false "Filter by card priority (low, medium, high, urgent)"
 // @Param        assignee query string false "Filter by assignee"
 // @Param        q query string false "Search query"
+// @Param        sort query string false "Sort field (updated_at, created_at, seq, title, status, priority, assignee)"
+// @Param        dir query string false "Sort direction (asc, desc)"
+// @Param        limit query int false "Page size (0 = all matching cards)"
+// @Param        offset query int false "Pagination offset"
+// @Param        per_status_limit query int false "Cap returned cards per status column (for Board view)"
+// @Param        compact query bool false "Return lightweight card summaries without description/criteria/result_summary"
 // @Success      200 {object} service.ProjectBoard
 // @Failure      401 {object} common.ErrorResponse
 // @Failure      404 {object} common.ErrorResponse
@@ -248,10 +303,17 @@ func (h *Handler) CreateKanbanProject(c fiber.Ctx) error {
 func (h *Handler) GetKanbanProject(c fiber.Ctx) error {
 	projectID := strings.TrimSpace(c.Params("projectId"))
 	filter := kanban.CardFilter{
-		Status:   kanban.Status(strings.TrimSpace(c.Query("status"))),
-		Priority: kanban.Priority(strings.ToLower(strings.TrimSpace(c.Query("priority")))),
-		Assignee: strings.TrimSpace(c.Query("assignee")),
-		Search:   strings.TrimSpace(c.Query("q")),
+		Status:          kanban.Status(strings.TrimSpace(c.Query("status"))),
+		ExcludeOutcomes: parseQueryBool(c.Query("exclude_outcomes")),
+		Priority:        kanban.Priority(strings.ToLower(strings.TrimSpace(c.Query("priority")))),
+		Assignee:        strings.TrimSpace(c.Query("assignee")),
+		Search:          strings.TrimSpace(c.Query("q")),
+		SortBy:          strings.TrimSpace(c.Query("sort")),
+		SortDir:         strings.TrimSpace(c.Query("dir")),
+		Limit:           parseQueryInt(c.Query("limit")),
+		Offset:          parseQueryInt(c.Query("offset")),
+		PerStatusLimit:  parseQueryInt(c.Query("per_status_limit")),
+		Compact:         parseQueryBool(c.Query("compact")),
 	}
 	board, err := h.cockpit.GetProjectBoard(projectID, filter)
 	if err != nil {

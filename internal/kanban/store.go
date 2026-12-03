@@ -124,15 +124,62 @@ func (s *Store) Close() error {
 
 // ListProjects returns all projects with per-status card counts and active assignees.
 func (s *Store) ListProjects() ([]Project, error) {
+	page, err := s.ListProjectsPage(ProjectFilter{})
+	if err != nil {
+		return nil, err
+	}
+	return page.Projects, nil
+}
+
+// ListProjectsPage returns a filtered, optionally paginated slice of Kanban
+// projects with per-status card counts and active assignees scoped only to the
+// returned project IDs.
+func (s *Store) ListProjectsPage(filter ProjectFilter) (ProjectPage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	rows, err := s.db.Query(`
+	if filter.Offset < 0 {
+		filter.Offset = 0
+	}
+	if filter.Limit < 0 {
+		filter.Limit = 0
+	}
+	if filter.Limit > 500 {
+		filter.Limit = 500
+	}
+
+	var (
+		conds []string
+		args  []any
+	)
+	if q := strings.ToLower(strings.TrimSpace(filter.Search)); q != "" {
+		pattern := "%" + q + "%"
+		conds = append(conds, "(LOWER(name) LIKE ? OR LOWER(description) LIKE ? OR LOWER(working_dir) LIKE ?)")
+		args = append(args, pattern, pattern, pattern)
+	}
+	whereClause := ""
+	if len(conds) > 0 {
+		whereClause = " WHERE " + strings.Join(conds, " AND ")
+	}
+
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM kanban_projects`+whereClause, args...).Scan(&total); err != nil {
+		return ProjectPage{}, err
+	}
+
+	query := `
 		SELECT id, name, description, working_dir, color, is_default, created_at, updated_at
-		FROM kanban_projects
-		ORDER BY is_default DESC, created_at ASC, id ASC`)
+		FROM kanban_projects` + whereClause + `
+		ORDER BY is_default DESC, created_at ASC, id ASC`
+	queryArgs := append([]any(nil), args...)
+	if filter.Limit > 0 {
+		query += ` LIMIT ? OFFSET ?`
+		queryArgs = append(queryArgs, filter.Limit, filter.Offset)
+	}
+
+	rows, err := s.db.Query(query, queryArgs...)
 	if err != nil {
-		return nil, err
+		return ProjectPage{}, err
 	}
 	defer rows.Close()
 
@@ -144,7 +191,7 @@ func (s *Store) ListProjects() ([]Project, error) {
 			isDefault int
 		)
 		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.WorkingDir, &p.Color, &isDefault, &p.CreatedAt, &p.UpdatedAt); err != nil {
-			return nil, err
+			return ProjectPage{}, err
 		}
 		p.IsDefault = isDefault != 0
 		p.CardCounts = map[string]int{}
@@ -153,60 +200,103 @@ func (s *Store) ListProjects() ([]Project, error) {
 		projects = append(projects, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(projects) == 0 {
-		return projects, nil
+		return ProjectPage{}, err
 	}
 
-	cRows, err := s.db.Query(`
-		SELECT project_id, status, COUNT(*)
-		FROM kanban_cards
-		GROUP BY project_id, status`)
-	if err != nil {
-		return nil, err
-	}
-	defer cRows.Close()
-	for cRows.Next() {
-		var (
-			projectID string
-			status    string
-			count     int
-		)
-		if err := cRows.Scan(&projectID, &status, &count); err != nil {
-			return nil, err
+	pageCount := len(projects)
+	if incID := strings.TrimSpace(filter.IncludeID); incID != "" && filter.Offset == 0 && strings.TrimSpace(filter.Search) == "" {
+		if _, ok := byID[incID]; !ok {
+			if incProject, incErr := loadProjectTx(s.db, incID); incErr == nil {
+				incProject.CardCounts = map[string]int{}
+				incProject.Assignees = []string{}
+				byID[incProject.ID] = len(projects)
+				projects = append(projects, incProject)
+			}
 		}
-		if idx, ok := byID[projectID]; ok {
-			projects[idx].CardCounts[status] = count
-			projects[idx].TotalCards += count
-		}
-	}
-	if err := cRows.Err(); err != nil {
-		return nil, err
 	}
 
-	aRows, err := s.db.Query(`
-		SELECT DISTINCT project_id, assignee
-		FROM kanban_cards
-		WHERE assignee != ''
-		ORDER BY project_id ASC, assignee ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer aRows.Close()
-	for aRows.Next() {
-		var projectID, assignee string
-		if err := aRows.Scan(&projectID, &assignee); err != nil {
-			return nil, err
+	if len(projects) > 0 {
+		const chunkSize = 400
+		for start := 0; start < len(projects); start += chunkSize {
+			end := start + chunkSize
+			if end > len(projects) {
+				end = len(projects)
+			}
+			chunk := projects[start:end]
+			placeholders := make([]string, len(chunk))
+			idArgs := make([]any, len(chunk))
+			for i, p := range chunk {
+				placeholders[i] = "?"
+				idArgs[i] = p.ID
+			}
+			inClause := strings.Join(placeholders, ",")
+
+			cRows, err := s.db.Query(`
+				SELECT project_id, status, COUNT(*)
+				FROM kanban_cards
+				WHERE project_id IN (`+inClause+`)
+				GROUP BY project_id, status`, idArgs...)
+			if err != nil {
+				return ProjectPage{}, err
+			}
+			for cRows.Next() {
+				var (
+					projectID string
+					status    string
+					count     int
+				)
+				if err := cRows.Scan(&projectID, &status, &count); err != nil {
+					_ = cRows.Close()
+					return ProjectPage{}, err
+				}
+				if idx, ok := byID[projectID]; ok {
+					projects[idx].CardCounts[status] = count
+					projects[idx].TotalCards += count
+				}
+			}
+			cErr := cRows.Err()
+			_ = cRows.Close()
+			if cErr != nil {
+				return ProjectPage{}, cErr
+			}
+
+			aRows, err := s.db.Query(`
+				SELECT DISTINCT project_id, assignee
+				FROM kanban_cards
+				WHERE project_id IN (`+inClause+`) AND assignee != ''
+				ORDER BY project_id ASC, assignee ASC`, idArgs...)
+			if err != nil {
+				return ProjectPage{}, err
+			}
+			for aRows.Next() {
+				var projectID, assignee string
+				if err := aRows.Scan(&projectID, &assignee); err != nil {
+					_ = aRows.Close()
+					return ProjectPage{}, err
+				}
+				if idx, ok := byID[projectID]; ok {
+					projects[idx].Assignees = append(projects[idx].Assignees, assignee)
+				}
+			}
+			aErr := aRows.Err()
+			_ = aRows.Close()
+			if aErr != nil {
+				return ProjectPage{}, aErr
+			}
 		}
-		if idx, ok := byID[projectID]; ok {
-			projects[idx].Assignees = append(projects[idx].Assignees, assignee)
-		}
 	}
-	return projects, aRows.Err()
+
+	hasMore := filter.Limit > 0 && filter.Offset+pageCount < total
+	return ProjectPage{
+		Projects: projects,
+		Total:    total,
+		Limit:    filter.Limit,
+		Offset:   filter.Offset,
+		HasMore:  hasMore,
+	}, nil
 }
 
-// GetProject returns one project by UUID.
+// GetProject returns one project by UUID with its summary card counts and assignees.
 func (s *Store) GetProject(id string) (Project, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -214,7 +304,51 @@ func (s *Store) GetProject(id string) (Project, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return loadProjectTx(s.db, id)
+	p, err := loadProjectTx(s.db, id)
+	if err != nil {
+		return Project{}, err
+	}
+	p.CardCounts = map[string]int{}
+	p.Assignees = []string{}
+	cRows, err := s.db.Query(`SELECT status, COUNT(*) FROM kanban_cards WHERE project_id = ? GROUP BY status`, p.ID)
+	if err != nil {
+		return Project{}, err
+	}
+	for cRows.Next() {
+		var (
+			st string
+			n  int
+		)
+		if err := cRows.Scan(&st, &n); err != nil {
+			_ = cRows.Close()
+			return Project{}, err
+		}
+		p.CardCounts[st] = n
+		p.TotalCards += n
+	}
+	cErr := cRows.Err()
+	_ = cRows.Close()
+	if cErr != nil {
+		return Project{}, cErr
+	}
+	aRows, err := s.db.Query(`SELECT DISTINCT assignee FROM kanban_cards WHERE project_id = ? AND assignee != '' ORDER BY assignee ASC`, p.ID)
+	if err != nil {
+		return Project{}, err
+	}
+	for aRows.Next() {
+		var assignee string
+		if err := aRows.Scan(&assignee); err != nil {
+			_ = aRows.Close()
+			return Project{}, err
+		}
+		p.Assignees = append(p.Assignees, assignee)
+	}
+	aErr := aRows.Err()
+	_ = aRows.Close()
+	if aErr != nil {
+		return Project{}, aErr
+	}
+	return p, nil
 }
 
 // DefaultProject returns the default "General" project (creating it if missing).
@@ -449,11 +583,177 @@ func (s *Store) ResolveProjectID(explicitProjectID, workingDir string) (string, 
 
 // --- Cards ---
 
-// ListCards returns cards matching filter ordered by updated_at DESC, seq DESC.
+// ListCards returns cards matching filter ordered by updated_at DESC, seq DESC
+// (or the requested sort order).
 func (s *Store) ListCards(filter CardFilter) ([]Card, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.listCardsLocked(filter)
+}
 
+// ListCardsPage returns filtered, sorted, optionally paginated/compact cards
+// along with server-computed cross-filtered facets and pagination metadata.
+func (s *Store) ListCardsPage(filter CardFilter) (CardPage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if filter.Offset < 0 {
+		filter.Offset = 0
+	}
+	if filter.Limit < 0 {
+		filter.Limit = 0
+	}
+	if filter.Limit > 500 {
+		filter.Limit = 500
+	}
+	if filter.PerStatusLimit < 0 {
+		filter.PerStatusLimit = 0
+	}
+	if filter.PerStatusLimit > 200 {
+		filter.PerStatusLimit = 200
+	}
+
+	facets, err := s.queryCardFacetsLocked(filter)
+	if err != nil {
+		return CardPage{}, err
+	}
+
+	fullWhere, fullArgs := buildCardWhere(filter, true, true, true, true)
+	var total int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM kanban_cards`+fullWhere, fullArgs...).Scan(&total); err != nil {
+		return CardPage{}, err
+	}
+
+	cards, err := s.listCardsLocked(filter)
+	if err != nil {
+		return CardPage{}, err
+	}
+
+	hasMore := false
+	if filter.PerStatusLimit > 0 {
+		for st, count := range facets.StatusCounts {
+			if filter.Status != "" && Status(st) != filter.Status {
+				continue
+			}
+			if filter.Status == "" && filter.ExcludeOutcomes && (Status(st) == StatusFailed || Status(st) == StatusCancelled) {
+				continue
+			}
+			if count > filter.PerStatusLimit {
+				hasMore = true
+				break
+			}
+		}
+	} else if filter.Limit > 0 {
+		hasMore = filter.Offset+len(cards) < total
+	}
+
+	return CardPage{
+		Cards: cards,
+		Pagination: CardPagination{
+			Total:          total,
+			Limit:          filter.Limit,
+			Offset:         filter.Offset,
+			PerStatusLimit: filter.PerStatusLimit,
+			HasMore:        hasMore,
+		},
+		Facets: facets,
+	}, nil
+}
+
+// GetOverview returns global Cockpit Kanban counts plus top compact spotlight
+// cards (in_progress, blocked, review, failed) without loading entire boards.
+func (s *Store) GetOverview(spotlightLimit int) (OverviewCounts, []Card, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if spotlightLimit <= 0 {
+		spotlightLimit = 12
+	}
+	if spotlightLimit > 50 {
+		spotlightLimit = 50
+	}
+
+	counts := OverviewCounts{
+		StatusCounts: map[string]int{},
+	}
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM kanban_projects`).Scan(&counts.TotalProjects); err != nil {
+		return OverviewCounts{}, nil, err
+	}
+
+	cRows, err := s.db.Query(`SELECT status, COUNT(*) FROM kanban_cards GROUP BY status`)
+	if err != nil {
+		return OverviewCounts{}, nil, err
+	}
+	defer cRows.Close()
+	for cRows.Next() {
+		var (
+			st string
+			n  int
+		)
+		if err := cRows.Scan(&st, &n); err != nil {
+			return OverviewCounts{}, nil, err
+		}
+		counts.StatusCounts[st] = n
+		counts.TotalCards += n
+		switch Status(st) {
+		case StatusBacklog, StatusTodo, StatusInProgress, StatusReview:
+			counts.ActiveCards += n
+		case StatusBlocked, StatusFailed:
+			counts.AttentionCards += n
+		}
+	}
+	if err := cRows.Err(); err != nil {
+		return OverviewCounts{}, nil, err
+	}
+
+	rows, err := s.db.Query(`
+		SELECT seq, project_id, parent_seq, depth, title, '', '',
+		       creator, assignee, status, priority, project_ref, working_dir, '',
+		       '', artifacts_json, '', review_rounds,
+		       execution_conv_id, execution_agent, assignment_epoch, version,
+		       created_at, updated_at
+		FROM kanban_cards
+		WHERE status IN ('in_progress', 'blocked', 'review', 'failed')
+		ORDER BY
+			CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 2 END ASC,
+			updated_at DESC,
+			seq DESC
+		LIMIT ?`, spotlightLimit)
+	if err != nil {
+		return OverviewCounts{}, nil, err
+	}
+	defer rows.Close()
+
+	spotlight := make([]Card, 0)
+	bySeq := make(map[int64]int)
+	for rows.Next() {
+		c, err := scanCard(rows)
+		if err != nil {
+			return OverviewCounts{}, nil, err
+		}
+		c.ArtifactCount = len(c.Artifacts)
+		c.Artifacts = []string{}
+		bySeq[c.Seq] = len(spotlight)
+		spotlight = append(spotlight, c)
+	}
+	if err := rows.Err(); err != nil {
+		return OverviewCounts{}, nil, err
+	}
+	if len(spotlight) > 0 {
+		if err := hydrateCardSummaries(s.db, spotlight, bySeq); err != nil {
+			return OverviewCounts{}, nil, err
+		}
+	}
+	return counts, spotlight, nil
+}
+
+func buildCardWhere(
+	filter CardFilter,
+	includeStatus bool,
+	includeExcludeOutcomes bool,
+	includePriority bool,
+	includeAssignee bool,
+) (string, []any) {
 	var (
 		conds []string
 		args  []any
@@ -462,17 +762,23 @@ func (s *Store) ListCards(filter CardFilter) ([]Card, error) {
 		conds = append(conds, "project_id = ?")
 		args = append(args, pid)
 	}
-	if filter.Status != "" {
+	if includeStatus && filter.Status != "" {
 		conds = append(conds, "status = ?")
 		args = append(args, string(filter.Status))
+	} else if includeExcludeOutcomes && filter.Status == "" && filter.ExcludeOutcomes {
+		conds = append(conds, "status NOT IN ('failed', 'cancelled')")
 	}
-	if priority := Priority(strings.ToLower(strings.TrimSpace(string(filter.Priority)))); priority != "" {
-		conds = append(conds, "priority = ?")
-		args = append(args, string(priority))
+	if includePriority {
+		if priority := Priority(strings.ToLower(strings.TrimSpace(string(filter.Priority)))); priority != "" {
+			conds = append(conds, "priority = ?")
+			args = append(args, string(priority))
+		}
 	}
-	if assignee := strings.TrimSpace(filter.Assignee); assignee != "" {
-		conds = append(conds, "assignee = ?")
-		args = append(args, assignee)
+	if includeAssignee {
+		if assignee := strings.TrimSpace(filter.Assignee); assignee != "" {
+			conds = append(conds, "assignee = ?")
+			args = append(args, assignee)
+		}
 	}
 	if creator := strings.TrimSpace(filter.Creator); creator != "" {
 		conds = append(conds, "creator = ?")
@@ -483,50 +789,229 @@ func (s *Store) ListCards(filter CardFilter) ([]Card, error) {
 		args = append(args, *filter.ParentSeq)
 	}
 	if q := strings.TrimSpace(filter.Search); q != "" {
-		conds = append(conds, "(title LIKE ? OR description LIKE ? OR criteria LIKE ?)")
-		pattern := "%" + q + "%"
-		args = append(args, pattern, pattern, pattern)
+		pattern := "%" + strings.ToLower(q) + "%"
+		if seq, err := ParseCardID(q); err == nil {
+			conds = append(conds, "(seq = ? OR LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(criteria) LIKE ? OR LOWER(project_ref) LIKE ? OR LOWER(assignee) LIKE ?)")
+			args = append(args, seq, pattern, pattern, pattern, pattern, pattern)
+		} else {
+			conds = append(conds, "(LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(criteria) LIKE ? OR LOWER(project_ref) LIKE ? OR LOWER(assignee) LIKE ?)")
+			args = append(args, pattern, pattern, pattern, pattern, pattern)
+		}
+	}
+	if len(conds) == 0 {
+		return "", nil
+	}
+	return " WHERE " + strings.Join(conds, " AND "), args
+}
+
+func buildCardOrderBy(sortBy, sortDir string) string {
+	dir := "DESC"
+	if strings.EqualFold(strings.TrimSpace(sortDir), "asc") {
+		dir = "ASC"
+	}
+	switch strings.ToLower(strings.TrimSpace(sortBy)) {
+	case "seq", "id":
+		return "seq " + dir
+	case "title":
+		return "LOWER(title) " + dir + ", seq DESC"
+	case "status":
+		return `CASE status
+			WHEN 'backlog' THEN 0
+			WHEN 'todo' THEN 1
+			WHEN 'in_progress' THEN 2
+			WHEN 'blocked' THEN 3
+			WHEN 'review' THEN 4
+			WHEN 'done' THEN 5
+			WHEN 'failed' THEN 6
+			WHEN 'cancelled' THEN 7
+			ELSE 99 END ` + dir + `, updated_at DESC, seq DESC`
+	case "priority":
+		return `CASE priority
+			WHEN 'urgent' THEN 0
+			WHEN 'high' THEN 1
+			WHEN 'medium' THEN 2
+			WHEN 'low' THEN 3
+			ELSE 2 END ` + dir + `, updated_at DESC, seq DESC`
+	case "assignee":
+		return "CASE WHEN assignee = '' THEN 1 ELSE 0 END ASC, LOWER(assignee) " + dir + ", seq DESC"
+	case "created_at", "createdat":
+		return "created_at " + dir + ", seq " + dir
+	default:
+		return "updated_at " + dir + ", seq " + dir
+	}
+}
+
+func (s *Store) queryCardFacetsLocked(filter CardFilter) (CardFacets, error) {
+	facets := CardFacets{
+		StatusCounts:   map[string]int{},
+		PriorityCounts: map[string]int{},
+		AssigneeCounts: map[string]int{},
 	}
 
-	query := `
-		SELECT seq, project_id, parent_seq, depth, title, description, criteria,
+	// 1. Status counts (filtered by search + assignee + priority, NOT status/exclude_outcomes).
+	stWhere, stArgs := buildCardWhere(filter, false, false, true, true)
+	stRows, err := s.db.Query(`SELECT status, COUNT(*) FROM kanban_cards`+stWhere+` GROUP BY status`, stArgs...)
+	if err != nil {
+		return CardFacets{}, err
+	}
+	defer stRows.Close()
+	for stRows.Next() {
+		var (
+			st string
+			n  int
+		)
+		if err := stRows.Scan(&st, &n); err != nil {
+			return CardFacets{}, err
+		}
+		facets.StatusCounts[st] = n
+	}
+	if err := stRows.Err(); err != nil {
+		return CardFacets{}, err
+	}
+
+	// 2. Priority counts (filtered by search + assignee + status, NOT priority/exclude_outcomes).
+	prWhere, prArgs := buildCardWhere(filter, true, false, false, true)
+	prRows, err := s.db.Query(`SELECT priority, COUNT(*) FROM kanban_cards`+prWhere+` GROUP BY priority`, prArgs...)
+	if err != nil {
+		return CardFacets{}, err
+	}
+	defer prRows.Close()
+	for prRows.Next() {
+		var (
+			pr string
+			n  int
+		)
+		if err := prRows.Scan(&pr, &n); err != nil {
+			return CardFacets{}, err
+		}
+		facets.PriorityCounts[string(NormalizePriority(Priority(pr)))] += n
+	}
+	if err := prRows.Err(); err != nil {
+		return CardFacets{}, err
+	}
+
+	// 3. Assignee counts (scoped to project + search so sidebar Assignees stays complete).
+	asWhere, asArgs := buildCardWhere(filter, false, false, false, false)
+	if asWhere == "" {
+		asWhere = " WHERE assignee != ''"
+	} else {
+		asWhere += " AND assignee != ''"
+	}
+	asRows, err := s.db.Query(`SELECT assignee, COUNT(*) FROM kanban_cards`+asWhere+` GROUP BY assignee`, asArgs...)
+	if err != nil {
+		return CardFacets{}, err
+	}
+	defer asRows.Close()
+	for asRows.Next() {
+		var (
+			assignee string
+			n        int
+		)
+		if err := asRows.Scan(&assignee, &n); err != nil {
+			return CardFacets{}, err
+		}
+		facets.AssigneeCounts[assignee] = n
+	}
+	if err := asRows.Err(); err != nil {
+		return CardFacets{}, err
+	}
+
+	return facets, nil
+}
+
+func (s *Store) listCardsLocked(filter CardFilter) ([]Card, error) {
+	whereClause, args := buildCardWhere(filter, true, true, true, true)
+	selectCols := `seq, project_id, parent_seq, depth, title, description, criteria,
 		       creator, assignee, status, priority, project_ref, working_dir, origin_chat_json,
 		       result_summary, artifacts_json, review_feedback, review_rounds,
 		       execution_conv_id, execution_agent, assignment_epoch, version,
-		       created_at, updated_at
-		FROM kanban_cards`
-	if len(conds) > 0 {
-		query += " WHERE " + strings.Join(conds, " AND ")
-	}
-	query += " ORDER BY updated_at DESC, seq DESC"
-	if filter.Limit > 0 {
-		query += fmt.Sprintf(" LIMIT %d", filter.Limit)
+		       created_at, updated_at`
+	if filter.Compact {
+		selectCols = `seq, project_id, parent_seq, depth, title, '', '',
+		       creator, assignee, status, priority, project_ref, working_dir, '',
+		       '', artifacts_json, '', review_rounds,
+		       execution_conv_id, execution_agent, assignment_epoch, version,
+		       created_at, updated_at`
 	}
 
-	rows, err := s.db.Query(query, args...)
+	var (
+		query     string
+		queryArgs []any
+	)
+	if filter.PerStatusLimit > 0 {
+		query = `
+			WITH ranked AS (
+				SELECT ` + selectCols + `,
+				       ROW_NUMBER() OVER (
+				           PARTITION BY status
+				           ORDER BY
+				               CASE WHEN status IN ('done', 'failed', 'cancelled') THEN 0
+				                    ELSE CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 2 END
+				               END ASC,
+				               updated_at DESC,
+				               seq DESC
+				       ) AS _rn
+				FROM kanban_cards` + whereClause + `
+			)
+			SELECT seq, project_id, parent_seq, depth, title,
+			       ` + func() string {
+			if filter.Compact {
+				return `'', ''`
+			}
+			return `description, criteria`
+		}() + `,
+			       creator, assignee, status, priority, project_ref, working_dir,
+			       ` + func() string {
+			if filter.Compact {
+				return `'', '', artifacts_json, ''`
+			}
+			return `origin_chat_json, result_summary, artifacts_json, review_feedback`
+		}() + `,
+			       review_rounds, execution_conv_id, execution_agent, assignment_epoch, version,
+			       created_at, updated_at
+			FROM ranked
+			WHERE _rn <= ?
+			ORDER BY ` + buildCardOrderBy(filter.SortBy, filter.SortDir)
+		queryArgs = append(append([]any(nil), args...), filter.PerStatusLimit)
+	} else {
+		query = `SELECT ` + selectCols + ` FROM kanban_cards` + whereClause + ` ORDER BY ` + buildCardOrderBy(filter.SortBy, filter.SortDir)
+		queryArgs = append([]any(nil), args...)
+		if filter.Limit > 0 {
+			query += ` LIMIT ?`
+			queryArgs = append(queryArgs, filter.Limit)
+			if filter.Offset > 0 {
+				query += ` OFFSET ?`
+				queryArgs = append(queryArgs, filter.Offset)
+			}
+		}
+	}
+
+	rows, err := s.db.Query(query, queryArgs...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
 	cards := make([]Card, 0)
-	seqs := make([]int64, 0)
 	bySeq := make(map[int64]int)
 	for rows.Next() {
 		c, err := scanCard(rows)
 		if err != nil {
 			return nil, err
 		}
+		c.ArtifactCount = len(c.Artifacts)
+		if filter.Compact {
+			c.Artifacts = []string{}
+		}
 		bySeq[c.Seq] = len(cards)
-		seqs = append(seqs, c.Seq)
 		cards = append(cards, c)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
-	if len(seqs) > 0 {
-		if err := hydrateBlockedBy(s.db, cards, bySeq); err != nil {
+	if len(cards) > 0 {
+		if err := hydrateCardSummaries(s.db, cards, bySeq); err != nil {
 			return nil, err
 		}
 	}
@@ -2373,21 +2858,92 @@ func loadCardWithDeps(q sqlQueryer, seq int64) (Card, error) {
 }
 
 func hydrateBlockedBy(q sqlQueryer, cards []Card, bySeq map[int64]int) error {
-	rows, err := q.Query(`SELECT card_seq, blocked_by_seq FROM kanban_card_dependencies ORDER BY card_seq ASC, blocked_by_seq ASC`)
-	if err != nil {
-		return err
+	return hydrateCardSummaries(q, cards, bySeq)
+}
+
+func hydrateCardSummaries(q sqlQueryer, cards []Card, bySeq map[int64]int) error {
+	if len(cards) == 0 {
+		return nil
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cSeq, bSeq int64
-		if err := rows.Scan(&cSeq, &bSeq); err != nil {
+	const chunkSize = 400
+	for start := 0; start < len(cards); start += chunkSize {
+		end := start + chunkSize
+		if end > len(cards) {
+			end = len(cards)
+		}
+		chunk := cards[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, c := range chunk {
+			placeholders[i] = "?"
+			args[i] = c.Seq
+		}
+		inClause := strings.Join(placeholders, ",")
+
+		// 1. Hydrate blocked_by and open_blocked_by (blockers whose status != 'done') for returned cards only.
+		depRows, err := q.Query(`
+			SELECT d.card_seq, d.blocked_by_seq, COALESCE(b.status, '')
+			FROM kanban_card_dependencies d
+			LEFT JOIN kanban_cards b ON b.seq = d.blocked_by_seq
+			WHERE d.card_seq IN (`+inClause+`)
+			ORDER BY d.card_seq ASC, d.blocked_by_seq ASC`, args...)
+		if err != nil {
 			return err
 		}
-		if idx, ok := bySeq[cSeq]; ok {
-			cards[idx].BlockedBy = append(cards[idx].BlockedBy, FormatCardID(bSeq))
+		for depRows.Next() {
+			var (
+				cSeq, bSeq int64
+				bStatus    string
+			)
+			if err := depRows.Scan(&cSeq, &bSeq, &bStatus); err != nil {
+				_ = depRows.Close()
+				return err
+			}
+			if idx, ok := bySeq[cSeq]; ok {
+				bID := FormatCardID(bSeq)
+				cards[idx].BlockedBy = append(cards[idx].BlockedBy, bID)
+				if bStatus != "" && Status(bStatus) != StatusDone {
+					cards[idx].OpenBlockedBy = append(cards[idx].OpenBlockedBy, bID)
+				}
+			}
+		}
+		depErr := depRows.Err()
+		_ = depRows.Close()
+		if depErr != nil {
+			return depErr
+		}
+
+		// 2. Hydrate subtask_count and done_subtask_count for returned cards only.
+		subRows, err := q.Query(`
+			SELECT parent_seq, COUNT(*), SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END)
+			FROM kanban_cards
+			WHERE parent_seq IN (`+inClause+`)
+			GROUP BY parent_seq`, args...)
+		if err != nil {
+			return err
+		}
+		for subRows.Next() {
+			var (
+				parentSeq int64
+				total     int
+				done      int
+			)
+			if err := subRows.Scan(&parentSeq, &total, &done); err != nil {
+				_ = subRows.Close()
+				return err
+			}
+			if idx, ok := bySeq[parentSeq]; ok {
+				cards[idx].SubtaskCount = total
+				cards[idx].DoneSubtaskCount = done
+			}
+		}
+		subErr := subRows.Err()
+		_ = subRows.Close()
+		if subErr != nil {
+			return subErr
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 type rowScanner interface {

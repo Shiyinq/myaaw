@@ -2,6 +2,7 @@ package kanban
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -620,5 +621,283 @@ func TestPriorityAndFullStatusHistoryLifecycle(t *testing.T) {
 		if got.CreatedAt == "" {
 			t.Errorf("history[%d] missing CreatedAt timestamp", i)
 		}
+	}
+}
+
+func TestProjectsPaginationSearchAndIncludeID(t *testing.T) {
+	st := newTestKanbanStore(t, "be")
+	var lastCreated Project
+	for i := 1; i <= 30; i++ {
+		p, err := st.CreateProject(CreateProjectInput{
+			Name:        fmt.Sprintf("Project %02d", i),
+			Description: fmt.Sprintf("Desc for proj-%02d", i),
+		})
+		if err != nil {
+			t.Fatalf("CreateProject %d: %v", i, err)
+		}
+		lastCreated = p
+	}
+	// Seed 2 cards on the last project so IncludeID card count is verified.
+	for i := 0; i < 2; i++ {
+		if _, err := st.CreateCard("user", CreateCardInput{
+			ProjectID: lastCreated.ID,
+			Title:     fmt.Sprintf("Card %d", i),
+			Status:    StatusTodo,
+		}); err != nil {
+			t.Fatalf("CreateCard: %v", err)
+		}
+	}
+
+	// Default General + 30 created = 31 total.
+	page0, err := st.ListProjectsPage(ProjectFilter{Limit: 10, Offset: 0})
+	if err != nil {
+		t.Fatalf("ListProjectsPage(0): %v", err)
+	}
+	if page0.Total != 31 || len(page0.Projects) != 10 || !page0.HasMore {
+		t.Fatalf("page0 = {total:%d len:%d hasMore:%v}, want {31, 10, true}", page0.Total, len(page0.Projects), page0.HasMore)
+	}
+	if !page0.Projects[0].IsDefault {
+		t.Fatalf("expected default project first, got %+v", page0.Projects[0])
+	}
+
+	// IncludeID outside page 0 must be appended on page 0 with accurate card counts.
+	pageWithInc, err := st.ListProjectsPage(ProjectFilter{Limit: 10, Offset: 0, IncludeID: lastCreated.ID})
+	if err != nil {
+		t.Fatalf("ListProjectsPage(include): %v", err)
+	}
+	var found *Project
+	for i := range pageWithInc.Projects {
+		if pageWithInc.Projects[i].ID == lastCreated.ID {
+			found = &pageWithInc.Projects[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected IncludeID %s to be present in page 0", lastCreated.ID)
+	}
+	if found.TotalCards != 2 || found.CardCounts[string(StatusTodo)] != 2 {
+		t.Fatalf("included project counts = total:%d todo:%d, want 2/2", found.TotalCards, found.CardCounts[string(StatusTodo)])
+	}
+
+	// Search filters by description/name accurately.
+	searched, err := st.ListProjectsPage(ProjectFilter{Search: "proj-25", Limit: 10})
+	if err != nil {
+		t.Fatalf("ListProjectsPage(search): %v", err)
+	}
+	if searched.Total != 1 || len(searched.Projects) != 1 || searched.Projects[0].Name != "Project 25" || searched.HasMore {
+		t.Fatalf("unexpected search page: %+v", searched)
+	}
+}
+
+func TestCardsPageCompactFacetsSortingPerStatusLimitAndOverview(t *testing.T) {
+	st := newTestKanbanStore(t, "be", "fe")
+	if _, err := st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "user", Child: "be"}); err != nil {
+		t.Fatalf("edge user->be: %v", err)
+	}
+	if _, err := st.Teams().CreateEdge(teams.CreateEdgeInput{Parent: "user", Child: "fe"}); err != nil {
+		t.Fatalf("edge user->fe: %v", err)
+	}
+	proj, err := st.CreateProject(CreateProjectInput{Name: "Scale Board"})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+
+	heavyDesc := strings.Repeat("Detailed technical specification paragraph. ", 80)
+
+	// Blocker cards: 1 open (todo), 1 done.
+	openBlocker, err := st.CreateCard("user", CreateCardInput{
+		ProjectID: proj.ID,
+		Title:     "Open Blocker",
+		Status:    StatusTodo,
+		Priority:  PriorityUrgent,
+		Assignee:  "be",
+	})
+	if err != nil {
+		t.Fatalf("CreateCard openBlocker: %v", err)
+	}
+	doneBlocker, err := st.CreateCard("user", CreateCardInput{
+		ProjectID: proj.ID,
+		Title:     "Done Blocker",
+		Status:    StatusDone,
+		Priority:  PriorityLow,
+		Assignee:  "fe",
+	})
+	if err != nil {
+		t.Fatalf("CreateCard doneBlocker: %v", err)
+	}
+
+	// Parent card with blockers, heavy description, artifacts, and 2 subtasks (1 done, 1 todo).
+	parent, err := st.CreateCard("user", CreateCardInput{
+		ProjectID:   proj.ID,
+		Title:       "Alpha Parent Card",
+		Description: heavyDesc,
+		Criteria:    "Must pass all checks",
+		Status:      StatusBlocked,
+		Priority:    PriorityHigh,
+		Assignee:    "be",
+		BlockedBy:   []string{openBlocker.ID, doneBlocker.ID},
+	})
+	if err != nil {
+		t.Fatalf("CreateCard parent: %v", err)
+	}
+	arts := []string{"report.md", "trace.log"}
+	if _, err := st.UpdateCard("user", parent.Seq, UpdateCardInput{Artifacts: &arts}); err != nil {
+		t.Fatalf("UpdateCard artifacts: %v", err)
+	}
+	if _, err := st.CreateCard("user", CreateCardInput{
+		ProjectID: proj.ID,
+		ParentID:  parent.ID,
+		Title:     "Subtask Done",
+		Status:    StatusDone,
+		Priority:  PriorityMedium,
+		Assignee:  "be",
+	}); err != nil {
+		t.Fatalf("CreateCard subtask 1: %v", err)
+	}
+	if _, err := st.CreateCard("user", CreateCardInput{
+		ProjectID: proj.ID,
+		ParentID:  parent.ID,
+		Title:     "Subtask Todo",
+		Status:    StatusTodo,
+		Priority:  PriorityMedium,
+		Assignee:  "fe",
+	}); err != nil {
+		t.Fatalf("CreateCard subtask 2: %v", err)
+	}
+
+	// Seed 40 done cards + 5 in_progress + 3 cancelled + 2 failed.
+	for i := 0; i < 40; i++ {
+		if _, err := st.CreateCard("user", CreateCardInput{
+			ProjectID:   proj.ID,
+			Title:       fmt.Sprintf("Completed Task %02d", i),
+			Description: heavyDesc,
+			Status:      StatusDone,
+			Priority:    PriorityMedium,
+			Assignee:    "be",
+		}); err != nil {
+			t.Fatalf("CreateCard done %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := st.CreateCard("user", CreateCardInput{
+			ProjectID: proj.ID,
+			Title:     fmt.Sprintf("Active Task %02d", i),
+			Status:    StatusInProgress,
+			Priority:  PriorityHigh,
+			Assignee:  "fe",
+		}); err != nil {
+			t.Fatalf("CreateCard in_progress %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := st.CreateCard("user", CreateCardInput{
+			ProjectID: proj.ID,
+			Title:     fmt.Sprintf("Cancelled Task %02d", i),
+			Status:    StatusCancelled,
+			Priority:  PriorityLow,
+		}); err != nil {
+			t.Fatalf("CreateCard cancelled %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := st.CreateCard("user", CreateCardInput{
+			ProjectID: proj.ID,
+			Title:     fmt.Sprintf("Failed Task %02d", i),
+			Status:    StatusFailed,
+			Priority:  PriorityUrgent,
+		}); err != nil {
+			t.Fatalf("CreateCard failed %d: %v", i, err)
+		}
+	}
+	// Total cards in proj = 5 + 40 + 5 + 3 + 2 = 55 (50 core, 5 outcome).
+
+	// 1. Compact table page with ExcludeOutcomes=true, Limit=20, SortBy=title ASC.
+	page, err := st.ListCardsPage(CardFilter{
+		ProjectID:       proj.ID,
+		ExcludeOutcomes: true,
+		SortBy:          "title",
+		SortDir:         "asc",
+		Limit:           20,
+		Offset:          0,
+		Compact:         true,
+	})
+	if err != nil {
+		t.Fatalf("ListCardsPage compact: %v", err)
+	}
+	if page.Pagination.Total != 50 || len(page.Cards) != 20 || !page.Pagination.HasMore {
+		t.Fatalf("pagination = %+v len=%d, want total=50 len=20 hasMore=true", page.Pagination, len(page.Cards))
+	}
+	// Facets must still include outcome counts (cancelled=3, failed=2) for dropdown badges.
+	if page.Facets.StatusCounts[string(StatusDone)] != 42 ||
+		page.Facets.StatusCounts[string(StatusCancelled)] != 3 ||
+		page.Facets.StatusCounts[string(StatusFailed)] != 2 {
+		t.Fatalf("unexpected status facets: %+v", page.Facets.StatusCounts)
+	}
+	if page.Facets.PriorityCounts[string(PriorityUrgent)] != 3 ||
+		page.Facets.PriorityCounts[string(PriorityHigh)] != 6 {
+		t.Fatalf("unexpected priority facets: %+v", page.Facets.PriorityCounts)
+	}
+
+	// Verify parent card (sorted first alphabetically as "Active Task 00"... wait: "Alpha Parent Card" is within first 20).
+	var foundParent *Card
+	for i := range page.Cards {
+		if page.Cards[i].Description != "" || page.Cards[i].Criteria != "" || page.Cards[i].ResultSummary != "" {
+			t.Fatalf("compact card #%d leaked heavy text fields", page.Cards[i].Seq)
+		}
+		if page.Cards[i].Seq == parent.Seq {
+			foundParent = &page.Cards[i]
+		}
+	}
+	if foundParent == nil {
+		t.Fatalf("expected Alpha Parent Card on page 0 sorted by title ASC")
+	}
+	if foundParent.ArtifactCount != 2 || len(foundParent.Artifacts) != 0 {
+		t.Fatalf("compact artifacts = count:%d len:%d, want count:2 len:0", foundParent.ArtifactCount, len(foundParent.Artifacts))
+	}
+	if foundParent.SubtaskCount != 2 || foundParent.DoneSubtaskCount != 1 {
+		t.Fatalf("compact subtasks = %d/%d, want 1/2", foundParent.DoneSubtaskCount, foundParent.SubtaskCount)
+	}
+	if len(foundParent.BlockedBy) != 2 || len(foundParent.OpenBlockedBy) != 1 || foundParent.OpenBlockedBy[0] != openBlocker.ID {
+		t.Fatalf("compact blockers = all:%v open:%v, want open:[%s]", foundParent.BlockedBy, foundParent.OpenBlockedBy, openBlocker.ID)
+	}
+
+	// 2. PerStatusLimit=10 for Board view caps done column at 10 while keeping HasMore=true.
+	boardPage, err := st.ListCardsPage(CardFilter{
+		ProjectID:       proj.ID,
+		ExcludeOutcomes: true,
+		PerStatusLimit:  10,
+		Compact:         true,
+	})
+	if err != nil {
+		t.Fatalf("ListCardsPage PerStatusLimit: %v", err)
+	}
+	doneReturned := 0
+	for _, c := range boardPage.Cards {
+		if c.Status == StatusDone {
+			doneReturned++
+		}
+	}
+	if doneReturned != 10 || !boardPage.Pagination.HasMore {
+		t.Fatalf("per_status_limit doneReturned=%d hasMore=%v, want 10 / true", doneReturned, boardPage.Pagination.HasMore)
+	}
+
+	// 3. GetOverview returns exact counts and capped compact spotlight cards.
+	counts, spotlight, err := st.GetOverview(4)
+	if err != nil {
+		t.Fatalf("GetOverview: %v", err)
+	}
+	if counts.TotalProjects != 2 || counts.TotalCards != 55 {
+		t.Fatalf("overview counts = %+v, want projects=2 cards=55", counts)
+	}
+	// Active = backlog(0) + todo(2) + in_progress(5) + review(0) = 7; Attention = blocked(1) + failed(2) = 3.
+	if counts.ActiveCards != 7 || counts.AttentionCards != 3 {
+		t.Fatalf("overview active=%d attention=%d, want 7 / 3", counts.ActiveCards, counts.AttentionCards)
+	}
+	if len(spotlight) != 4 {
+		t.Fatalf("overview spotlight len = %d, want 4", len(spotlight))
+	}
+	// First spotlight card must be urgent priority (failed urgent tasks come before high in_progress/blocked).
+	if spotlight[0].Priority != PriorityUrgent {
+		t.Fatalf("expected urgent card first in spotlight, got %+v", spotlight[0])
 	}
 }

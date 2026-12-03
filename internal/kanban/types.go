@@ -164,11 +164,15 @@ type Card struct {
 	Priority        Priority       `json:"priority"`
 	ProjectRef      string         `json:"project_ref,omitempty"`
 	WorkingDir      string         `json:"working_dir,omitempty"`
-	OriginChat      *OriginChatRef `json:"origin_chat,omitempty"`
-	BlockedBy       []string       `json:"blocked_by"`
-	ResultSummary   string         `json:"result_summary"`
-	Artifacts       []string       `json:"artifacts"`
-	ReviewFeedback  string         `json:"review_feedback,omitempty"`
+	OriginChat       *OriginChatRef `json:"origin_chat,omitempty"`
+	BlockedBy        []string       `json:"blocked_by"`
+	OpenBlockedBy    []string       `json:"open_blocked_by,omitempty"`
+	ResultSummary    string         `json:"result_summary"`
+	Artifacts        []string       `json:"artifacts"`
+	ArtifactCount    int            `json:"artifact_count,omitempty"`
+	SubtaskCount     int            `json:"subtask_count,omitempty"`
+	DoneSubtaskCount int            `json:"done_subtask_count,omitempty"`
+	ReviewFeedback   string         `json:"review_feedback,omitempty"`
 	ReviewRounds    int            `json:"review_rounds"`
 	ExecutionConvID string         `json:"execution_conv_id,omitempty"`
 	ExecutionAgent  string         `json:"execution_agent,omitempty"`
@@ -261,16 +265,71 @@ type UpdateProjectInput struct {
 	Color       *string `json:"color,omitempty"`
 }
 
-// CardFilter filters cards returned by ListCards.
-type CardFilter struct {
-	ProjectID string
-	Status    Status
-	Priority  Priority
-	Assignee  string
-	Creator   string
-	ParentSeq *int64
+// ProjectFilter filters and paginates Kanban projects returned by ListProjectsPage.
+type ProjectFilter struct {
 	Search    string
 	Limit     int
+	Offset    int
+	IncludeID string
+}
+
+// ProjectPage bundles one page of projects with total count metadata.
+type ProjectPage struct {
+	Projects []Project `json:"projects"`
+	Total    int       `json:"total"`
+	Limit    int       `json:"limit,omitempty"`
+	Offset   int       `json:"offset,omitempty"`
+	HasMore  bool      `json:"has_more"`
+}
+
+// CardFilter filters, sorts, and paginates cards returned by ListCards / ListCardsPage.
+type CardFilter struct {
+	ProjectID       string
+	Status          Status
+	ExcludeOutcomes bool
+	Priority        Priority
+	Assignee        string
+	Creator         string
+	ParentSeq       *int64
+	Search          string
+	SortBy          string
+	SortDir         string
+	Limit           int
+	Offset          int
+	PerStatusLimit  int
+	Compact         bool
+}
+
+// CardFacets holds server-computed cross-filtered counts for Sidebar and Table dropdowns.
+type CardFacets struct {
+	StatusCounts   map[string]int `json:"status_counts"`
+	PriorityCounts map[string]int `json:"priority_counts"`
+	AssigneeCounts map[string]int `json:"assignee_counts"`
+}
+
+// CardPagination describes the slice of cards returned for a query.
+type CardPagination struct {
+	Total          int  `json:"total"`
+	Limit          int  `json:"limit,omitempty"`
+	Offset         int  `json:"offset,omitempty"`
+	PerStatusLimit int  `json:"per_status_limit,omitempty"`
+	HasMore        bool `json:"has_more"`
+}
+
+// CardPage bundles cards, pagination metadata, and faceted counts.
+type CardPage struct {
+	Cards      []Card         `json:"cards"`
+	Pagination CardPagination `json:"pagination"`
+	Facets     CardFacets     `json:"facets"`
+}
+
+// OverviewCounts aggregates global project and card counters for Cockpit Overview.
+type OverviewCounts struct {
+	TotalProjects  int            `json:"total_projects"`
+	TotalCards     int            `json:"total_cards"`
+	ActiveCards    int            `json:"active_cards"`
+	AttentionCards int            `json:"attention_cards"`
+	StatusCounts   map[string]int `json:"status_counts"`
 }
 
 // CreateCardInput creates a new Kanban card.

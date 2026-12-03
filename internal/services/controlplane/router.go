@@ -309,6 +309,7 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 	app.Patch("/cockpit/teams/edges/:edgeId", h.UpdateCockpitTeamEdge)
 	app.Delete("/cockpit/teams/edges/:edgeId", h.DeleteCockpitTeamEdge)
 
+	app.Get("/cockpit/kanban/overview", h.GetKanbanOverview)
 	app.Get("/cockpit/kanban/projects", h.ListKanbanProjects)
 	app.Post("/cockpit/kanban/projects", h.CreateKanbanProject)
 	app.Get("/cockpit/kanban/projects/:projectId", h.GetKanbanProject)

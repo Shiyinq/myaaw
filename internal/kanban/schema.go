@@ -126,6 +126,14 @@ func SchemaStatements() []string {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_project_status
 			ON kanban_cards(project_id, status, updated_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_project_updated
+			ON kanban_cards(project_id, updated_at DESC, seq DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_project_priority
+			ON kanban_cards(project_id, priority, updated_at DESC, seq DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_project_assignee
+			ON kanban_cards(project_id, assignee, updated_at DESC, seq DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_kanban_projects_order
+			ON kanban_projects(is_default DESC, created_at ASC, id ASC)`,
 		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_assignee_status
 			ON kanban_cards(assignee, status)`,
 		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_parent
@@ -279,6 +287,27 @@ func tableHasColumnTx(tx *sql.Tx, table, column string) (bool, error) {
 	return false, rows.Err()
 }
 
+// EnsurePerformanceIndexesTx idempotently adds composite indexes used by
+// paginated project lists, filtered/sorted board queries, and facet counts
+// (controlplane.db schema v12).
+func EnsurePerformanceIndexesTx(tx *sql.Tx) error {
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_project_updated
+			ON kanban_cards(project_id, updated_at DESC, seq DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_project_priority
+			ON kanban_cards(project_id, priority, updated_at DESC, seq DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_kanban_cards_project_assignee
+			ON kanban_cards(project_id, assignee, updated_at DESC, seq DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_kanban_projects_order
+			ON kanban_projects(is_default DESC, created_at ASC, id ASC)`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("apply kanban performance indexes: %w", err)
+		}
+	}
+	return nil
+}
+
 // EnsureSchema initializes both Team and Kanban tables and default rows on db
 // (used by standalone test stores).
 func EnsureSchema(db *sql.DB) error {
@@ -296,6 +325,10 @@ func EnsureSchema(db *sql.DB) error {
 		}
 	}
 	if err := EnsurePriorityAndStatusHistoryTx(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := EnsurePerformanceIndexesTx(tx); err != nil {
 		_ = tx.Rollback()
 		return err
 	}

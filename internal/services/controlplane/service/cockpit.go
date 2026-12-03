@@ -55,9 +55,18 @@ type CardRunState struct {
 
 // ProjectBoard is returned by GET /cockpit/kanban/projects/:projectId.
 type ProjectBoard struct {
-	Project   kanban.Project          `json:"project"`
-	Cards     []kanban.Card           `json:"cards"`
-	RunStates map[string]CardRunState `json:"run_states"`
+	Project    kanban.Project          `json:"project"`
+	Cards      []kanban.Card           `json:"cards"`
+	RunStates  map[string]CardRunState `json:"run_states"`
+	Pagination *kanban.CardPagination  `json:"pagination,omitempty"`
+	Facets     *kanban.CardFacets      `json:"facets,omitempty"`
+}
+
+// KanbanOverviewResponse is returned by GET /cockpit/kanban/overview.
+type KanbanOverviewResponse struct {
+	Counts         kanban.OverviewCounts   `json:"counts"`
+	SpotlightCards []kanban.Card           `json:"spotlight_cards"`
+	RunStates      map[string]CardRunState `json:"run_states"`
 }
 
 // CardDetailResponse is returned by GET /cockpit/kanban/cards/:cardId.
@@ -284,6 +293,28 @@ func (s *CockpitService) ListProjects() ([]kanban.Project, error) {
 	return s.kanban.ListProjects()
 }
 
+func (s *CockpitService) ListProjectsPage(filter kanban.ProjectFilter) (kanban.ProjectPage, error) {
+	return s.kanban.ListProjectsPage(filter)
+}
+
+func (s *CockpitService) GetKanbanOverview(spotlightLimit int) (KanbanOverviewResponse, error) {
+	counts, spotlight, err := s.kanban.GetOverview(spotlightLimit)
+	if err != nil {
+		return KanbanOverviewResponse{}, err
+	}
+	runStates := make(map[string]CardRunState)
+	s.mu.Lock()
+	for seq, st := range s.runStates {
+		runStates[kanban.FormatCardID(seq)] = cloneCardRunState(st)
+	}
+	s.mu.Unlock()
+	return KanbanOverviewResponse{
+		Counts:         counts,
+		SpotlightCards: spotlight,
+		RunStates:      runStates,
+	}, nil
+}
+
 func (s *CockpitService) CreateProject(in kanban.CreateProjectInput) (kanban.Project, error) {
 	p, err := s.kanban.CreateProject(in)
 	if err != nil {
@@ -302,22 +333,39 @@ func (s *CockpitService) GetProjectBoard(projectID string, filter kanban.CardFil
 		return ProjectBoard{}, err
 	}
 	filter.ProjectID = p.ID
-	cards, err := s.kanban.ListCards(filter)
+	page, err := s.kanban.ListCardsPage(filter)
 	if err != nil {
 		return ProjectBoard{}, err
 	}
 	runStates := make(map[string]CardRunState)
 	s.mu.Lock()
-	for _, c := range cards {
+	for _, c := range page.Cards {
 		if st, ok := s.runStates[c.Seq]; ok {
 			runStates[c.ID] = cloneCardRunState(st)
 		}
 	}
+	// Also include active pending-approval states belonging to this project even
+	// if their cards sit outside the currently paginated slice.
+	for seq, st := range s.runStates {
+		if len(st.PendingApprovals) == 0 {
+			continue
+		}
+		for _, pa := range st.PendingApprovals {
+			if pa.ProjectID == p.ID {
+				runStates[kanban.FormatCardID(seq)] = cloneCardRunState(st)
+				break
+			}
+		}
+	}
 	s.mu.Unlock()
+	pagination := page.Pagination
+	facets := page.Facets
 	return ProjectBoard{
-		Project:   p,
-		Cards:     cards,
-		RunStates: runStates,
+		Project:    p,
+		Cards:      page.Cards,
+		RunStates:  runStates,
+		Pagination: &pagination,
+		Facets:     &facets,
 	}, nil
 }
 
