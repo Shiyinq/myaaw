@@ -50,6 +50,11 @@
 	$effect(() => {
 		const target = compact;
 		if (target === contentCompact) return;
+		// Expanding swaps immediately; collapsing waits for the width transition.
+		if (!target) {
+			contentCompact = false;
+			return;
+		}
 		const timer = setTimeout(() => (contentCompact = target), 200);
 		return () => clearTimeout(timer);
 	});

@@ -180,6 +180,12 @@
 	$effect(() => {
 		const target = compact;
 		if (target === contentCompact) return;
+		// Expanding: swap to the full layout immediately so rows grow from the left edge
+		// while the width animates. Collapsing: wait for the width transition to finish.
+		if (!target) {
+			contentCompact = false;
+			return;
+		}
 		const timer = setTimeout(() => (contentCompact = target), 200);
 		return () => clearTimeout(timer);
 	});
