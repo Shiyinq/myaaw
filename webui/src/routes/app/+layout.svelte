@@ -64,6 +64,8 @@
 	import BotsAgentPicker from '$lib/components/bots/BotsAgentPicker.svelte';
 	import FocusRail from '$lib/components/focus/FocusRail.svelte';
 	import FocusTabBar from '$lib/components/focus/FocusTabBar.svelte';
+	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
+	import MiniRail from '$lib/components/app/MiniRail.svelte';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import ShortcutHelp from '$lib/components/app/ShortcutHelp.svelte';
@@ -114,6 +116,8 @@
 	);
 	let focusMode = $derived(shellMode === 'focus' && !isCockpit);
 	let botsMode = $derived(shellMode === 'bots');
+	let showAppNavRail = $derived(shellMode !== 'focus' && preferences.value.showAppNavRail);
+	let settingsRailOnly = $derived(showAppNavRail && isActive('/app/settings'));
 	let compactSidebar = $derived(sidebar.collapsed && wide);
 	let activeConversation = $derived(page.params.conversation ?? '');
 	let classicSearchInput = $state<HTMLInputElement | null>(null);
@@ -269,13 +273,12 @@
 			// The main sidebar belongs to the shell, so this works on every page.
 			if (matchesShortcut(event, 'mod+backslash')) {
 				event.preventDefault();
-				// Focus mode has a permanent rail instead of a collapsible sidebar.
-				if (focusMode) return;
+				if (focusMode || (wide && settingsRailOnly)) return;
 				if (wide) sidebar.toggle();
 				else drawerOpen = !drawerOpen;
 				return;
 			}
-			if (event.key === 'Escape' && drawerOpen) {
+			if (event.key === 'Escape' && drawerOpen && !isOverlayOpen()) {
 				event.preventDefault();
 				drawerOpen = false;
 				return;
@@ -288,7 +291,7 @@
 			}
 			// In classic mode the chat list lives in the sidebar, so the shortcut has
 			// to reach its search box; the chat page handles its own panel otherwise.
-			if (matchesShortcut(event, 'mod+shift+s') && classicMode) {
+			if (matchesShortcut(event, 'mod+shift+s') && classicMode && !settingsRailOnly) {
 				event.preventDefault();
 				void focusClassicSearch();
 				return;
@@ -821,64 +824,76 @@
 	}
 </script>
 
-<div
-	class={[
-		'h-dvh bg-background page-clear transition-[padding] duration-200',
-		focusMode || compactSidebar ? 'md:pl-14' : isCockpit || botsMode ? 'md:pl-72' : 'md:pl-60'
-	]}
->
+<div class="flex h-dvh bg-background page-clear">
 	{#if focusMode}
-		<FocusRail />
 		<FocusTabBar />
-	{:else}
-		{#if drawerOpen}
-			<!-- The drawer covers the page it came from, so the tap that dismisses it must
-			     land somewhere that is not a link. -->
-			<button
-				type="button"
-				class="fixed inset-0 z-40 bg-black/40 md:hidden"
-				aria-label={t('myaaw.sidebar.close')}
-				onclick={() => (drawerOpen = false)}
-			></button>
-		{/if}
-		<aside
-			inert={!wide && !drawerOpen}
-			class={[
-				'fixed inset-y-0 left-0 z-50 flex flex-col border-r bg-card shadow-xl frost-drawer transition-transform duration-200 md:z-40 md:translate-x-0 md:shadow-none md:transition-[width]',
-				drawerOpen ? 'translate-x-0' : '-translate-x-full',
-				'w-full',
-				compactSidebar ? 'md:w-14' : isCockpit || botsMode ? 'md:w-72' : 'md:w-60'
-			]}
-		>
-			<!-- Each shell owns its sidebar; the drawer frame above stays shared. -->
-			{#if isCockpit}
-				<CockpitSidebar
-					compact={compactSidebar}
-					{isTeams}
-					{isKanban}
-					onClose={() => (drawerOpen = false)}
-				/>
-			{:else if classicMode}
-				<ClassicSidebar
-					compact={compactSidebar}
-					activeId={activeConversation}
-					bind:searchInput={classicSearchInput}
-					onClose={() => (drawerOpen = false)}
-				/>
-			{:else if botsMode}
-				<BotsSidebar compact={compactSidebar} onClose={() => (drawerOpen = false)} />
-			{:else}
-				<StudioSidebar
-					compact={compactSidebar}
-					{fleet}
-					groups={nav}
-					onClose={() => (drawerOpen = false)}
-				/>
-			{/if}
-		</aside>
+	{:else if drawerOpen}
+		<button
+			type="button"
+			class="fixed inset-0 z-40 bg-black/40 md:hidden"
+			aria-label={t('myaaw.sidebar.close')}
+			onclick={() => (drawerOpen = false)}
+		></button>
 	{/if}
+	<div
+		inert={!wide && !drawerOpen}
+		class={[
+			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer transition-transform duration-200 md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none',
+			settingsRailOnly ? 'w-auto' : 'w-full',
+			focusMode ? 'hidden' : 'flex',
+			drawerOpen ? 'translate-x-0' : '-translate-x-full'
+		]}
+	>
+		{#if showAppNavRail}
+			<MiniRail {shellMode} />
+		{/if}
+		{#if focusMode}
+			<FocusRail />
+		{:else if !settingsRailOnly}
+			<aside
+				class={[
+					'relative flex min-w-0 flex-1 flex-col border-r md:flex-none md:transition-[width] md:duration-200',
+					compactSidebar ? 'md:w-14' : isCockpit || botsMode ? 'md:w-72' : 'md:w-60'
+				]}
+			>
+				<!-- Each shell owns its sidebar; the drawer frame above stays shared. -->
+				{#if isCockpit}
+					<CockpitSidebar
+						compact={compactSidebar}
+						showExit={!showAppNavRail}
+						{isTeams}
+						{isKanban}
+						onClose={() => (drawerOpen = false)}
+					/>
+				{:else if classicMode}
+					<ClassicSidebar
+						compact={compactSidebar}
+						activeId={activeConversation}
+						bind:searchInput={classicSearchInput}
+						onClose={() => (drawerOpen = false)}
+					/>
+				{:else if botsMode}
+					<BotsSidebar
+						compact={compactSidebar}
+						{showAppNavRail}
+						onClose={() => (drawerOpen = false)}
+					/>
+				{:else}
+					<StudioSidebar
+						compact={compactSidebar}
+						{fleet}
+						groups={nav}
+						onClose={() => (drawerOpen = false)}
+					/>
+				{/if}
+				{#if !showAppNavRail}
+					<SidebarAccount compact={compactSidebar} />
+				{/if}
+			</aside>
+		{/if}
+	</div>
 
-	<div class="relative flex h-dvh flex-col">
+	<div class="relative flex h-dvh min-w-0 flex-1 flex-col">
 		{#if isCockpitFullBleed}
 			<Button
 				variant="ghost"

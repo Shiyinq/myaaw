@@ -47,6 +47,7 @@ export interface ControlPlaneSettings {
 	show_host_badge: boolean;
 	show_connection_badge: boolean;
 	show_run_mascot: boolean;
+	show_app_nav_rail: boolean;
 	bots_sidebar?: BotsSidebarConfig;
 }
 

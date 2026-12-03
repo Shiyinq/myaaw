@@ -149,8 +149,14 @@
 			"backups": "Cadangan",
 			"approvals": "Approval",
 			"observability": "Observability",
+			"bots": "Bot",
 			"settings": "Pengaturan",
 			"profile": "Profil"
+		},
+		"rail": {
+			"label": "Navigasi cepat",
+			"show_agent_links": "Tampilkan halaman agen",
+			"hide_agent_links": "Sembunyikan halaman agen"
 		},
 		"cockpit": {
 			"title": "Kokpit",
@@ -1103,6 +1109,8 @@
 			"reduce_motion_desc": "Matikan transisi dan animasi.",
 			"host_badge": "Tampilkan badge host",
 			"host_badge_desc": "Tampilkan host control plane di header, supaya dashboard remote mudah dikenali.",
+			"app_nav_rail": "Tampilkan mini sidebar",
+			"app_nav_rail_desc": "Tampilkan ikon navigasi di samping sidebar dalam mode Bots, Studio, dan Klasik. Saat bilah ini disembunyikan, menu profil berpindah ke sidebar.",
 			"connection_badge": "Badge status internet",
 			"connection_badge_desc": "Tampilkan badge saat browser offline atau tersambung kembali. Saat diaktifkan, pratinjau singkat akan muncul.",
 			"host_badge_remote": "Remote",

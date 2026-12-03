@@ -1,5 +1,4 @@
 <script lang="ts">
-	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
 	import SidebarAgent from '$lib/components/app/SidebarAgent.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
 	import SidebarFleet from '$lib/components/app/SidebarFleet.svelte';
@@ -29,4 +28,3 @@
 <SidebarFleet {compact} {fleet} />
 <SidebarAgent {compact} fleet={compact ? undefined : fleet} />
 <SidebarNav {compact} {groups} />
-<SidebarAccount {compact} />

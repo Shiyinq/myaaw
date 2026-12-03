@@ -4,7 +4,6 @@
 	import { goto } from '$app/navigation';
 	import { FolderGit2, History, MessageSquarePlus } from 'lucide-svelte';
 	import ConversationList from '$lib/components/app/ConversationList.svelte';
-	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
 	import SidebarAgent from '$lib/components/app/SidebarAgent.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
 	import ClassicAgentMenu from '$lib/components/classic/ClassicAgentMenu.svelte';
@@ -199,5 +198,3 @@
 		{/if}
 	</div>
 {/if}
-
-<SidebarAccount {compact} />

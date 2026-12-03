@@ -29,10 +29,17 @@
 
 	let {
 		compact = false,
+		showExit,
 		isTeams,
 		isKanban = false,
 		onClose
-	}: { compact?: boolean; isTeams: boolean; isKanban?: boolean; onClose: () => void } = $props();
+	}: {
+		compact?: boolean;
+		showExit: boolean;
+		isTeams: boolean;
+		isKanban?: boolean;
+		onClose: () => void;
+	} = $props();
 
 	const { t } = useTranslation();
 
@@ -498,21 +505,22 @@
 	<KanbanProjectsList {onClose} />
 {/if}
 
-<!-- Bottom shortcut back to /app root (borderless footer matching SidebarAccount) -->
-<div class={['mt-auto shrink-0', contentCompact ? 'p-2' : 'p-3']}>
-	<a
-		href="/app"
-		onclick={onClose}
-		title={t('myaaw.cockpit.open_app')}
-		aria-label={t('myaaw.cockpit.open_app')}
-		class={[
-			'flex items-center rounded-lg border border-border/70 bg-background text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-muted',
-			contentCompact ? 'h-9 justify-center' : 'gap-2 px-3 py-2'
-		]}
-	>
-		<DoorOpen class="size-4 shrink-0 text-muted-foreground" />
-		{#if !contentCompact}
-			<span class="truncate">{t('myaaw.cockpit.open_app')}</span>
-		{/if}
-	</a>
-</div>
+{#if showExit}
+	<div class={['mt-auto shrink-0', contentCompact ? 'p-2' : 'p-3']}>
+		<a
+			href="/app"
+			onclick={onClose}
+			title={t('myaaw.cockpit.open_app')}
+			aria-label={t('myaaw.cockpit.open_app')}
+			class={[
+				'flex items-center rounded-lg border border-border/70 bg-background text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-muted',
+				contentCompact ? 'h-9 justify-center' : 'gap-2 px-3 py-2'
+			]}
+		>
+			<DoorOpen class="size-4 shrink-0 text-muted-foreground" />
+			{#if !contentCompact}
+				<span class="truncate">{t('myaaw.cockpit.open_app')}</span>
+			{/if}
+		</a>
+	</div>
+{/if}

@@ -31,7 +31,6 @@
 	import BotsSectionDialog from '$lib/components/bots/BotsSectionDialog.svelte';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
-	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
 	import { groupAccent } from '$lib/components/groups/accent';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -88,11 +87,12 @@
 	interface Props {
 		/** Icon-only rail: avatars stay visible, labels and search fold away. */
 		compact?: boolean;
+		showAppNavRail: boolean;
 		/** Dismisses the phone drawer; desktop never shows the close button. */
 		onClose: () => void;
 	}
 
-	let { compact = false, onClose }: Props = $props();
+	let { compact = false, onClose, showAppNavRail }: Props = $props();
 
 	let query = $state('');
 	let filter = $state<BotFilter>('all');
@@ -1087,6 +1087,7 @@
 						}}
 						includeChatActions
 						includeServerControls
+						includeNavigation={!showAppNavRail}
 						includeUtilityLinks
 						passAgentParam
 						onNewChat={() => void newChatForBot(bot)}
@@ -1993,5 +1994,3 @@
 {/if}
 
 <BotsSectionDialog bind:open={sectionDialogOpen} sectionId={editingSectionId} />
-
-<SidebarAccount {compact} />

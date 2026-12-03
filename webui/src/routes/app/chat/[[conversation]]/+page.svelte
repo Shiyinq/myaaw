@@ -5010,10 +5010,7 @@
 								aria-hidden="true"
 								class="pointer-events-none absolute inset-x-0 top-0 z-10 h-40 bg-linear-to-b from-background via-background/70 to-transparent backdrop-blur-[2px] mask-[linear-gradient(to_bottom,black,transparent)]"
 							></div>
-							<!-- Centred on the browser, not on the column: the 56px rail sits to
-						     the left of this box, so half of it is pulled back at md and up.
-						     The mark doubles as the panel toggle, since focus mode has no
-						     other affordance once the panel is closed. -->
+							<!-- Centre the mark by offsetting half the width of the desktop Focus rail. -->
 							<button
 								type="button"
 								class="pointer-events-auto absolute top-3 left-1/2 z-20 flex -translate-x-1/2 cursor-pointer flex-col items-center gap-0 rounded-3xl focus-visible:outline-none md:-ml-7"
