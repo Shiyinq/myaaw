@@ -61,7 +61,7 @@
 	import StudioSidebar from '$lib/components/studio/StudioSidebar.svelte';
 	import BotsSidebar from '$lib/components/bots/BotsSidebar.svelte';
 	import CockpitSidebar from '$lib/components/cockpit/CockpitSidebar.svelte';
-	import BotsAgentPicker from '$lib/components/bots/BotsAgentPicker.svelte';
+	import { isAgentMoreRoute } from '$lib/utils/agentNav';
 	import FocusRail from '$lib/components/focus/FocusRail.svelte';
 	import FocusTabBar from '$lib/components/focus/FocusTabBar.svelte';
 	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
@@ -732,26 +732,26 @@
 	let activeGroup = $derived(
 		isGroupChat ? groupsStore.groups.find((group) => group.id === page.params.id) : undefined
 	);
-	// In Bots mode the left sidebar is a bot roster (clicking a bot opens its chat),
-	// so agent-scoped pages (Artifacts, Schedule, Plugins, Configure, Operations)
-	// show a breadcrumb agent picker in the top bar.
+	// The bot menu opens these pages for a specific agent. Their sidebar switches
+	// the current agent in place, while the chat roster opens conversations.
 	let isBotsUtility = $derived(
 		botsMode &&
-			(page.url.pathname.startsWith('/app/dashboard') ||
-				page.url.pathname.startsWith('/app/contacts') ||
-				page.url.pathname.startsWith('/app/terminal') ||
-				page.url.pathname.startsWith('/app/artifacts') ||
-				page.url.pathname.startsWith('/app/schedule') ||
-				page.url.pathname.startsWith('/app/plugins') ||
-				page.url.pathname.startsWith('/app/providers') ||
-				page.url.pathname.startsWith('/app/channels') ||
-				page.url.pathname.startsWith('/app/config') ||
-				page.url.pathname.startsWith('/app/server') ||
-				page.url.pathname.startsWith('/app/logs') ||
-				page.url.pathname.startsWith('/app/backups') ||
-				page.url.pathname.startsWith('/app/approvals') ||
-				page.url.pathname.startsWith('/app/observability'))
+			(isAgentMoreRoute(page.url.pathname) ||
+				isActive('/app/artifacts') ||
+				isActive('/app/schedule') ||
+				isActive('/app/plugins') ||
+				(isActive('/app/new') && Boolean(page.url.searchParams.get('agent')?.trim())))
 	);
+
+	$effect(() => {
+		if (!isBotsUtility) return;
+		const requested = page.url.searchParams.get('agent');
+		if (requested && agentSelection.agents.some((bot) => bot.name === requested)) {
+			untrack(() => {
+				if (agentSelection.selected !== requested) agentSelection.select(requested);
+			});
+		}
+	});
 	// Split list + detail pages run their second sidebar's vertical divider all
 	// the way through the top bar on desktop, so the header floats transparently
 	// across both columns instead of capping the sidebar below a horizontal bar.
@@ -815,6 +815,12 @@
 	}
 
 	function selectAgent(name: string) {
+		if (isBotsUtility) {
+			const url = new URL(page.url);
+			url.searchParams.set('agent', name);
+			void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+			return;
+		}
 		agentSelection.select(name);
 		// The fleet overview is not agent-scoped, so picking an agent there
 		// moves to that agent's dashboard.
@@ -876,6 +882,7 @@
 					<BotsSidebar
 						compact={compactSidebar}
 						{showAppNavRail}
+						onSelectAgent={isBotsUtility ? selectAgent : undefined}
 						onClose={() => (drawerOpen = false)}
 					/>
 				{:else}
@@ -986,20 +993,7 @@
 						>
 							{topBarTitle.value}
 						</h1>
-					{:else if !focusMode}
-						<div class="flex min-w-0 items-center gap-2">
-							<h1
-								class="pointer-events-auto truncate text-base font-bold tracking-tight text-foreground sm:text-lg"
-								title={t(current.description)}
-							>
-								{t(current.label)}
-							</h1>
-							{#if isBotsUtility}
-								<BotsAgentPicker />
-							{/if}
-						</div>
 					{:else}
-						<!-- Focus mode keeps the page header for every page except chat. -->
 						<h1
 							class="pointer-events-auto truncate text-base font-bold tracking-tight text-foreground sm:text-lg"
 							title={t(current.description)}

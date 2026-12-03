@@ -6,4 +6,6 @@
 	const initialRuntime = $derived(page.url.searchParams.get('runtime') ?? '');
 </script>
 
-<AgentSetupForm layout="page" {agentName} {initialRuntime} />
+{#key agentName}
+	<AgentSetupForm layout="page" {agentName} {initialRuntime} />
+{/key}
