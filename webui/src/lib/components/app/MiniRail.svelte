@@ -43,7 +43,15 @@
 	const pathname = $derived(page.url.pathname);
 	const links = [
 		{ id: 'cockpit', href: '/app/cockpit', icon: Network, label: 'myaaw.cockpit.title' },
-		{ id: 'bots', href: '/app', icon: Bot, label: 'myaaw.nav.bots' },
+		{
+			id: 'bots',
+			href: '/app',
+			icon: Bot,
+			label: 'myaaw.nav.bots',
+			// Bot conversations and group chats also live under /app, so the roster
+			// icon keeps its active state while one of them is open.
+			activePaths: ['/app/chat', '/app/groups']
+		},
 		{
 			id: 'schedule',
 			href: '/app/schedule',
@@ -118,7 +126,10 @@
 	<div class="flex min-h-0 w-full flex-col items-center gap-1 overflow-y-auto">
 		{#each visibleLinks as link (link.href)}
 			{@const active =
-				pathname === link.href || (link.href !== '/app' && pathname.startsWith(link.href + '/'))}
+				pathname === link.href ||
+				('activePaths' in link &&
+					link.activePaths?.some((path) => pathname === path || pathname.startsWith(path + '/'))) ||
+				(link.href !== '/app' && pathname.startsWith(link.href + '/'))}
 			<a
 				href={link.agentScoped ? agentPageHref(link.href, agent) : link.href}
 				data-mini-rail-item={link.id}
