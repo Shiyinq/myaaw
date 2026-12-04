@@ -132,7 +132,7 @@
 </script>
 
 <div bind:this={rootEl}>
-	<!-- Section 05: Principles & Boundaries -->
+	<!-- Section 06: Principles & Boundaries -->
 	<section
 		id="rules"
 		data-landing-section
@@ -140,7 +140,7 @@
 	>
 		<div class="mb-12">
 			<div class="mb-5 flex items-center gap-3">
-				<span class="landing-label text-primary">05</span>
+				<span class="landing-label text-primary">06</span>
 				<span class="landing-label text-muted-foreground">{t('landing.rules.eyebrow')}</span>
 			</div>
 			<div data-rules-hairline class="mb-8 h-px w-full bg-border/60"></div>
@@ -177,7 +177,7 @@
 		</ol>
 	</section>
 
-	<!-- Section 06: Closing & Install -->
+	<!-- Section 07: Closing & Install -->
 	<section
 		id="closing"
 		data-landing-section
@@ -185,7 +185,7 @@
 	>
 		<div class="mb-12">
 			<div class="mb-5 flex items-center gap-3">
-				<span class="landing-label text-primary">06</span>
+				<span class="landing-label text-primary">07</span>
 				<span class="landing-label text-muted-foreground">{t('landing.closing.eyebrow')}</span>
 			</div>
 			<div data-closing-hairline class="mb-10 h-px w-full bg-border/60"></div>

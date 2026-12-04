@@ -1,7 +1,17 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { mode } from 'mode-watcher';
-	import { ArrowUpRight, Cpu, Plug, Radio, Sparkles, Terminal, Users } from 'lucide-svelte';
+	import {
+		ArrowUpRight,
+		Clock,
+		Cpu,
+		FolderKanban,
+		Plug,
+		Radio,
+		Sparkles,
+		Terminal,
+		Users
+	} from 'lucide-svelte';
 	import type { BloubMood } from '$lib/bloub';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import { locale } from '$lib/i18n';
@@ -60,7 +70,7 @@
 				'Share schedules, interactive chat cards, and your custom tools across every connected assistant.',
 			summaryId:
 				'Bagikan jadwal, kartu interaktif di chat, dan alat kustom ke semua asisten yang terhubung.',
-			angleDeg: -30,
+			angleDeg: -45,
 			mood: 'curieux',
 			icon: Plug
 		},
@@ -74,7 +84,7 @@
 				'Browse project files, review Git changes, and open split terminals right next to your chat.',
 			summaryId:
 				'Buka file proyek, cek perubahan Git, dan jalankan terminal terpisah tepat di sebelah obrolan.',
-			angleDeg: 30,
+			angleDeg: 0,
 			mood: 'attentif',
 			icon: Terminal
 		},
@@ -88,9 +98,37 @@
 				'Bring several assistants together in one room with a shared project folder and tidy handoffs.',
 			summaryId:
 				'Kumpulkan beberapa asisten di satu ruangan dengan folder proyek bersama yang saling melengkapi.',
-			angleDeg: 90,
+			angleDeg: 45,
 			mood: 'heureux',
 			icon: Users
+		},
+		{
+			id: 'cockpit',
+			label: 'Teams & Kanban',
+			labelId: 'Tim & Kanban',
+			tag: 'Cockpit',
+			tagId: 'Cockpit',
+			summary:
+				'Draw the team map, track cards on a Kanban board, and chat with the main agent to run the work.',
+			summaryId:
+				'Gambar peta tim, pantau kartu di papan Kanban, dan ngobrol dengan agen utama untuk mengatur kerja tim.',
+			angleDeg: 90,
+			mood: 'fier',
+			icon: FolderKanban
+		},
+		{
+			id: 'schedules',
+			label: 'Schedules',
+			labelId: 'Jadwal',
+			tag: 'Check-ins',
+			tagId: 'Pengingat',
+			summary:
+				'Set recurring tasks and gentle check-ins—including updates into group rooms or team work.',
+			summaryId:
+				'Atur tugas rutin dan pengingat berkala—termasuk pembaruan ke ruang grup atau kerja tim.',
+			angleDeg: 135,
+			mood: 'attentif',
+			icon: Clock
 		},
 		{
 			id: 'artifacts',
@@ -102,7 +140,7 @@
 				'Clickable forms, checklists, diagrams, math, and built-in previews for images, videos, and PDFs.',
 			summaryId:
 				'Formulir klik, checklist, diagram, rumus, serta pratinjau langsung untuk gambar, video, dan PDF.',
-			angleDeg: 150,
+			angleDeg: 180,
 			mood: 'fier',
 			icon: Sparkles
 		},
@@ -116,7 +154,7 @@
 				'Reach your assistants from the web dashboard, Telegram, Discord, terminal, local API, or schedules.',
 			summaryId:
 				'Hubungi asistenmu lewat dashboard web, Telegram, Discord, terminal, API lokal, atau jadwal rutin.',
-			angleDeg: 210,
+			angleDeg: 225,
 			mood: 'heureux',
 			icon: Radio
 		}
@@ -221,8 +259,8 @@
 				? activeNode.summaryId
 				: activeNode.summary
 			: isId
-				? 'Satu aplikasi lokal yang menyatukan semua mesin AI, alat bersama, ruang kerja proyek, dan 6 jalur akses.'
-				: 'One lightweight local app connecting your AI engines, shared tools, project workspaces, and 6 ways to chat.'
+				? 'Satu aplikasi lokal yang menyatukan semua mesin AI, alat bersama, ruang kerja proyek, tim dan papan Kanban, jadwal rutin, serta 6 jalur akses.'
+				: 'One lightweight local app connecting your AI engines, shared tools, project workspaces, teams and Kanban boards, schedules, and 6 ways to chat.'
 	);
 
 	const activeSectionTarget = $derived.by(() => {
@@ -235,6 +273,10 @@
 				return '#workspace';
 			case 'groups':
 				return '#fleet';
+			case 'cockpit':
+				return '#cockpit';
+			case 'schedules':
+				return '#doors';
 			case 'doors':
 				return '#doors';
 			default:

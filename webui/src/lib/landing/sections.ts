@@ -1,4 +1,4 @@
-import type { BloubColor } from '$lib/bloub';
+import type { BloubColor, BloubMood } from '$lib/bloub';
 
 export const REPO_URL = 'https://github.com/Shiyinq/myaaw';
 export const RELEASES_URL = `${REPO_URL}/releases`;
@@ -12,11 +12,12 @@ export interface LandingSection {
 
 export const LANDING_SECTIONS: readonly LandingSection[] = [
 	{ id: 'runtimes', num: '01', navKey: 'landing.nav.runtimes' },
-	{ id: 'workspace', num: '02', navKey: 'landing.nav.workspace' },
-	{ id: 'fleet', num: '03', navKey: 'landing.nav.fleet' },
-	{ id: 'doors', num: '04', navKey: 'landing.nav.doors' },
-	{ id: 'rules', num: '05', navKey: 'landing.nav.rules' },
-	{ id: 'closing', num: '06', navKey: 'landing.nav.install' }
+	{ id: 'fleet', num: '02', navKey: 'landing.nav.fleet' },
+	{ id: 'workspace', num: '03', navKey: 'landing.nav.workspace' },
+	{ id: 'cockpit', num: '04', navKey: 'landing.nav.cockpit' },
+	{ id: 'doors', num: '05', navKey: 'landing.nav.doors' },
+	{ id: 'rules', num: '06', navKey: 'landing.nav.rules' },
+	{ id: 'closing', num: '07', navKey: 'landing.nav.install' }
 ];
 
 export const MARQUEE_PRIMARY: readonly string[] = [
@@ -42,6 +43,8 @@ export const MARQUEE_SECONDARY: readonly string[] = [
 	'telegram',
 	'discord',
 	'team handoffs',
+	'team kanban',
+	'review gates',
 	'sub-tasks',
 	'check-ins',
 	'schedules'
@@ -151,6 +154,217 @@ export const RUNTIME_PRESETS: readonly RuntimePreset[] = [
 		command: '<your-assistant-cli>',
 		summaryKey: 'landing.runtimes.presets.custom_acp',
 		bridgeSupport: true
+	}
+];
+
+export type CockpitViewId = 'teams' | 'kanban' | 'chat';
+
+export const COCKPIT_VIEWS: readonly CockpitViewId[] = ['teams', 'kanban', 'chat'];
+
+export type CockpitFeatureId = 'teams' | 'kanban' | 'chat';
+
+export interface CockpitFeature {
+	id: CockpitFeatureId;
+	titleKey: string;
+	bodyKey: string;
+}
+
+export const COCKPIT_FEATURES: readonly CockpitFeature[] = [
+	{
+		id: 'teams',
+		titleKey: 'landing.cockpit.feature_teams_title',
+		bodyKey: 'landing.cockpit.feature_teams_body'
+	},
+	{
+		id: 'kanban',
+		titleKey: 'landing.cockpit.feature_kanban_title',
+		bodyKey: 'landing.cockpit.feature_kanban_body'
+	},
+	{
+		id: 'chat',
+		titleKey: 'landing.cockpit.feature_chat_title',
+		bodyKey: 'landing.cockpit.feature_chat_body'
+	}
+];
+
+export type CockpitColumnId = 'backlog' | 'todo' | 'progress' | 'blocked' | 'review' | 'done';
+
+export interface CockpitCard {
+	ref: string;
+	titleKey: string;
+	metaKey: string;
+	agent: string;
+	color: BloubColor;
+	mood: BloubMood;
+	priority: 'high' | 'medium' | 'low';
+}
+
+export interface CockpitColumn {
+	id: CockpitColumnId;
+	titleKey: string;
+	cards: readonly CockpitCard[];
+}
+
+export const COCKPIT_COLUMNS: readonly CockpitColumn[] = [
+	{
+		id: 'backlog',
+		titleKey: 'landing.cockpit.kanban_status_backlog',
+		cards: [
+			{
+				ref: '#26',
+				titleKey: 'landing.cockpit.cards.plan',
+				metaKey: 'landing.cockpit.cards.plan_meta',
+				agent: 'myaaw',
+				color: 'encre',
+				mood: 'attentif',
+				priority: 'medium'
+			}
+		]
+	},
+	{
+		id: 'todo',
+		titleKey: 'landing.cockpit.kanban_status_todo',
+		cards: [
+			{
+				ref: '#24',
+				titleKey: 'landing.cockpit.cards.migrate',
+				metaKey: 'landing.cockpit.cards.migrate_meta',
+				agent: 'myaadex',
+				color: 'rouge',
+				mood: 'attentif',
+				priority: 'high'
+			}
+		]
+	},
+	{
+		id: 'progress',
+		titleKey: 'landing.cockpit.kanban_status_progress',
+		cards: [
+			{
+				ref: '#22',
+				titleKey: 'landing.cockpit.cards.gallery',
+				metaKey: 'landing.cockpit.cards.gallery_meta',
+				agent: 'myaadex',
+				color: 'rouge',
+				mood: 'excite',
+				priority: 'high'
+			},
+			{
+				ref: '#21',
+				titleKey: 'landing.cockpit.cards.changelog',
+				metaKey: 'landing.cockpit.cards.changelog_meta',
+				agent: 'nightshift',
+				color: 'rose',
+				mood: 'attentif',
+				priority: 'medium'
+			}
+		]
+	},
+	{
+		id: 'blocked',
+		titleKey: 'landing.cockpit.kanban_status_blocked',
+		cards: [
+			{
+				ref: '#20',
+				titleKey: 'landing.cockpit.cards.collect',
+				metaKey: 'landing.cockpit.cards.collect_meta',
+				agent: 'nightshift',
+				color: 'rose',
+				mood: 'curieux',
+				priority: 'medium'
+			}
+		]
+	},
+	{
+		id: 'review',
+		titleKey: 'landing.cockpit.kanban_status_review',
+		cards: [
+			{
+				ref: '#19',
+				titleKey: 'landing.cockpit.cards.qa',
+				metaKey: 'landing.cockpit.cards.qa_meta',
+				agent: 'myaatest',
+				color: 'bleu',
+				mood: 'attentif',
+				priority: 'medium'
+			}
+		]
+	},
+	{
+		id: 'done',
+		titleKey: 'landing.cockpit.kanban_status_done',
+		cards: [
+			{
+				ref: '#18',
+				titleKey: 'landing.cockpit.cards.rollback',
+				metaKey: 'landing.cockpit.cards.rollback_meta',
+				agent: 'myaatest',
+				color: 'bleu',
+				mood: 'heureux',
+				priority: 'low'
+			}
+		]
+	}
+];
+
+export type CockpitAgentStatus = 'running' | 'idle' | 'stopped';
+
+export interface CockpitAgent {
+	name: string;
+	roleKey: string;
+	color: BloubColor;
+	mood: BloubMood;
+	status: CockpitAgentStatus;
+	tools: number;
+	skills: number;
+}
+
+export const COCKPIT_TEAM_LEAD: CockpitAgent = {
+	name: 'myaaw',
+	roleKey: 'landing.cockpit.team_role_orchestrator',
+	color: 'encre',
+	mood: 'heureux',
+	status: 'running',
+	tools: 14,
+	skills: 6
+};
+
+export const COCKPIT_TEAM_SPECIALISTS: readonly CockpitAgent[] = [
+	{
+		name: 'myaafriend',
+		roleKey: 'landing.cockpit.team_role_generalist',
+		color: 'encre',
+		mood: 'attentif',
+		status: 'idle',
+		tools: 12,
+		skills: 13
+	},
+	{
+		name: 'myaadex',
+		roleKey: 'landing.cockpit.team_role_coder',
+		color: 'rouge',
+		mood: 'attentif',
+		status: 'running',
+		tools: 11,
+		skills: 7
+	},
+	{
+		name: 'nightshift',
+		roleKey: 'landing.cockpit.team_role_researcher',
+		color: 'rose',
+		mood: 'curieux',
+		status: 'stopped',
+		tools: 10,
+		skills: 3
+	},
+	{
+		name: 'myaatest',
+		roleKey: 'landing.cockpit.team_role_tester',
+		color: 'bleu',
+		mood: 'attentif',
+		status: 'idle',
+		tools: 9,
+		skills: 5
 	}
 ];
 

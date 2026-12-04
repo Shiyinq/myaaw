@@ -24,6 +24,7 @@
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
+	import RunPreview from '$lib/components/landing/RunPreview.svelte';
 	import { groupAccent } from '$lib/components/groups/accent';
 	import {
 		mentionPillClass,
@@ -51,6 +52,7 @@
 
 	type GroupMode = 'autonomous' | 'all' | 'mention';
 	const GROUP_MODES: readonly GroupMode[] = ['autonomous', 'all', 'mention'];
+	const LOOP_NOTES = ['note_1', 'note_2', 'note_3'] as const;
 
 	let sectionEl: HTMLElement | null = $state(null);
 	let hoveredAgent = $state('');
@@ -301,6 +303,20 @@
 						once: true
 					}
 				});
+
+				gsap.from('[data-fleet-loop]', {
+					y: 18,
+					opacity: 0,
+					duration: 0.58,
+					stagger: 0.09,
+					ease: 'power3.out',
+					clearProps: 'transform,opacity',
+					scrollTrigger: {
+						trigger: '[data-fleet-loop-wrap]',
+						start: 'top 84%',
+						once: true
+					}
+				});
 			}, sectionEl);
 		});
 
@@ -317,11 +333,11 @@
 	bind:this={sectionEl}
 	class="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28"
 >
-	<!-- Section 03 editorial header -->
+	<!-- Section 02 editorial header -->
 	<div class="mb-12">
 		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-3">
-				<span class="landing-label text-primary">03</span>
+				<span class="landing-label text-primary">02</span>
 				<span class="landing-label text-muted-foreground">{t('landing.fleet.eyebrow')}</span>
 			</div>
 			<span
@@ -963,7 +979,11 @@
 	<div class="mt-16 border-t border-border/60 pt-14">
 		<div class="mb-8 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
 			<div class="min-w-0">
-				<h3 class="text-2xl font-semibold tracking-tight text-foreground">
+				<div class="flex items-center gap-2 text-primary">
+					<Sparkles class="size-4 shrink-0" />
+					<span class="landing-label">{t('landing.capabilities.eyebrow')}</span>
+				</div>
+				<h3 class="mt-3 text-2xl font-semibold tracking-tight text-foreground">
 					{t('landing.capabilities.title')}
 				</h3>
 				<p class="mt-2 max-w-2xl text-sm text-muted-foreground">
@@ -1009,6 +1029,51 @@
 		<p class="mt-5 text-xs leading-relaxed text-muted-foreground">
 			{t('landing.capabilities.computer_note')}
 		</p>
+	</div>
+
+	<!-- How a run works: the loop & observability trajectory -->
+	<div
+		data-fleet-loop-wrap
+		class="mt-16 grid gap-8 border-t border-border/60 pt-14 lg:grid-cols-[0.95fr_1.05fr] lg:items-start lg:gap-10"
+	>
+		<div class="min-w-0">
+			<div data-fleet-loop class="flex items-center gap-2 text-primary">
+				<Brain class="size-4 shrink-0" />
+				<span class="landing-label">{t('landing.loop.index')}</span>
+			</div>
+			<h3
+				data-fleet-loop
+				class="mt-2.5 text-xl leading-snug font-bold tracking-tight text-foreground sm:text-2xl"
+			>
+				{t('landing.loop.title')}
+			</h3>
+			<p data-fleet-loop class="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+				{t('landing.loop.body')}
+			</p>
+
+			<div class="mt-6 space-y-4">
+				{#each LOOP_NOTES as note, idx (note)}
+					<div
+						data-fleet-loop
+						class="flex gap-3.5 border-t border-border/50 pt-4 first:border-t-0 first:pt-0"
+					>
+						<span class="landing-mono mt-0.5 shrink-0 text-xs text-primary">0{idx + 1}</span>
+						<div class="min-w-0">
+							<h4 class="text-sm font-semibold text-foreground">
+								{t(`landing.loop.${note}_title`)}
+							</h4>
+							<p class="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-[13px]">
+								{t(`landing.loop.${note}_body`)}
+							</p>
+						</div>
+					</div>
+				{/each}
+			</div>
+		</div>
+
+		<div data-fleet-loop class="min-w-0">
+			<RunPreview />
+		</div>
 	</div>
 </section>
 
