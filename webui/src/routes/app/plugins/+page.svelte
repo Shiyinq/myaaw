@@ -34,6 +34,8 @@
 	import type { CustomTool, MCPServer, SkillDetail } from '$lib/types';
 	import type { PluginKind, PluginTarget } from '$lib/types/plugins';
 	import type { Snippet } from 'svelte';
+	import { tick } from 'svelte';
+	import { page } from '$app/state';
 
 	const { t } = useTranslation();
 
@@ -53,6 +55,21 @@
 		skillsStore.list.error || toolsStore.query.error || (!agent && agentSelection.error)
 	);
 	let query = $state('');
+
+	// Deep links like `/app/plugins?agent=x#tools` (from the Teams inspector)
+	// scroll to that section once the lists have rendered.
+	let scrolledHash = '';
+	$effect(() => {
+		const hash = page.url.hash.replace(/^#/, '');
+		if (!hash || loading || scrolledHash === hash) return;
+		if (hash !== 'skills' && hash !== 'tools') return;
+		scrolledHash = hash;
+		void tick().then(() => {
+			document
+				.getElementById(`plugins-${hash}`)
+				?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		});
+	});
 
 	// The entry whose details are open, resolved against the current lists so a
 	// toggle is reflected in the dialog without fetching it again.
@@ -530,7 +547,7 @@
 			</p>
 		{:else}
 			{#if shownBuiltinSkills.length > 0}
-				<section class="space-y-2">
+				<section id="plugins-skills" class="scroll-mt-4 space-y-2">
 					{@render groupHeader(Sparkles, t('myaaw.skills.builtin'), t('myaaw.skills.builtin_desc'))}
 					<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
 						{#each shownBuiltinSkills as { entry, installed } (entry.name)}
@@ -548,7 +565,10 @@
 				</section>
 			{/if}
 
-			<section class="space-y-2">
+			<section
+				id={shownBuiltinSkills.length > 0 ? undefined : 'plugins-skills'}
+				class="scroll-mt-4 space-y-2"
+			>
 				{@render groupHeader(
 					Sparkles,
 					t('myaaw.skills.custom'),
@@ -576,7 +596,7 @@
 				{/if}
 			</section>
 
-			<section class="space-y-2">
+			<section id="plugins-tools" class="scroll-mt-4 space-y-2">
 				{@render groupHeader(Wrench, t('myaaw.plugins.tools'), t('myaaw.plugins.tools_desc'))}
 				{#if isExternalAgent}
 					<p
