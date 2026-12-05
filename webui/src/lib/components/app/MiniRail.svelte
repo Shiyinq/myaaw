@@ -87,7 +87,9 @@
 	// Show each destination once, including when the agent links are expanded.
 	const extraLinks = [
 		...agentWorkspaceLinks.filter(
-			(link) => link.extra !== 'workspace' && !links.some((primary) => primary.href === link.href)
+			(link) =>
+				(link.extra !== 'workspace' || ('botMenu' in link && link.botMenu)) &&
+				!links.some((primary) => primary.href === link.href)
 		),
 		...agentConfigureMenu.items
 	];
@@ -123,7 +125,9 @@
 	aria-label={t('myaaw.rail.label')}
 	class="flex w-12 shrink-0 flex-col items-center gap-3 overflow-hidden border-r bg-muted/25 py-2.5"
 >
-	<div class="flex min-h-0 w-full flex-col items-center gap-1 overflow-y-auto">
+	<div
+		class="flex min-h-0 w-full flex-col items-center gap-1 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+	>
 		{#each visibleLinks as link (link.href)}
 			{@const active =
 				pathname === link.href ||

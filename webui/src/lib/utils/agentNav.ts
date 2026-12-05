@@ -21,7 +21,15 @@ import { isActiveHref } from './nav';
 
 export const agentWorkspaceLinks = [
 	{ href: '/app/dashboard', label: 'myaaw.nav.dashboard', icon: LayoutDashboard },
-	{ href: '/app/context', label: 'myaaw.nav.context', icon: Brain, extra: 'workspace' },
+	// `botMenu`: workspace page that the per-agent bot menus and the expanded
+	// mini rail still list (right under Dashboard), unlike other workspace pages.
+	{
+		href: '/app/context',
+		label: 'myaaw.nav.context',
+		icon: Brain,
+		extra: 'workspace',
+		botMenu: true
+	},
 	{ href: '/app/artifacts', label: 'myaaw.nav.artifacts', icon: Layers, extra: 'utility' },
 	{ href: '/app/schedule', label: 'myaaw.nav.schedule', icon: Clock, extra: 'utility' },
 	{ href: '/app/plugins', label: 'myaaw.plugins.title', icon: Puzzle, extra: 'utility' },

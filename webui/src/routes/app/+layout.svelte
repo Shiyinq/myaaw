@@ -739,6 +739,7 @@
 		botsMode &&
 			(isAgentMoreRoute(page.url.pathname) ||
 				isActive('/app/artifacts') ||
+				isActive('/app/context') ||
 				isActive('/app/schedule') ||
 				isActive('/app/plugins') ||
 				(isActive('/app/new') && Boolean(page.url.searchParams.get('agent')?.trim())))
