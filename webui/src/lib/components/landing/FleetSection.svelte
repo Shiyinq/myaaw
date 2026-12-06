@@ -19,7 +19,7 @@
 		Square,
 		Users
 	} from 'lucide-svelte';
-	import { mode } from 'mode-watcher';
+	import { currentMascotColor } from '$lib/theme';
 	import type { BloubColor, BloubCycle, BloubMood } from '$lib/bloub';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
@@ -61,11 +61,11 @@
 	let expandedThoughts = $state<Record<string, boolean>>({});
 	let expandedThoughtSteps = $state<Record<string, boolean>>({});
 
-	const GROUP_MENTION_TARGETS: MentionTarget[] = [
-		{ name: 'myaaw', color: 'encre' },
+	const mentionTargets: MentionTarget[] = $derived([
+		{ name: 'myaaw', color: currentMascotColor() },
 		{ name: 'myaadex', color: 'rouge' },
 		{ name: 'nightshift', color: 'rose' }
-	];
+	]);
 
 	interface DummyGroupMessage {
 		id: string;
@@ -91,7 +91,7 @@
 				{
 					id: 'all-myaaw',
 					sender: 'myaaw',
-					color: 'encre',
+					color: currentMascotColor(),
 					mood: 'heureux',
 					textKey: 'landing.fleet.group_demo.all_myaaw',
 					timeKey: 'landing.fleet.group_demo.time_1'
@@ -153,7 +153,7 @@
 			{
 				id: 'auto-myaaw',
 				sender: 'myaaw',
-				color: 'encre',
+				color: currentMascotColor(),
 				mood: 'heureux',
 				textKey: 'landing.fleet.group_demo.msg_myaaw',
 				timeKey: 'landing.fleet.group_demo.time_2'
@@ -203,7 +203,6 @@
 		return { mood: hovered ? 'heureux' : 'attentif' };
 	}
 
-	const dark = $derived(mode.current === 'dark');
 	const currentShellMode = $derived(
 		SHELL_MODES.find((item) => item.id === activeMode) ?? SHELL_MODES[0]
 	);
@@ -382,8 +381,8 @@
 			{@const running = isAgentRunning(agent)}
 			{@const streaming = isAgentStreaming(agent)}
 			{@const unreads = unreadState[agent.name] ?? 0}
-			{@const bloubColor = agent.color === 'encre' && dark ? 'orange' : agent.color}
-			{@const accent = groupAccent(agent.color)}
+			{@const bloubColor = agent.isDefault ? currentMascotColor() : agent.color}
+			{@const accent = groupAccent(bloubColor)}
 			{@const bloub = dummyBloubState(agent, isHovered)}
 			<article
 				data-fleet-card
@@ -614,7 +613,7 @@
 					<p>{t(`landing.fleet.group_modes.${groupMode}_desc`)}</p>
 					{#if groupMode === 'mention'}
 						<p class="text-[11px] text-muted-foreground">
-							{#each splitMentionSegments(t('landing.fleet.group_demo.mention_quiet_note'), GROUP_MENTION_TARGETS) as segment, idx (idx)}
+							{#each splitMentionSegments(t('landing.fleet.group_demo.mention_quiet_note'), mentionTargets) as segment, idx (idx)}
 								{#if segment.mention}
 									<span class={mentionPillClass(segment.mention.color, segment.mention.isAll)}
 										>{segment.text}</span
@@ -660,7 +659,7 @@
 							class="w-fit max-w-full rounded-2xl rounded-tr-sm bg-primary/10 px-3.5 py-2.5 text-xs leading-relaxed text-foreground ring-1 ring-primary/15 sm:text-sm"
 						>
 							<p class="whitespace-pre-wrap wrap-break-word">
-								{#each splitMentionSegments(t(GROUP_USER_TEXT_KEY), GROUP_MENTION_TARGETS) as segment, idx (idx)}
+								{#each splitMentionSegments(t(GROUP_USER_TEXT_KEY), mentionTargets) as segment, idx (idx)}
 									{#if segment.mention}
 										<span class={mentionPillClass(segment.mention.color, segment.mention.isAll)}
 											>{segment.text}</span
@@ -679,13 +678,12 @@
 					<!-- Left-aligned agent replies (matches real /app/groups/[id] chat UI) -->
 					{#each GROUP_MESSAGES as msg (msg.id)}
 						{@const accent = groupAccent(msg.color)}
-						{@const bloubColor = msg.color === 'encre' && dark ? 'orange' : msg.color}
 						{@const thoughtOpen = Boolean(expandedThoughts[msg.id])}
 						<div class="flex items-start gap-2.5">
 							<div
 								class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted/70 ring-1 ring-border/50"
 							>
-								<Bloub mood={msg.mood} size={24} tight color={bloubColor} />
+								<Bloub mood={msg.mood} size={24} tight color={msg.color} />
 							</div>
 
 							<div class="min-w-0 flex-1">
@@ -741,7 +739,7 @@
 									class="w-fit max-w-full rounded-2xl rounded-tl-sm border border-border/70 bg-card px-3.5 py-2.5 text-xs leading-relaxed text-foreground shadow-2xs sm:text-sm"
 								>
 									<p class="whitespace-pre-wrap wrap-break-word">
-										{#each splitMentionSegments(t(msg.textKey), GROUP_MENTION_TARGETS) as segment, idx (idx)}
+										{#each splitMentionSegments(t(msg.textKey), mentionTargets) as segment, idx (idx)}
 											{#if segment.mention}
 												<span class={mentionPillClass(segment.mention.color, segment.mention.isAll)}
 													>{segment.text}</span

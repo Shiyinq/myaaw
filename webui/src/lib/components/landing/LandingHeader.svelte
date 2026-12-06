@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { currentMascotColor } from '$lib/theme';
 	import { ArrowUpRight } from 'lucide-svelte';
 	import { animate, spring } from 'motion';
 	import type { Action } from 'svelte/action';
@@ -130,7 +131,7 @@
 				use:motionButton={{ scale: 0.97, hoverScale: 1.02 }}
 				class="flex shrink-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/70 md:rounded-full"
 			>
-				<MascotProfile size={32} />
+				<MascotProfile color={currentMascotColor()} size={32} />
 				<span class="text-sm font-bold tracking-tight text-foreground">Myaaw</span>
 			</a>
 

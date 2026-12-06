@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { Brain, Cable, KeyRound, ShieldCheck, Terminal } from 'lucide-svelte';
-	import { mode } from 'mode-watcher';
+	import { currentMascotColor } from '$lib/theme';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
@@ -9,7 +9,6 @@
 	import { RUNTIME_PRESETS, type RuntimeCategory } from '$lib/landing/sections';
 
 	const { t } = useTranslation();
-	const dark = $derived(mode.current === 'dark');
 
 	const CATEGORIES: readonly RuntimeCategory[] = ['native', 'vendor', 'oss', 'custom'];
 
@@ -165,7 +164,7 @@
 							<span
 								class="mt-0.5 grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs"
 							>
-								<Bloub mood="attentif" size={26} tight color={dark ? 'orange' : 'encre'} />
+								<Bloub mood="attentif" size={26} tight color={currentMascotColor()} />
 							</span>
 						{:else}
 							<RuntimeBadge

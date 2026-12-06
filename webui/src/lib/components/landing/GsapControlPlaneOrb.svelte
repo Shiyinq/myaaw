@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { mode } from 'mode-watcher';
+	import { currentMascotColor } from '$lib/theme';
 	import {
 		ArrowUpRight,
 		Clock,
@@ -23,7 +23,6 @@
 	let { class: className = '' }: { class?: string } = $props();
 
 	const uid = $props.id();
-	const dark = $derived(mode.current === 'dark');
 	const isId = $derived(locale.value === 'id');
 	const reducedMotion = createReducedMotionState();
 	const reduced = $derived(reducedMotion.current);
@@ -625,7 +624,7 @@
 								<span
 									class="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/12 text-primary"
 								>
-									<Bloub mood={coreMood} color={dark ? 'orange' : 'encre'} size={20} tight />
+									<Bloub mood={coreMood} color={currentMascotColor()} size={20} tight />
 								</span>
 							{/if}
 							<span class="truncate text-sm font-semibold text-foreground">{readoutTitle}</span>
@@ -924,7 +923,7 @@
 							selectedId === 'core' && 'ring-primary/65 ring-2'
 						)}
 					>
-						<Bloub mood={coreMood} color={dark ? 'orange' : 'encre'} size={54} fade eager tight />
+						<Bloub mood={coreMood} color={currentMascotColor()} size={54} fade eager tight />
 						<span
 							class="text-muted-foreground font-mono text-[9px] font-semibold tracking-wider uppercase"
 						>

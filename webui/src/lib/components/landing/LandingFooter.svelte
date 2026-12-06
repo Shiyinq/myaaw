@@ -13,7 +13,14 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { DOCS_URL, RELEASES_URL, REPO_URL } from '$lib/landing/sections';
 	import { isAuthenticated } from '$lib/stores';
-	import { APPEARANCE, applyAppearance, isAppearanceActive, MODES, THEMES } from '$lib/theme';
+	import {
+		APPEARANCE,
+		applyAppearance,
+		currentMascotColor,
+		isAppearanceActive,
+		MODES,
+		THEMES
+	} from '$lib/theme';
 
 	const { t } = useTranslation();
 
@@ -30,7 +37,7 @@
 		class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 sm:px-6 md:flex-row md:items-center md:justify-between"
 	>
 		<div class="flex min-w-0 items-center gap-2">
-			<MascotProfile size={28} />
+			<MascotProfile color={currentMascotColor()} size={28} />
 			<span class="text-sm font-semibold text-foreground">Myaaw</span>
 			<span class="landing-label truncate text-muted-foreground">{t('landing.footer.tagline')}</span
 			>

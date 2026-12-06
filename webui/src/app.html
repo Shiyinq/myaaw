@@ -25,12 +25,13 @@
 			// A first visit gets the house theme; any explicit choice is persisted and
 			// wins from then on (an empty stored theme still counts as a choice).
 			try {
-				if (
-					localStorage.getItem('mode-watcher-theme') === null &&
-					localStorage.getItem('mode-watcher-mode') === null
-				) {
-					localStorage.setItem('mode-watcher-theme', 'siamese');
+				const savedTheme = localStorage.getItem('mode-watcher-theme');
+				if (savedTheme === 'siamese') {
+					localStorage.setItem('mode-watcher-theme', 'kremilu');
 					localStorage.setItem('mode-watcher-mode', 'light');
+				} else if (savedTheme === null && localStorage.getItem('mode-watcher-mode') === null) {
+					localStorage.setItem('mode-watcher-theme', 'myaaw');
+					localStorage.setItem('mode-watcher-mode', 'dark');
 				}
 			} catch {
 				// Storage can be refused (private mode); the app still works on defaults.

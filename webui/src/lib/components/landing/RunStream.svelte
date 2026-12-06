@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { mode } from 'mode-watcher';
+	import { currentMascotColor } from '$lib/theme';
 	import {
 		Brain,
 		Check,
@@ -31,7 +31,6 @@
 
 	const { t } = useTranslation();
 	const id = $props.id();
-	const dark = $derived(mode.current === 'dark');
 
 	// Display fixtures only: none of these commands or filesystem operations run.
 	const tasksCsv =
@@ -319,7 +318,7 @@
 
 				<div class="min-w-0 space-y-3">
 					<div class="flex items-center gap-2">
-						<Bloub mood="neutre" color={dark ? 'orange' : 'encre'} size={28} eager />
+						<Bloub mood="neutre" color={currentMascotColor()} size={28} eager />
 						<span class="text-xs font-medium">Myaaw</span>
 					</div>
 
