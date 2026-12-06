@@ -11,6 +11,7 @@
 		ShieldOff
 	} from 'lucide-svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import AntigravityUsageRail from '$lib/components/app/AntigravityUsageRail.svelte';
 	import ModelIcon from '$lib/components/common/ModelIcon.svelte';
 	import { capabilityFor, type ModelGroup } from '$lib/stores/modelCatalog';
 	import type {
@@ -282,6 +283,12 @@
 </script>
 
 {#if isExternalRuntime}
+	{#if runtimeConfig?.preset === 'antigravity'}
+		<AntigravityUsageRail
+			variant="composer"
+			activeModel={`${runtimeConfig?.model || runtimeOptions?.models.current || ''} ${activeExternalModelLabel}`}
+		/>
+	{/if}
 	<DropdownMenu.Root
 		bind:open
 		onOpenChange={(isOpen) => {

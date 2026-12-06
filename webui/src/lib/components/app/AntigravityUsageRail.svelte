@@ -3,8 +3,16 @@
 	import ModelIcon from '$lib/components/common/ModelIcon.svelte';
 	import { t } from '$lib/i18n';
 	import { antigravityUsageStore } from '$lib/stores/antigravityUsage.svelte';
+	import { preferences } from '$lib/stores/preferences.svelte';
 	import { agentSelection } from '$lib/stores/selectedAgent.svelte';
 	import type { AntigravityUsageBucket, AntigravityUsageGroup } from '$lib/types';
+
+	interface Props {
+		variant?: 'rail' | 'composer' | 'inline';
+		activeModel?: string;
+	}
+
+	let { variant = 'rail', activeModel = '' }: Props = $props();
 
 	const OUTER_R = 15;
 	const INNER_R = 10.8;
@@ -27,18 +35,21 @@
 	);
 	const usage = $derived(antigravityUsageStore.data);
 	const visible = $derived(
-		hasAntigravityAgent || Boolean(usage?.available && usage.groups.length > 0)
+		variant === 'composer' ||
+			variant === 'inline' ||
+			hasAntigravityAgent ||
+			Boolean(usage?.available && usage.groups.length > 0)
 	);
 
-	// Auto-fetch once when an Antigravity agent is present in the fleet.
+	// Auto-fetch once when an Antigravity agent is present in the fleet or mounted in composer/settings.
 	$effect(() => {
-		if (!hasAntigravityAgent) return;
+		if (variant !== 'composer' && variant !== 'inline' && !hasAntigravityAgent) return;
 		void antigravityUsageStore.ensure();
 	});
 
-	// Refresh relative "Resets in ..." countdown while the detail card is open.
+	// Refresh relative "Resets in ..." countdown while the detail card or inline panel is visible.
 	$effect(() => {
-		if (!open) return;
+		if (!open && variant !== 'inline') return;
 		nowTick = Date.now();
 		const id = setInterval(() => {
 			nowTick = Date.now();
@@ -95,6 +106,14 @@
 		const rect = triggerEl.getBoundingClientRect();
 		const vw = window.innerWidth;
 		const vh = window.innerHeight;
+		if (variant === 'composer') {
+			const maxWidth = Math.min(CARD_WIDTH, vw - 24);
+			const idealLeft = rect.left + rect.width / 2 - maxWidth / 2;
+			const left = Math.max(12, Math.min(idealLeft, vw - maxWidth - 12));
+			const bottom = Math.max(12, Math.min(vh - 120, vh - rect.top + 10));
+			cardStyle = `left:${Math.round(left)}px;bottom:${Math.round(bottom)}px;width:${Math.round(maxWidth)}px;`;
+			return;
+		}
 		const maxWidth = Math.min(CARD_WIDTH, vw - 68);
 		const left = Math.min(rect.right + 10, Math.max(12, vw - maxWidth - 12));
 		const bottom = Math.max(12, Math.min(vh - 120, vh - rect.bottom));
@@ -229,41 +248,210 @@
 	const displayGroups = $derived(
 		usage && usage.groups.length > 0 ? usage.groups : placeholderGroups
 	);
+
+	const activeComposerGroup = $derived.by(() => {
+		const lower = activeModel.toLowerCase();
+		if (lower.includes('claude') || lower.includes('gpt') || lower.includes('openai')) {
+			const match = displayGroups.find((g) => {
+				const n = g.name.toLowerCase();
+				return n.includes('claude') || n.includes('gpt');
+			});
+			if (match) return match;
+		}
+		if (lower.includes('gemini') || lower.includes('orchestrator')) {
+			const match = displayGroups.find((g) => g.name.toLowerCase().includes('gemini'));
+			if (match) return match;
+		}
+		return displayGroups[0];
+	});
+
+	const triggerGroups = $derived(
+		variant === 'composer' ? (activeComposerGroup ? [activeComposerGroup] : []) : displayGroups
+	);
+	const hideComposerOnDesktop = $derived(
+		variant === 'composer' &&
+			preferences.value.shellMode !== 'focus' &&
+			preferences.value.showAppNavRail
+	);
 </script>
 
-{#if visible}
-	<div class="flex flex-col items-center">
+{#if visible && variant === 'inline'}
+	<div data-settings-antigravity-usage class="border-t border-border/60 bg-muted/15 px-4 py-3">
+		<div class="mb-2.5 flex items-center justify-between gap-2">
+			<div class="flex items-center gap-1.5">
+				<ModelIcon runtimePreset="antigravity" class="size-3.5" />
+				<span class="text-[11px] font-semibold tracking-tight text-muted-foreground">
+					{t('myaaw.rail.antigravity_usage.title')}
+				</span>
+			</div>
+			<button
+				type="button"
+				onclick={handleRefresh}
+				disabled={antigravityUsageStore.loading || antigravityUsageStore.refreshing}
+				title={t('myaaw.rail.antigravity_usage.refresh')}
+				aria-label={t('myaaw.rail.antigravity_usage.refresh')}
+				class="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+			>
+				<RefreshCw
+					class={antigravityUsageStore.loading || antigravityUsageStore.refreshing
+						? 'size-3 animate-spin'
+						: 'size-3'}
+				/>
+			</button>
+		</div>
+
+		{#if antigravityUsageStore.loading && (!usage || usage.groups.length === 0)}
+			<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+				<div class="h-24 animate-pulse rounded-lg bg-muted/60"></div>
+				<div class="h-24 animate-pulse rounded-lg bg-muted/60"></div>
+			</div>
+		{:else if antigravityUsageStore.error && (!usage || usage.groups.length === 0)}
+			<p class="text-xs text-destructive">{antigravityUsageStore.error}</p>
+		{:else if usage && usage.groups.length > 0}
+			<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+				{#each usage.groups as group (group.name)}
+					{@const iconModel = iconModelForGroup(group)}
+					<div class="space-y-2 rounded-lg border border-border/60 bg-background/70 px-3 py-2.5">
+						<div class="flex items-center gap-1.5">
+							<ModelIcon
+								model={iconModel}
+								runtimePreset={iconModel ? '' : 'antigravity'}
+								class="size-3.5 shrink-0"
+							/>
+							<h4 class="truncate text-xs font-semibold text-foreground">{group.name}</h4>
+						</div>
+
+						<div class="space-y-2">
+							{#each orderedBuckets(group) as bucket (bucket.id)}
+								{@const pct = bucketPct(bucket)}
+								{@const resetText = formatResetIn(bucket.reset_time, nowTick)}
+								{@const isDepleted = !bucket.disabled && pct <= 0}
+								<div class="flex items-start justify-between gap-2">
+									<div class="min-w-0">
+										<p class="text-xs leading-snug text-muted-foreground">
+											{bucketLabel(bucket)}
+										</p>
+										{#if bucket.disabled}
+											<p class="text-[11px] leading-snug text-muted-foreground/70">
+												{t('myaaw.rail.antigravity_usage.disabled')}
+											</p>
+										{:else if resetText}
+											<p class="text-[11px] leading-snug text-muted-foreground/80">
+												{resetText}
+											</p>
+										{/if}
+									</div>
+
+									<div class="flex shrink-0 items-center gap-1.5 pt-0.5">
+										<span
+											class={[
+												'text-xs tabular-nums',
+												isDepleted
+													? 'font-semibold text-amber-500'
+													: bucket.disabled
+														? 'text-muted-foreground/70'
+														: 'text-muted-foreground'
+											]}
+										>
+											{t('myaaw.rail.antigravity_usage.percent_left', { pct })}
+										</span>
+										{#if !bucket.disabled}
+											<svg
+												viewBox="0 0 18 18"
+												class="size-[16px] shrink-0 -rotate-90"
+												aria-hidden="true"
+											>
+												<circle
+													cx="9"
+													cy="9"
+													r={MINI_R}
+													fill="none"
+													stroke-width="2"
+													class="stroke-muted-foreground/25"
+												/>
+												{#if pct > 0}
+													<circle
+														cx="9"
+														cy="9"
+														r={MINI_R}
+														fill="none"
+														stroke-width="2"
+														stroke-linecap="round"
+														stroke-dasharray={MINI_CIRC}
+														stroke-dashoffset={dashOffset(MINI_CIRC, bucket)}
+														class={ringColor(bucket)}
+													/>
+												{/if}
+											</svg>
+										{/if}
+									</div>
+								</div>
+							{/each}
+						</div>
+					</div>
+				{/each}
+			</div>
+			{#if antigravityUsageStore.error}
+				<p class="mt-2 text-[11px] text-destructive">{antigravityUsageStore.error}</p>
+			{/if}
+		{/if}
+	</div>
+{:else if visible}
+	<div
+		class={variant === 'composer'
+			? hideComposerOnDesktop
+				? 'flex shrink-0 items-center md:hidden'
+				: 'flex shrink-0 items-center'
+			: 'flex flex-col items-center'}
+	>
 		<button
 			bind:this={triggerEl}
 			type="button"
-			data-mini-rail-item="antigravity-usage"
+			data-mini-rail-item={variant === 'rail' ? 'antigravity-usage' : undefined}
+			data-composer-antigravity-usage={variant === 'composer' ? '' : undefined}
 			aria-label={t('myaaw.rail.antigravity_usage.title')}
 			aria-expanded={open}
 			aria-haspopup="dialog"
 			onpointerenter={handleTriggerPointerEnter}
 			onpointerleave={handleTriggerPointerLeave}
 			onclick={handleTriggerClick}
-			class={[
-				'group/agy relative flex w-10 flex-col items-center gap-1 rounded-full border px-0.5 py-1.5 transition-all duration-150',
-				open
-					? 'border-border bg-muted/95 shadow-sm ring-1 ring-border/70'
-					: 'border-border/50 bg-background/70 hover:border-border hover:bg-muted/85 hover:shadow-xs'
-			]}
+			class={variant === 'composer'
+				? [
+						'relative flex size-7 shrink-0 items-center justify-center rounded-full transition-all duration-150 focus-visible:outline-none sm:size-8',
+						open
+							? 'bg-muted shadow-xs ring-1 ring-border/80'
+							: 'bg-muted/50 hover:bg-muted hover:ring-1 hover:ring-border/60'
+					]
+				: [
+						'group/agy relative flex w-10 flex-col items-center gap-1 rounded-full border px-0.5 py-1.5 transition-all duration-150',
+						open
+							? 'border-border bg-muted/95 shadow-sm ring-1 ring-border/70'
+							: 'border-border/50 bg-background/70 hover:border-border hover:bg-muted/85 hover:shadow-xs'
+					]}
 		>
-			<!-- Antigravity brand header inside unified capsule -->
-			<span class="flex items-center justify-center pt-0.5 pb-0.5 opacity-90">
-				<ModelIcon runtimePreset="antigravity" class="size-3.5" />
-			</span>
+			{#if variant === 'rail'}
+				<!-- Antigravity brand header inside unified capsule -->
+				<span class="flex items-center justify-center pt-0.5 pb-0.5 opacity-90">
+					<ModelIcon runtimePreset="antigravity" class="size-3.5" />
+				</span>
+			{/if}
 
-			{#each displayGroups as group (group.name)}
+			{#each triggerGroups as group (group.name)}
 				{@const fiveH = findBucket(group, '5h')}
 				{@const weekly = findBucket(group, 'weekly')}
 				{@const iconModel = iconModelForGroup(group)}
 				{@const isSkeleton = !usage || usage.groups.length === 0}
-				<span class="relative flex size-[34px] items-center justify-center">
+				<span
+					class={variant === 'composer'
+						? 'relative flex size-7 items-center justify-center sm:size-8'
+						: 'relative flex size-[34px] items-center justify-center'}
+				>
 					<svg
 						viewBox="0 0 36 36"
-						class={['size-[34px] -rotate-90', isSkeleton && 'animate-pulse']}
+						class={[
+							variant === 'composer' ? 'size-7 -rotate-90 sm:size-8' : 'size-[34px] -rotate-90',
+							isSkeleton && 'animate-pulse'
+						]}
 						aria-hidden="true"
 					>
 						<!-- Outer track + progress (5-hour limit) -->
@@ -316,7 +504,7 @@
 						<ModelIcon
 							model={iconModel}
 							runtimePreset={iconModel ? '' : 'antigravity'}
-							class="size-3.5"
+							class={variant === 'composer' ? 'size-3 sm:size-3.5' : 'size-3.5'}
 						/>
 					</span>
 				</span>
