@@ -15,6 +15,7 @@
 		Settings2
 	} from 'lucide-svelte';
 	import AboutDialog from '$lib/components/app/AboutDialog.svelte';
+	import AntigravityUsageRail from '$lib/components/app/AntigravityUsageRail.svelte';
 	import {
 		agentWorkspaceLinks,
 		agentConfigureMenu,
@@ -208,7 +209,9 @@
 		{/if}
 	</div>
 
-	<div class="mt-auto flex shrink-0 flex-col items-center gap-1">
+	<div class="mt-auto flex shrink-0 flex-col items-center gap-1.5">
+		<AntigravityUsageRail />
+
 		<button
 			type="button"
 			data-mini-rail-item="shortcuts"

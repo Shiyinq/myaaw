@@ -3,6 +3,7 @@ import { streamSSE, type SSEEvent } from '$lib/utils/sse';
 import type {
 	AgentInfo,
 	AgentsResponse,
+	AntigravityUsage,
 	BotsSummaryResponse,
 	CapabilitiesView,
 	ManagedRuntimesResponse,
@@ -103,5 +104,10 @@ export const agents = {
 		client<RuntimeOptions>(refresh ? '/runtime/options?refresh=1' : '/runtime/options', {
 			method: 'POST',
 			body: payload
-		})
+		}),
+	// Account-wide quota usage reported by `agy usage --json` (cached 2 minutes server-side).
+	antigravityUsage: (refresh = false) =>
+		client<AntigravityUsage>(
+			refresh ? '/runtimes/antigravity/usage?refresh=1' : '/runtimes/antigravity/usage'
+		)
 };

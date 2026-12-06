@@ -149,14 +149,25 @@
 			"backups": "Cadangan",
 			"approvals": "Approval",
 			"observability": "Observability",
-			"bots": "Bot",
+			"bots": "Agent",
 			"settings": "Pengaturan",
 			"profile": "Profil"
 		},
 		"rail": {
 			"label": "Navigasi cepat",
 			"show_agent_links": "Tampilkan halaman agen",
-			"hide_agent_links": "Sembunyikan halaman agen"
+			"hide_agent_links": "Sembunyikan halaman agen",
+			"antigravity_usage": {
+				"title": "Penggunaan Antigravity",
+				"refresh": "Muat ulang penggunaan Antigravity",
+				"weekly_limit": "Batas mingguan",
+				"five_hour_limit": "Batas 5 jam",
+				"percent_left": "Sisa {pct}%",
+				"resets_in": "Reset dalam {time}",
+				"resets_soon": "Segera reset",
+				"disabled": "Dijeda (batas mingguan tercapai)",
+				"ring_legend": "Luar: 5 jam · Dalam: Mingguan"
+			}
 		},
 		"cockpit": {
 			"title": "Kokpit",

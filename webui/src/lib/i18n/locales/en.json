@@ -149,14 +149,25 @@
 			"backups": "Backups",
 			"approvals": "Approvals",
 			"observability": "Observability",
-			"bots": "Bots",
+			"bots": "Agents",
 			"settings": "Settings",
 			"profile": "Profile"
 		},
 		"rail": {
 			"label": "Quick navigation",
 			"show_agent_links": "Show agent pages",
-			"hide_agent_links": "Hide agent pages"
+			"hide_agent_links": "Hide agent pages",
+			"antigravity_usage": {
+				"title": "Antigravity Usage",
+				"refresh": "Refresh Antigravity usage",
+				"weekly_limit": "Weekly limit",
+				"five_hour_limit": "5h limit",
+				"percent_left": "{pct}% left",
+				"resets_in": "Resets in {time}",
+				"resets_soon": "Resets soon",
+				"disabled": "Paused (weekly limit reached)",
+				"ring_legend": "Outer: 5h · Inner: Weekly"
+			}
 		},
 		"cockpit": {
 			"title": "Cockpit",

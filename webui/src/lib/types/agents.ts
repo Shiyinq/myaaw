@@ -146,6 +146,31 @@ export interface RuntimeOptions {
 	warning?: string;
 }
 
+export interface AntigravityUsageBucket {
+	id: string;
+	name: string;
+	description?: string;
+	window: 'weekly' | '5h' | string;
+	remaining_fraction: number;
+	reset_time?: string;
+	disabled?: boolean;
+}
+
+export interface AntigravityUsageGroup {
+	name: string;
+	description?: string;
+	buckets: AntigravityUsageBucket[];
+}
+
+export interface AntigravityUsage {
+	available: boolean;
+	description?: string;
+	groups: AntigravityUsageGroup[];
+	fetched_at?: string;
+	cached?: boolean;
+	error?: string;
+}
+
 export interface OnboardRuntime {
 	type?: string;
 	preset?: string;
