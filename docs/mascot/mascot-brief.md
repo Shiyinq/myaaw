@@ -1,6 +1,6 @@
 # Myaaw Mascot Design Brief
 
-**Myaaw** is the ink-blue cat who keeps your place in the workspace. When an agent needs a decision, Myaaw raises a cream paw, looks at you, and waits. The raised paw comes from the Myaaw logo. The tail has a shallow notch like the end of a ribbon bookmark, a reminder that a paused conversation can be picked up again. [Painted concept](../images/mascot/myaaw.png) · [Myaaw logo](../../webui/src/lib/components/common/Logo.svelte)
+**Myaaw** is the ink-blue cat who keeps your place in the workspace. When an agent needs a decision, Myaaw raises a cream paw, looks at you, and waits. The raised paw comes from the Myaaw logo. The tail has a shallow notch like the end of a ribbon bookmark, a reminder that a paused conversation can be picked up again. [Painted concept](image/myaaw.png) · [Myaaw logo](../../webui/src/lib/components/common/Logo.svelte)
 
 Myaaw is patient, curious, and a little mischievous when idle. An ear turns first when a message arrives. At rest, the cat sometimes peeks over a paw. When a run fails, the paws come down and the eyes stay open. The interface gives the error details and available actions.
 
@@ -8,24 +8,24 @@ The Myaaw name and all twelve character designs, including the paintings, portra
 
 ## The Myaaw Family
 
-![The twelve cats in the Myaaw family, each with a different coat color, a folded ear, and a raised cream paw.](../images/mascot/myaaw-family.png)
+![The twelve cats in the Myaaw family, each with a different coat color, a folded ear, and a raised cream paw.](image/myaaw-family.png)
 
 Each cat has a one-word name and a distinct coat. The avatar picker pairs that name with the localized color label on hover and for screen readers. The bot list displays the user's agent name. An agent's stored color determines the portrait, and an empty or unknown color selects Myaaw.
 
 | Character | Coat | Painted concept | Profile | Animation collections |
 | --- | --- | --- | --- | --- |
-| Myaaw | Midnight ink | [PNG](../images/mascot/myaaw.png) | [Portrait](../../webui/static/myaaw-mascot/encre/profile.svg) | [Full body](../../webui/static/myaaw-mascot/encre/) · [Head only](../../webui/static/myaaw-mascot/encre/head/) |
-| Brumek | Chestnut | [PNG](../images/mascot/myaaw-brumek.png) | [Portrait](../../webui/static/myaaw-mascot/brun/profile.svg) | [Full body](../../webui/static/myaaw-mascot/brun/) · [Head only](../../webui/static/myaaw-mascot/brun/head/) |
-| Ruzai | Brick red | [PNG](../images/mascot/myaaw-ruzai.png) | [Portrait](../../webui/static/myaaw-mascot/rouge/profile.svg) | [Full body](../../webui/static/myaaw-mascot/rouge/) · [Head only](../../webui/static/myaaw-mascot/rouge/head/) |
-| Jingko | Persimmon | [PNG](../images/mascot/myaaw-jingko.png) | [Portrait](../../webui/static/myaaw-mascot/orange/profile.svg) | [Full body](../../webui/static/myaaw-mascot/orange/) · [Head only](../../webui/static/myaaw-mascot/orange/head/) |
-| Ambril | Amber | [PNG](../images/mascot/myaaw-ambril.png) | [Portrait](../../webui/static/myaaw-mascot/ambre/profile.svg) | [Full body](../../webui/static/myaaw-mascot/ambre/) · [Head only](../../webui/static/myaaw-mascot/ambre/head/) |
-| Lumutri | Moss green | [PNG](../images/mascot/myaaw-lumutri.png) | [Portrait](../../webui/static/myaaw-mascot/vert/profile.svg) | [Full body](../../webui/static/myaaw-mascot/vert/) · [Head only](../../webui/static/myaaw-mascot/vert/head/) |
-| Toskir | Turquoise | [PNG](../images/mascot/myaaw-toskir.png) | [Portrait](../../webui/static/myaaw-mascot/turquoise/profile.svg) | [Full body](../../webui/static/myaaw-mascot/turquoise/) · [Head only](../../webui/static/myaaw-mascot/turquoise/head/) |
-| Nilaru | Indigo blue | [PNG](../images/mascot/myaaw-nilaru.png) | [Portrait](../../webui/static/myaaw-mascot/bleu/profile.svg) | [Full body](../../webui/static/myaaw-mascot/bleu/) · [Head only](../../webui/static/myaaw-mascot/bleu/head/) |
-| Ulvio | Violet | [PNG](../images/mascot/myaaw-ulvio.png) | [Portrait](../../webui/static/myaaw-mascot/violet/profile.svg) | [Full body](../../webui/static/myaaw-mascot/violet/) · [Head only](../../webui/static/myaaw-mascot/violet/head/) |
-| Rosumi | Dusty rose | [PNG](../images/mascot/myaaw-rosumi.png) | [Portrait](../../webui/static/myaaw-mascot/rose/profile.svg) | [Full body](../../webui/static/myaaw-mascot/rose/) · [Head only](../../webui/static/myaaw-mascot/rose/head/) |
-| Kelun | Slate gray | [PNG](../images/mascot/myaaw-kelun.png) | [Portrait](../../webui/static/myaaw-mascot/gris/profile.svg) | [Full body](../../webui/static/myaaw-mascot/gris/) · [Head only](../../webui/static/myaaw-mascot/gris/head/) |
-| Kremilu | Wheat cream | [PNG](../images/mascot/myaaw-kremilu.png) | [Portrait](../../webui/static/myaaw-mascot/creme/profile.svg) | [Full body](../../webui/static/myaaw-mascot/creme/) · [Head only](../../webui/static/myaaw-mascot/creme/head/) |
+| Myaaw | Midnight ink | [PNG](image/myaaw.png) | [Portrait](../../webui/static/myaaw-mascot/encre/profile.svg) | [Full body](../../webui/static/myaaw-mascot/encre/) · [Head only](../../webui/static/myaaw-mascot/encre/head/) |
+| Brumek | Chestnut | [PNG](image/myaaw-brumek.png) | [Portrait](../../webui/static/myaaw-mascot/brun/profile.svg) | [Full body](../../webui/static/myaaw-mascot/brun/) · [Head only](../../webui/static/myaaw-mascot/brun/head/) |
+| Ruzai | Brick red | [PNG](image/myaaw-ruzai.png) | [Portrait](../../webui/static/myaaw-mascot/rouge/profile.svg) | [Full body](../../webui/static/myaaw-mascot/rouge/) · [Head only](../../webui/static/myaaw-mascot/rouge/head/) |
+| Jingko | Persimmon | [PNG](image/myaaw-jingko.png) | [Portrait](../../webui/static/myaaw-mascot/orange/profile.svg) | [Full body](../../webui/static/myaaw-mascot/orange/) · [Head only](../../webui/static/myaaw-mascot/orange/head/) |
+| Ambril | Amber | [PNG](image/myaaw-ambril.png) | [Portrait](../../webui/static/myaaw-mascot/ambre/profile.svg) | [Full body](../../webui/static/myaaw-mascot/ambre/) · [Head only](../../webui/static/myaaw-mascot/ambre/head/) |
+| Lumutri | Moss green | [PNG](image/myaaw-lumutri.png) | [Portrait](../../webui/static/myaaw-mascot/vert/profile.svg) | [Full body](../../webui/static/myaaw-mascot/vert/) · [Head only](../../webui/static/myaaw-mascot/vert/head/) |
+| Toskir | Turquoise | [PNG](image/myaaw-toskir.png) | [Portrait](../../webui/static/myaaw-mascot/turquoise/profile.svg) | [Full body](../../webui/static/myaaw-mascot/turquoise/) · [Head only](../../webui/static/myaaw-mascot/turquoise/head/) |
+| Nilaru | Indigo blue | [PNG](image/myaaw-nilaru.png) | [Portrait](../../webui/static/myaaw-mascot/bleu/profile.svg) | [Full body](../../webui/static/myaaw-mascot/bleu/) · [Head only](../../webui/static/myaaw-mascot/bleu/head/) |
+| Ulvio | Violet | [PNG](image/myaaw-ulvio.png) | [Portrait](../../webui/static/myaaw-mascot/violet/profile.svg) | [Full body](../../webui/static/myaaw-mascot/violet/) · [Head only](../../webui/static/myaaw-mascot/violet/head/) |
+| Rosumi | Dusty rose | [PNG](image/myaaw-rosumi.png) | [Portrait](../../webui/static/myaaw-mascot/rose/profile.svg) | [Full body](../../webui/static/myaaw-mascot/rose/) · [Head only](../../webui/static/myaaw-mascot/rose/head/) |
+| Kelun | Slate gray | [PNG](image/myaaw-kelun.png) | [Portrait](../../webui/static/myaaw-mascot/gris/profile.svg) | [Full body](../../webui/static/myaaw-mascot/gris/) · [Head only](../../webui/static/myaaw-mascot/gris/head/) |
+| Kremilu | Wheat cream | [PNG](image/myaaw-kremilu.png) | [Portrait](../../webui/static/myaaw-mascot/creme/profile.svg) | [Full body](../../webui/static/myaaw-mascot/creme/) · [Head only](../../webui/static/myaaw-mascot/creme/head/) |
 
 ## Drawing the character
 
@@ -156,9 +156,9 @@ Open the two GIFs side by side to check the gesture. Full-body GIFs go in `webui
 
 > Myaaw is my project’s mascot. The original PNG illustration and its color variants were generated with OpenAI ImageGen under my art direction.
 
-Each cat has two painted profile pictures cropped from the original illustrations. The square, transparent 512 × 512 portraits leave room for a circular crop around the ears, whiskers, and raised paw. Both poses share one folder. The seated portrait uses the base filename, such as `myaaw-nilaru.png`, and the waving portrait adds `-waved`, as in `myaaw-nilaru-waved.png`. Run `node scripts/mascot/export.mjs --profiles` to rebuild the collection. [Profile pictures](../images/mascot/profile/)
+Each cat has two painted profile pictures cropped from the original illustrations. The square, transparent 512 × 512 portraits leave room for a circular crop around the ears, whiskers, and raised paw. Both poses share one folder. The seated portrait uses the base filename, such as `myaaw-nilaru.png`, and the waving portrait adds `-waved`, as in `myaaw-nilaru-waved.png`. Run `node scripts/mascot/export.mjs --profiles` to rebuild the collection. [Profile pictures](image/profile/)
 
-For each color edition, use the original transparent PNG as the reference and change the coat, crown, and shadow to the character's palette. Preserve the pose, golden eyes, cream markings, folded ear, tail notch, and paper texture. The family table links the raised-paw paintings. Each cat also has a seated painting with both forepaws resting together, saved under the same filename in the sitting collection. [Sitting paintings](../images/mascot/sitting/)
+For each color edition, use the original transparent PNG as the reference and change the coat, crown, and shadow to the character's palette. Preserve the pose, golden eyes, cream markings, folded ear, tail notch, and paper texture. The family table links the raised-paw paintings. Each cat also has a seated painting with both forepaws resting together, saved under the same filename in the sitting collection. [Sitting paintings](image/sitting/)
 
 <details>
 <summary>ImageGen prompt for the painted concept</summary>

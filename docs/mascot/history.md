@@ -16,7 +16,7 @@ Myaaw supplied the cat silhouette. Its expressions and animation cycles used Jé
 
 ## December 6, 2026 · The Myaaw family
 
-Myaaw became the ink-blue lead character. The ear on the viewer’s left folds into the outline of the head, the opposite ear stands upright, and the tail ends in a bookmark notch. Eleven named cats share that silhouette. Each has a full-size painting, a portrait for bot lists, and GIFs in full-body and head-only versions. The splash screen and empty states use the full-body framing. [Family artwork](../images/mascot/myaaw-family.png) · [Mascot rollout](https://github.com/Shiyinq/myaaw/commit/7a32c8ec)
+Myaaw became the ink-blue lead character. The ear on the viewer’s left folds into the outline of the head, the opposite ear stands upright, and the tail ends in a bookmark notch. Eleven named cats share that silhouette. Each has a full-size painting, a portrait for bot lists, and GIFs in full-body and head-only versions. The splash screen and empty states use the full-body framing. [Family artwork](image/myaaw-family.png) · [Mascot rollout](https://github.com/Shiyinq/myaaw/commit/7a32c8ec)
 
 The first animations included typing on a laptop, thinking, crying, getting angry, and reacting in wonder. The library grew to include reviewing a diff, running tests, and debugging, alongside quieter scenes such as watching the rain, falling in love, and catching a firefly. The artwork source and exporter live together so contributors can regenerate a single movement in either framing. [Animation expansion](https://github.com/Shiyinq/myaaw/commit/7a8119c7) · [Exporter guide](../../scripts/mascot/README.md)
 
@@ -30,6 +30,6 @@ The dashboard stopped shipping the Bloub animation collection and the archived s
 
 The full-body thinking animation gained a bent foreleg that rests under the chin. In the typing animation, both paws now reach a level keyboard. A ringing bell marks notifications, and three floating Zs mark sleep, in both the full-body and head-only GIFs. [Movement library](mascot-brief.md#movement-library)
 
-All twelve cats gained a seated pose with both front paws on the ground. Each coat has a full-size painting, two animated framings, and a standalone full-body SVG of the resting pose. [Seated paintings](../images/mascot/sitting/) · [Myaaw’s seated SVG](../../webui/static/myaaw-mascot/encre/still-sitting.svg)
+All twelve cats gained a seated pose with both front paws on the ground. Each coat has a full-size painting, two animated framings, and a standalone full-body SVG of the resting pose. [Seated paintings](image/sitting/) · [Myaaw’s seated SVG](../../webui/static/myaaw-mascot/encre/still-sitting.svg)
 
-The painted portraits pair each cat’s seated and waving poses in a single folder. The seated crop keeps the character’s base filename. Its waving companion adds `-waved` before the extension. [Myaaw seated](../images/mascot/profile/myaaw.png) · [Myaaw waving](../images/mascot/profile/myaaw-waved.png)
+The painted portraits pair each cat’s seated and waving poses in a single folder. The seated crop keeps the character’s base filename. Its waving companion adds `-waved` before the extension. [Myaaw seated](image/profile/myaaw.png) · [Myaaw waving](image/profile/myaaw-waved.png)

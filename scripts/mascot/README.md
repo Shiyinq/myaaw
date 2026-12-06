@@ -1,6 +1,6 @@
 # Myaaw mascot exporter
 
-This directory contains the editable source for the Myaaw family sheet, static bot portraits, and animated GIFs. The exporter runs locally with Node.js 22.12 or later and ImageMagick 7. The `magick` executable must be on your path. ImageMagick uses Arial for the names on the family sheet. The full-body paintings are separate ImageGen illustrations. Raised-paw originals live in `docs/images/mascot/`. The `sitting/` subdirectory holds the seated pose with both forepaws on the ground. Each collection uses `myaaw.png` for Myaaw and `myaaw-<name>.png` for other coats. [Design brief and previews](../../docs/mascot/mascot-brief.md)
+This directory contains the editable source for the Myaaw family sheet, static bot portraits, and animated GIFs. The exporter runs locally with Node.js 22.12 or later and ImageMagick 7. The `magick` executable must be on your path. ImageMagick uses Arial for the names on the family sheet. The full-body paintings are separate ImageGen illustrations. Raised-paw originals live in `docs/mascot/image/`. The `sitting/` subdirectory holds the seated pose with both forepaws on the ground. Each collection uses `myaaw.png` for Myaaw and `myaaw-<name>.png` for other coats. [Design brief and previews](../../docs/mascot/mascot-brief.md)
 
 ## Run an export
 
@@ -48,8 +48,8 @@ The expressive reactions use the keys `cry`, `angry`, `wow`, and `love`. Run `no
 | Browser tab | `webui/static/favicon.svg` (scalable), `favicon.png` (128 px), and `favicon.ico` (16, 32, and 48 px) |
 | iOS Home Screen | `webui/static/apple-touch-icon.png` (180 px, opaque) |
 | Installed PWA | `webui/static/logo-192x192.png` and `logo-512x512.png` for ordinary icons. The `logo-maskable-192x192.png` and `logo-maskable-512x512.png` variants leave room around the ears and paw for launcher masks. [Web app manifest](../../webui/static/manifest.webmanifest) |
-| Family sheet with character names | `docs/images/mascot/myaaw-family.png` |
-| Painted profile pictures | 512 × 512 transparent PNGs in one folder. Seated portraits use the base filename (e.g. `myaaw.png`), and waving portraits add `-waved` (e.g. `myaaw-waved.png`). [Profile pictures](../../docs/images/mascot/profile/) |
+| Family sheet with character names | `docs/mascot/image/myaaw-family.png` |
+| Painted profile pictures | 512 × 512 transparent PNGs in one folder. Seated portraits use the base filename (e.g. `myaaw.png`), and waving portraits add `-waved` (e.g. `myaaw-waved.png`). [Profile pictures](../../docs/mascot/image/profile/) |
 | Static profile used in the bot list | `webui/static/myaaw-mascot/<color>/profile.svg` |
 | Bundled main portrait for the logo fallback | `webui/src/lib/images/myaaw-profile.svg` (generated with the `encre` portrait) |
 | Static poses for reduced motion | `still.svg#<movement>` in the full-body or head-only GIF directory |

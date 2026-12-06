@@ -1,7 +1,7 @@
 # 🔗 Myaaw (My AI Agent Well)
 
 <div align="center">
-  <img src="docs/images/mascot/myaaw.png" alt="Myaaw, the ink-blue cat with a raised cream paw" width="200" />
+  <img src="docs/mascot/image/myaaw.png" alt="Myaaw, the ink-blue cat with a raised cream paw" width="200" />
 
   [![Code license: MIT](https://img.shields.io/badge/Code-MIT-yellow.svg)](LICENSE)
   [![Go Version](https://img.shields.io/github/go-mod/go-version/Shiyinq/myaaw)](https://github.com/Shiyinq/myaaw)

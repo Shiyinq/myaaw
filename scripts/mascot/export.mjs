@@ -25,7 +25,7 @@ const output = fileURLToPath(
   new URL("../../webui/static/myaaw-mascot/", import.meta.url),
 );
 const paintings = fileURLToPath(
-  new URL("../../docs/images/mascot/", import.meta.url),
+  new URL("../../docs/mascot/image/", import.meta.url),
 );
 const [colorKey, motionKey] = process.argv.slice(2);
 const brandOnly = colorKey === "--brand" && !motionKey;
