@@ -624,3 +624,22 @@ sqlite3 ~/.myaaw/agents/<name>/database/myaaw.db \
 # 4. For Pi / OMP agents, inspect isolated session files
 ls -la ~/.myaaw/agents/<name>/runtime/sessions/
 ```
+
+---
+
+## 13. Usage Limits
+
+External CLIs that expose account-level quota endpoints can surface their remaining limits directly inside Myaaw's WebUI so you can track usage across agents without leaving the dashboard.
+
+### Google Antigravity (`agy usage --json`)
+
+When at least one agent uses the **Google Antigravity (`antigravity`)** runtime (or `agy` is installed and returns quota data), Myaaw queries `agy usage --json` and displays account-wide quota limits:
+
+- **Control-Plane API:** `GET /runtimes/antigravity/usage` (supports `?refresh=1` to bypass the cache and force a fresh probe).
+  - Runs `agy usage --json` (respecting any custom `command` saved in Antigravity global defaults) with a **60-second subprocess timeout** to accommodate `agy` local language-server cold starts.
+  - Successful snapshots are cached in-memory for **2 minutes** with in-flight request deduplication, and automatically invalidated on Antigravity login, logout, or update transitions.
+  - Returns normalized quota groups (e.g., **Gemini Models** and **Claude and GPT models**) with each group's `weekly` and `5h` buckets (`remaining_fraction`, `reset_time`, and `disabled` state).
+- **WebUI MiniRail Indicator:** A unified vertical capsule appears above the bottom utility icons in `MiniRail` displaying the Antigravity logo and **two concentric-ring gauges** (one per model group):
+  - **Outer ring:** 5-hour limit remaining (`5h`).
+  - **Inner ring:** Weekly limit remaining (`weekly`).
+  - **Hover (desktop) or tap (mobile)** anywhere on the capsule to open the floating detail card showing exact remaining percentages, live `Resets in ...` countdowns, paused/disabled bucket state, and a manual refresh button.
