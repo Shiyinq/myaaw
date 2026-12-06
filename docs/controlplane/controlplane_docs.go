@@ -11090,6 +11090,44 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "/runtimes/antigravity/usage": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Get Antigravity CLI quota usage",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Bypass the 2-minute cache and re-query agy usage",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/runtime.AntigravityUsage"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/runtimes/manage": {
             "get": {
                 "security": [
@@ -14881,6 +14919,75 @@ const docTemplatecontrolplane = `{
                 },
                 "token_count": {
                     "type": "integer"
+                }
+            }
+        },
+        "runtime.AntigravityUsage": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "cached": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "fetched_at": {
+                    "type": "string"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runtime.AntigravityUsageGroup"
+                    }
+                }
+            }
+        },
+        "runtime.AntigravityUsageBucket": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "remaining_fraction": {
+                    "type": "number"
+                },
+                "reset_time": {
+                    "type": "string"
+                },
+                "window": {
+                    "type": "string"
+                }
+            }
+        },
+        "runtime.AntigravityUsageGroup": {
+            "type": "object",
+            "properties": {
+                "buckets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runtime.AntigravityUsageBucket"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
                 }
             }
         },

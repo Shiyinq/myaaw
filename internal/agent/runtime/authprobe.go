@@ -81,6 +81,9 @@ func InvalidateAuthStatusCache(presetID string) {
 	}
 	authStatusCacheMu.Unlock()
 	InvalidateRuntimeOptionsCache(id)
+	if id == "" || id == "antigravity" {
+		InvalidateAntigravityUsageCache()
+	}
 }
 
 // ProbeAuthStatusCached returns cached CLI auth readiness unless refresh is true
