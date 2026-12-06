@@ -27,8 +27,7 @@ export default defineConfig({
 					'client/**/*.{js,css,ico,png,svg,webp,webmanifest}',
 					'client/myaaw-mascot/encre/{idle2,sleep}.gif',
 					'prerendered/**/*.html'
-				],
-				globIgnores: ['**/myaaw-bloub/**']
+				]
 			}
 		})
 	],

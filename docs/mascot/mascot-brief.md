@@ -35,7 +35,7 @@ Each cat has a one-word name and a distinct coat. The avatar picker pairs that n
 | Bookmark tail | Curve a thick tail away from the haunch. Flatten its tip and cut one shallow V into the end. In illustrations with a page or panel, the tip can mark the place where the conversation paused. |
 | Body and coat | Give the seated cat wide haunches and narrow shoulders. Shift the weight toward the planted foreleg when the other paw rises. Carry the lighter saddle color from the back into the crown. Keep the cream muzzle and toes across every coat color. |
 
-Check the folded ear and the gap beside the raised paw in silhouette. At bot-list size, simplify the whiskers and toe details so the ear and eyes survive. Use the previous Bloub collection to identify interface states. Build Myaaw's contours and gestures from its own character drawing.
+Check the folded ear and the gap beside the raised paw in silhouette. At bot-list size, simplify the whiskers and toe details so the ear and eyes survive. Use the [movement library](#movement-library) to choose a gesture for each interface state.
 
 ## Framing and motion
 
