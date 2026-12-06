@@ -9,13 +9,10 @@
 
 </div>
 
-  **Myaaw is my personal AI assistant. You don't need to waste your time trying it out—I recommend sticking with your beloved [Hermes Agent](https://github.com/nousresearch/hermes-agent), [OpenClaw](https://github.com/openclaw/openclaw), or whatever else you use. Hmm, or maybe you can try [Pi Agent](https://github.com/earendil-works/pi).**
-
----
-
-> **Note:** The details below are only for my personal reference and my AI Assistant. You really don't need to read this!
+**Myaaw is a cat-shaped AI agent that lives on your machine and lends a paw when you need help.**
 
 ## ✨ Key Features
+
 - [x] **Multimodal Input**: Supports Text, Voice (Transcribed), and Image input.
 - [x] **Smart Responses**: Supports both Basic and Streamed responses for real-time interaction.
 - [x] **Conversation Memory**: Remembers your chat history for natural flow.
@@ -23,6 +20,10 @@
 - [x] **Powerful Tools**: Native integration with Filesystem, Bash, and Python execution.
 - [x] **External Agent Runtimes**: Run external coding/agent CLIs (Claude Code, OpenAI Codex, Google Antigravity, OpenCode, DeepSeek Harness, Pi, Oh My Pi, or any custom ACP CLI) inside isolated Myaaw agents with bridged tool approvals, Myaaw MCP ecosystem tools, and WebUI install/login management.
 - [x] **Multi-Agent & Group Chat**: Isolated per-agent processes, A2A inter-agent calls, and shared multi-agent group chat rooms.
+- [x] **Cockpit** lets you map a team, delegate work on project Kanban boards, and review results as agents finish.
+- [x] **Project workspaces** let you attach a folder to a direct or group chat and browse its files. For Git projects, inspect diffs and keep or revert individual file changes when a turn snapshot is available.
+- [x] **Interactive replies** can include files, project previews, buttons, forms, and checklists that send your input back to the agent.
+- [x] **Observability** shows the model requests and tool calls behind a reply, including latency, reported token usage, and estimated cost.
 - [x] **Heartbeat (Autonomous Check)**: Scheduled background checks for health and tasks via `HEARTBEAT.md`.
 - [x] **CLI Voice Chat**: Native support for Real-time Voice (Gemini Live) and Classic STT/TTS pipeline with screen/camera sharing via CLI.
 - [x] **Single Binary & Zero Config**: Runs entirely locally using SQLite and Go Channels. No Docker or complex databases required!
@@ -58,7 +59,7 @@ myaaw runtime list --check-auth            # also probe CLI login status
 myaaw onboard --yes --agent coder --runtime codex
 ```
 
-In the optional WebUI dashboard (**Settings → External Runtimes**), you can detect host binaries, run official vendor installers/updaters, sign in or out via a scoped interactive terminal (PTY) without Myaaw storing third-party OAuth tokens, and configure shared global defaults inherited by new agents. See the [External Agent Runtimes Guide](docs/agents/external-agents.md) for architecture, protocol details, security boundaries, and troubleshooting.
+In the optional WebUI dashboard (**Settings → External Runtimes**), you can detect host binaries, run official vendor installers/updaters, sign in or out via a scoped interactive terminal (PTY) without Myaaw storing third-party OAuth tokens, and configure shared global defaults inherited by new agents. For Codex and Antigravity, the dashboard also shows remaining account quota and reset times when the CLI reports them. [External Agent Runtimes Guide](docs/agents/external-agents.md)
 
 
 ## 📡 Supported Channels
@@ -69,6 +70,8 @@ Myaaw can be integrated with various platforms:
 - 👾 **Discord**: Integration via Discord Bot.
 - 🖥 **WebUI Dashboard**: Multi-agent chat, group rooms, runtime management, files, approvals, and terminal via `myaaw api`.
 - 💻 **Terminal**: Interactive TUI chat and CLI management.
+- 🎙️ **Voice** via Gemini Live or the classic speech-to-text and text-to-speech pipeline.
+- 🔌 **HTTP API** for clients that send messages to an agent and stream its replies and tool events.
 
 
 # Table of Contents
@@ -76,6 +79,7 @@ Myaaw can be integrated with various platforms:
 - [🤖 Supported Providers](#-supported-providers)
 - [🧩 External Agent Runtimes](#-external-agent-runtimes)
 - [📡 Supported Channels](#-supported-channels)
+- [Cockpit](#cockpit)
 - [🏗 Architecture](#-architecture)
 - [🚀 Quick Start (Non-Technical)](#-quick-start-non-technical)
 - [🛠 Development](#-development)
@@ -92,6 +96,14 @@ Myaaw can be integrated with various platforms:
   - [API](#-api)
   - [WebUI](#-webui)
   - [Generated references](#-generated-references)
+
+## Cockpit
+
+Open **Cockpit** in the dashboard (`/app/cockpit`) to see which agents are running, which projects have active work, and which tool calls are waiting for your approval.
+
+1. **Set up the team in Teams.** Connect a lead agent to **You**, then connect specialists to their lead. Give each agent role instructions and set how many cards it can run in parallel. Select a lead in the sidebar to give it a task in chat.
+2. **Track the work in Kanban.** Give a project a working folder, assign cards, set priorities, and link dependencies. For example, a developer's card can wait for a researcher's findings while an independent documentation card runs in parallel. Switch between the board and table to filter by assignee, status, or priority.
+3. **Review a result.** Open a card's live transcript to see what the agent did. You or the delegating lead can approve the result or request changes. Dependent cards become ready once their prerequisites are done, and the lead can report back in the original chat. [Teams and Kanban guide](docs/agents/teams-and-kanban.md)
 
 
 ## 🏗 Architecture
@@ -118,7 +130,7 @@ graph TD
     User --> Voice
     User --> API
 
-    CP["Control Plane API<br/>myaaw api (port 9000)<br/>Proxy · Groups · Runtime Manager · Auth PTY"]
+    CP["Control Plane API<br/>myaaw api (port 9000)<br/>Proxy · Groups · Cockpit · Runtime Manager · Auth PTY"]
     WEB --> CP
     CP --> SRV_A
     CP --> SRV_B
@@ -126,7 +138,7 @@ graph TD
 
     subgraph SHARED["~/.myaaw (shared state)"]
         REG[("config/agents.json<br/>default agent + registry")]
-        CPDB[("controlplane/controlplane.db<br/>auth · groups · runtime_defaults")]
+        CPDB[("controlplane/controlplane.db<br/>auth · groups · teams · Kanban · runtime_defaults")]
         PIDS[("pids/<br/>myaaw-server-AGENT.pid")]
         REG ~~~ CPDB ~~~ PIDS
     end
@@ -239,7 +251,7 @@ graph TD
 
 Telegram and Discord payloads always pass through a queue first: **channel adapter → in-memory queue → queue consumer → that agent's own `POST /webhook/bot`**. The queue is an in-process Go channel, so each agent process has its own queue; messages can never move between agents. Cron and heartbeat are the exception: they call `POST /heartbeat` directly on their own server.
 
-Agents share `~/.myaaw/config/agents.json` (registry and default agent), `~/.myaaw/pids/` (one `myaaw-server-<agent>.pid` file per running server), and `~/.myaaw/controlplane/controlplane.db` (Control Plane auth, synced UI settings, multi-agent group chats, and global external runtime defaults). Nothing else is shared: config, `.env`, SQLite, `home/`, skills, jobs, logs, and ports are per agent.
+Agents share `~/.myaaw/config/agents.json` (registry and default agent), `~/.myaaw/pids/` (one PID file per running server), and `~/.myaaw/controlplane/controlplane.db` (auth, UI settings, group chats, team structure, Kanban cards, and runtime defaults). Agents working on the same Kanban project can exchange files in its working folder, which defaults to `~/.myaaw/shared/kanban/<project_id>/`. Each agent keeps its own config, `.env`, database, home, skills, jobs, logs, and port.
 
 - **Native Myaaw Runtime (Process A)**: Runs Myaaw's built-in `RunEvents` loop, transcript v2 compaction, native tools, and direct LLM providers (`Gemini`, `OpenAI`-compatible, `ChatGPT Subscription`). The `System Prompt Builder` reads identity files from `home/` (`BOOTSTRAP.md`, `IDENTITY.md`, `AGENTS.md`, `SECURITY.md`, `SOUL.md`, `TOOLS.md`, `USER.md`) and `skills/`, while `MEMORY.md` and `memory/` are accessed on demand through tools.
 - **External CLI Runtime (Process B)**: Keeps the exact same Myaaw channels, queue, SQLite history, workspace, Cron, and Heartbeat envelope, but `Bot Service` delegates turns through `internal/agent/runtime` (`ACP`, `Codex app-server`, `Claude Code`, or `Pi/OMP RPC`) to a pooled host CLI subprocess. Tool permission requests route back through Myaaw's `Approval Gate`, and `myaaw mcp-bridge` exposes Myaaw's ecosystem tools (memory, cron, A2A contacts, file attachments, and interactive `extra_messages`) to the external CLI over local MCP. External CLI sessions are persisted per conversation in SQLite so turns resume cleanly with delta prompts.
@@ -261,7 +273,8 @@ The selection node resolves the active agent from `~/.myaaw/config/agents.json`.
 8. **Automation (`internal/cron`, `internal/heartbeat`)**: Background schedulers. The `cron` handles scheduled messages, while the `heartbeat` autonomously wakes up the agent at intervals to check `HEARTBEAT.md` for pending background duties.
 9. **Local Workspace (`~/.myaaw`)**: The operational directory for the Agent.
    - `config/`: Shared configuration — `agents.json` (registry and default agent) and the model tables (`model_capabilities.json`, `model_prices.json`, `tool_prices.json`).
-   - `controlplane/`: Control-plane SQLite database (`controlplane.db` — credentials, synced UI settings, multi-agent group chats, and global external runtime defaults).
+   - `controlplane/` stores the control-plane database for credentials, UI settings, group chats, team structure, project boards, and runtime defaults.
+   - `shared/kanban/` holds the default working folders for Kanban projects.
    - `agents/<agent>/`: Per-agent config, `.env`, database, memory, workspace, skills, and logs. The first agent is named during onboarding; only legacy upgrades use `default/`.
      - `config/model_prices.json` / `config/tool_prices.json`: optional per-agent overrides, merged per key over the shared tables. New agents do not receive them, and model capabilities have no per-agent layer.
      - `home/`: Long-term file storage containing the agent's core definitions:
@@ -271,7 +284,7 @@ The selection node resolves the active agent from `~/.myaaw/config/agents.json`.
        - `USER.md`: Facts and details learned about the user.
        - `HEARTBEAT.md`: Ongoing active background jobs and tasks.
        - `MEMORY.md` & `memory/`: Historical conversation summarizations and logs.
-       - `workspace/`: All agent-created output. Coding projects live in `workspace/projects/` and downloads in `workspace/downloads/`; the home root stays reserved for identity and memory files.
+     - `workspace/` holds the agent's own files, including coding projects in `workspace/projects/` and downloads in `workspace/downloads/`. An attached project can use a separate working folder.
 10. **Multi-Agent Runtime (`internal/agentdir`)**: Resolves the active agent from `--agent`, `MYAAW_AGENT`, or `config/agents.json`. Each agent process gets an isolated config, `.env`, SQLite database, home, workspace, skills, jobs, logs, cron, tools, channels, and server port.
 
 ## 🚀 Quick Start (Non-Technical)
@@ -306,6 +319,8 @@ If you just want to use Myaaw without worrying about code, use our interactive i
 ### 🖥 Optional Dashboard (WebUI)
 
 The dashboard is optional and can be installed with or without the binary. It is a Node.js app that talks to the control plane (`myaaw api`).
+
+In **Bots Lounge**, start or stop agents in bulk, open a direct chat, or create a group room. The **Artifacts** page collects uploads and agent output, including images, documents, and web project previews. The dashboard opens with the ink-blue Myaaw theme on your first visit. You can choose from all twelve mascot themes and other palettes in **Settings**.
 
 **Install the dashboard without the binary (WebUI-first):**
 ```bash
@@ -610,6 +625,8 @@ myaaw cron add --name "Meeting Remind" --at "30m" --message "Meeting in 30 mins"
 | Command | Subcommands | Description |
 | :--- | :--- | :--- |
 | **`config`** | `check`, `dump` | Validate your `.env` or print current configuration (masked). |
+| **`doctor`** | — | Check the selected agent's runtime and whether the host is ready for desktop automation. |
+| **`observability`** (`obs`) | `summary`, `sessions`, `session`, `runs`, `run`, `prune` | Inspect traces and usage for an agent. Use `myaaw obs runs` to find a run, then `myaaw obs run <run-id>` to inspect it. |
 | **`completion`** | `bash`, `zsh`, `fish`, `ps` | Generate autocompletion scripts for your shell. |
 | **`help`** | `[command]` | Display help information for Myaaw or any specific command. |
 | **`update`** | - | Automatically check for and install the latest version via GitHub Releases. |
@@ -632,11 +649,17 @@ All guides are grouped by topic. Start with the [Documentation Index](docs/READM
 | [Multi-Agent Guide](docs/agents/multi-agent.md) | Registry, agent commands, per-agent config, channels, ports, and servers. |
 | [External Agent Runtimes](docs/agents/external-agents.md) | Running Claude Code, Codex, Antigravity (`agy acp`), OpenCode, DeepSeek Harness (`dsh`), Pi, Oh My Pi (`omp`), and custom ACP CLIs inside isolated Myaaw agents with bridged approvals, MCP tools, and WebUI management. |
 | [Multi-Agent Group Chat](docs/agents/groups.md) | Shared multi-agent rooms, delta context sync, autonomous `@mention` discussion, Reply vs. Quotes, and guardrails. |
+| [Cockpit Teams & Kanban](docs/agents/teams-and-kanban.md) | Team roles, delegation, project boards, parallel card execution, shared folders, and review. |
 | [Agent Loop](docs/agents/agent-loop.md) | Event-driven `RunEvents` engine, transcript v2, compaction, and retries. |
+| [Agent Context](docs/agents/context.md) | See which user, project, group, and attachment details reach the agent on each turn. |
 | [Agent Attachments](docs/agents/attachments.md) | Delivering agent-produced files: the `@attach` contract, per-surface previews, validation and security, persistence, and rendering. |
+| [Project Attachments](docs/agents/attachment-project.md) | Open an attached project directory and preview supported web output in the dashboard. |
+| [Stopping and Interrupting](docs/agents/stop-and-interrupt.md) | Stop a response or send a follow-up while the agent is working. |
 | [Extra Messages](docs/agents/extra-messages.md) | Rich display and interactive UI blocks (`extra_messages`): carousels, buttons, quick replies, dynamic forms, checklists, and interaction round-trips. |
 | [Thinking Levels](docs/agents/thinking.md) | Reasoning effort per provider: catalog data, resolver rules, and wire shapes for Gemini, OpenAI, DeepSeek, and ChatGPT. |
 | [Tool Approvals](docs/agents/approvals.md) | Approval policy, grants, and flows across CLI, Telegram, Discord, API, sub-agents, external runtimes, and A2A. |
+| [Observability](docs/agents/observability.md) | Inspect traces, model and tool usage, costs, and retention settings. |
+| [Computer Use](docs/agents/computer-use.md) | Enable the optional macOS tool for screenshots, mouse, and keyboard input under the agent's approval policy. |
 | [Agent Skills](docs/agents/skills.md) | `SKILL.md` skills: discovery, prompt injection, execution, and data isolation. |
 | [MCP & Custom Tools](docs/agents/mcp-and-custom-tools.md) | MCP servers, custom CLI tools, `tools.json`, and hot reloading. |
 | [A2A Guide](docs/agents/protocol/a2a.md) | Enable the endpoint, call another agent, and manage contacts. |
@@ -667,6 +690,7 @@ All guides are grouped by topic. Start with the [Documentation Index](docs/READM
 | [API](docs/cli/api.md) | `api run/start/stop/restart/status`, `--host`, daemon name, and port handling. |
 | [WebUI](docs/cli/webui.md) | `webui install/run/start/stop/update/uninstall/open`, port, and control-plane URL. |
 | [Cron](docs/cli/cron.md) | Scheduled jobs: cron expressions, intervals, one-time runs, and history. |
+| [Uninstall](docs/cli/uninstall.md) | Preview the removal plan, remove services and agent data, and choose whether to keep backup archives. |
 | [Backup & Restore](docs/cli/backup.md) | Per-agent archives, database snapshots, venv recipes, and verified restore. |
 | [Providers](docs/cli/provider.md) | LLM provider integrations and default models. |
 | [Channels](docs/cli/channel.md) | Telegram and Discord setup, edit, and removal. |
