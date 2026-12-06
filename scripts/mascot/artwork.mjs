@@ -652,7 +652,7 @@ function typingAtLaptop(cat, t) {
 	const lid =
 		path('M65 109 H129 Q132 109 132 112 L128 140 H66 L62 112 Q62 109 65 109Z', '#63798c', contour) +
 		line('M66 112 H128', '#8da0b0', 1.2) +
-		path('M93 125 L97 122 L101 125 L97 128Z', '#dce7de') +
+		path('M93 124.5 l4 -3 4 3 -4 3Z', '#dce7de') +
 		path('M61 140 H133 L130 144 H64Z', '#b7c7d0', contour);
 	return keys + tap(84, beat) + tap(110, 1 - beat) + lid;
 }
@@ -1019,7 +1019,7 @@ export function headDrawing(cat, pose) {
 	const cursor = ripple(2 * p.keys);
 	const lid =
 		path('M35 124 Q34 120 39 120 L123 120 Q127 120 126 124 L123 144 L39 144Z', '#65788a', contour) +
-		path('M69 131 L75 127 L81 131 L75 135Z', '#dce7de') +
+		path('M74.5 132 l6 -4 6 4 -6 4Z', '#dce7de') +
 		line(`M29 124 l${-2 - 3 * cursor} -4 M132 125 l${5 - 3 * cursor} -4`, '#738493', 2);
 	return closeup + lid;
 }
