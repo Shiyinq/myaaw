@@ -25,3 +25,7 @@ The theme picker adopted the family portrait’s order, and the former Siamese t
 ## December 6, 2026 · Legacy artwork retired
 
 The dashboard stopped shipping the Bloub animation collection and the archived static icons. The documentation also retired the old mascot PNG, the Bloub idle GIF, and four conversation screenshots. The artwork is still available in Git history. [Archived portrait](https://github.com/Shiyinq/myaaw/blob/7a32c8ec/docs/images/mascot/myaaw-legacy.png) · [Archived Bloub collection](https://github.com/Shiyinq/myaaw/tree/7a32c8ec/webui/static/myaaw-bloub)
+
+## December 6, 2026 · Mascot poses and portraits
+
+The full-body thinking animation gained a bent foreleg that rests under the chin. In the typing animation, both paws now reach a level keyboard. A ringing bell marks notifications, and three floating Zs mark sleep, in both the full-body and head-only GIFs. [Movement library](mascot-brief.md#movement-library)

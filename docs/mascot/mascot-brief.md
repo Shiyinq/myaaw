@@ -45,8 +45,10 @@ Every cat has **37 movements in two framings**. Both are transparent 160 × 160 
 
 | Activity | Full body | Head only |
 | --- | --- | --- |
-| Typing on a laptop | Two cream paws alternate on the keyboard of an open laptop. | The eyes follow the line above the laptop lid, with small tapping marks at the sides. |
-| Thinking | The head tilts, a paw rests under the chin, and three dots pulse inside a thought bubble. | The same bubble sits above the folded ear, clear of both eyes. |
+| Typing on a laptop | The laptop sits level in front of the cat. Two cream paws alternate on the keys just above the lid. | The eyes follow the line above the laptop lid, with small tapping marks at the sides. |
+| Thinking | A bent foreleg brings a curled cream paw under the tilted chin. Three dots pulse in a thought bubble. | The same bubble sits above the folded ear, clear of both eyes. |
+| Sleeping | The cat curls up under three drifting Zs. | Three Zs float above the folded ear and both eyes stay closed. |
+| Notification | A gold bell swings as the paw rises. | The bell rings beside the face and stays visible in the final frame. |
 | Crying | The head bobs with each sob and one paw comes up to wipe a cheek. Blue tears collect beneath the eyes and fall on alternating beats. | The mouth turns down, the head trembles, and both tracks of falling tears are visible. |
 | Angry | The ears pin back and the tail lashes. The cat bares two small fangs as a red anger mark pulses over the folded ear. | The lowered inner brows, fangs, and pulsing mark carry the expression. |
 | Wow | The cat lifts a paw and freezes in wonder. Its eyes open wide, its mouth forms an O, and two gold stars appear. | The same gesture plays through the widening pupils and opening mouth, with the stars held in the final pose. |
@@ -78,7 +80,7 @@ A one-shot ends on its final pose. A loop continues until the interface changes 
 | Type on a laptop | Loop | [Full body](../../webui/static/myaaw-mascot/encre/typing.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/typing.gif) |
 | Peek shyly | Loop | [Full body](../../webui/static/myaaw-mascot/encre/timide.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/timide.gif) |
 | Pause for approval | Once | [Full body](../../webui/static/myaaw-mascot/encre/surpris.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/surpris.gif) |
-| Signal a new result | Once | [Full body](../../webui/static/myaaw-mascot/encre/notification.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/notification.gif) |
+| Signal a new result with a ringing bell | Once | [Full body](../../webui/static/myaaw-mascot/encre/notification.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/notification.gif) |
 | Blink with satisfaction | Once | [Full body](../../webui/static/myaaw-mascot/encre/heureux.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/heureux.gif) |
 | Wink one eye | Once | [Full body](../../webui/static/myaaw-mascot/encre/wink.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/wink.gif) |
 | Lift the chin with pride | Once | [Full body](../../webui/static/myaaw-mascot/encre/fier.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/fier.gif) |
@@ -94,7 +96,7 @@ A one-shot ends on its final pose. A loop continues until the interface changes 
 | Fall in love with floating hearts | Loop | [Full body](../../webui/static/myaaw-mascot/encre/love.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/love.gif) |
 | Lower the eyelids in boredom | Once | [Full body](../../webui/static/myaaw-mascot/encre/blase.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/blase.gif) |
 | Nod off | Loop | [Full body](../../webui/static/myaaw-mascot/encre/somnolent.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/somnolent.gif) |
-| Sleep | Loop | [Full body](../../webui/static/myaaw-mascot/encre/sleep.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/sleep.gif) |
+| Sleep with three drifting Zs | Loop | [Full body](../../webui/static/myaaw-mascot/encre/sleep.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/sleep.gif) |
 
 ### Coding and everyday movements
 

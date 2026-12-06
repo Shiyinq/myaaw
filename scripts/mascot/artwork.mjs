@@ -65,10 +65,7 @@ export const motions = {
 			head: -7 + 2 * wave(t),
 			gaze: -1.5 + 0.5 * wave(t),
 			eye: 0.85,
-			tail: 5 * wave(t),
-			pawX: 99,
-			pawY: 77,
-			palm: -20
+			tail: 5 * wave(t)
 		})
 	},
 	typing: {
@@ -85,6 +82,7 @@ export const motions = {
 	notification: {
 		seconds: 1,
 		at: (t) => ({
+			bell: t,
 			head: -5 * ripple(t),
 			ear: -11 * ripple(t),
 			pawY: 83 - 18 * ease(t),
@@ -94,7 +92,7 @@ export const motions = {
 	sleep: {
 		loop: true,
 		seconds: 3,
-		at: (t) => ({ asleep: true, breath: 1.8 * ripple(t), ear: 4 * ripple(t) })
+		at: (t) => ({ asleep: t, breath: 1.8 * ripple(t), ear: 4 * ripple(t) })
 	},
 	wink: {
 		seconds: 1,
@@ -609,35 +607,62 @@ function thoughtBubble(t) {
 	return bubble + trail + dots;
 }
 
-// The screen opens to the right so both forepaws and the keyboard stay visible.
-function laptop() {
-	return (
-		path('M106 120 L116 90 Q117 87 120 87 L151 90 Q154 90 153 93 L142 126Z', '#526477', contour) +
-		path('M111 118 L120 92 L149 94 L139 122Z', '#b4d8d5') +
-		line('M120 103 l3 3 -5 2 M125 111 L133 112', '#527479', 1.7) +
-		path('M76 134 L108 119 L142 125 L115 143 L77 140Z', '#b2c3cb', contour) +
-		path('M83 134 L109 123 L132 126 L111 138Z', '#5b6879') +
-		line('M92 133 L113 136 M99 129 L122 132 M106 126 L127 129', '#c6d1ce', 1.2) +
-		line('M78 137 L114 141 L140 126', '#637286', 1.1)
-	);
+function sleepMarks(t) {
+	const z = 'M-5 -5 H5 L-5 5 H5';
+	const letter = line(z, '#39334c', 4.6) + line(z, '#eee1ae', 2.3);
+	return [0, 1, 2]
+		.map((i) => {
+			const lift = ripple(t - i / 5);
+			return group(
+				`translate(${-i * 12 - lift} ${-i * 14 - 4 * lift}) scale(${0.64 + i * 0.25})`,
+				letter
+			);
+		})
+		.join('');
 }
 
-function typingPaws(cat, t) {
-	function reaching(x, y, fromX, lift) {
-		return (
-			path(
-				`M${fromX} 103 Q${fromX + 2} 116 ${x - 3} ${y - lift - 5} L${x + 2} ${y - lift} Q${fromX - 15} 125 ${fromX - 6} 108Z`,
-				cat[2],
-				contour
-			) +
-			group(
-				`translate(${x} ${y - lift})`,
-				path('M-7 -3 Q-6 -8 -1 -6 Q5 -7 9 -1 Q9 3 6 3 Q2 5 -4 2Z', ivory, contour)
-			)
+function typingAtLaptop(cat, t) {
+	const keys =
+		path('M72 101 H122 L129 113 H65Z', '#aebdca', contour) +
+		line('M74 105 H120 M72 109 H122', '#556473', 1.6);
+	const tap = (x, lift) => {
+		const y = 104 - 5 * lift;
+		return group(
+			`translate(${x} 0)`,
+			path(`M-6 88 Q-7 98 -5 ${y} Q0 ${y + 4} 5 ${y} Q3 99 3 93`, cat[2], contour) +
+				group(
+					`translate(0 ${y})`,
+					path('M-6 1 Q-7 -4 -3 -5 Q0 -7 3 -5 Q7 -5 7 0 Q7 4 2 4 H-2 Q-6 4 -6 1Z', ivory, contour)
+				)
 		);
-	}
+	};
+	const beat = ripple(2 * t);
+	// The viewer sees the lid from behind. The keyboard and paws sit beyond its top edge.
+	const lid =
+		path('M65 109 H129 Q132 109 132 112 L128 140 H66 L62 112 Q62 109 65 109Z', '#63798c', contour) +
+		line('M66 112 H128', '#8da0b0', 1.2) +
+		path('M93 125 L97 122 L101 125 L97 128Z', '#dce7de') +
+		path('M61 140 H133 L130 144 H64Z', '#b7c7d0', contour);
+	return keys + tap(84, beat) + tap(110, 1 - beat) + lid;
+}
+
+function ringingBell(t) {
+	const swing = wave(2 * t) * (1 - t);
+	const dome =
+		'<circle cy="-9" r="2.6" fill="#f8cf63" stroke="#473548" stroke-width="1.8"/>' +
+		group(
+			`rotate(${-20 * swing} 0 5)`,
+			'<circle cy="10" r="3.5" fill="#e9a243" stroke="#473548" stroke-width="1.8"/>'
+		) +
+		path('M-11 7 Q-8 5 -8 0 Q-8 -8 0 -9 Q8 -8 8 0 Q8 5 11 7 L11 9 H-11Z', '#f6c457', contour) +
+		line('M-5 0 Q-5 -4 -2 -5', '#fff0cd', 1.8) +
+		line('M-9 6 H9', '#ab702f', 1.4);
+	const gap = 2 * Math.abs(swing);
+	const strokes = `M${-13 - gap} -6 q-4 4 -3 8 M${13 + gap} -6 q4 4 3 8`;
 	return (
-		reaching(114, 125, 108, 5 * ripple(2 * t)) + reaching(95, 131, 80, 5 * (1 - ripple(2 * t)))
+		group(`rotate(${22 * swing} 0 -9)`, dome) +
+		line(strokes, '#473548', 3.6) +
+		line(strokes, '#ffe4a1', 1.8)
 	);
 }
 
@@ -929,7 +954,7 @@ function readingTail(cat, t) {
 
 export function headDrawing(cat, pose) {
 	const p = { ...base, ...pose };
-	if (p.asleep) {
+	if (p.asleep !== undefined) {
 		p.eye = 0;
 		p.head = -13;
 	}
@@ -937,6 +962,10 @@ export function headDrawing(cat, pose) {
 		`translate(0 ${p.chin - 1.6 * p.breath}) rotate(${p.head} 92 56)`,
 		head(cat, p)
 	);
+	if (p.asleep !== undefined)
+		return (
+			group('translate(-30 46) scale(1.24)', face) + group('translate(47 51)', sleepMarks(p.asleep))
+		);
 	// Compose the face directly. Extra space above the folded ear accommodates
 	// the thought bubble, and the typing close-up looks over the laptop lid.
 	if (p.thought !== undefined) {
@@ -946,6 +975,8 @@ export function headDrawing(cat, pose) {
 		);
 	}
 	const closeup = group('translate(-35 36) scale(1.32)', face);
+	if (p.bell !== undefined)
+		return closeup + group('translate(34 36) scale(1.14)', ringingBell(p.bell));
 	if (p.love !== undefined)
 		return closeup + group('translate(16 28) scale(1.22)', floatingHearts(p.love));
 	if (p.firefly !== undefined) {
@@ -986,7 +1017,7 @@ export function drawing(cat, pose) {
 	const p = { ...base, ...pose };
 	const [, , coat, crown, shadow] = cat;
 	if (p.stretch !== undefined) return stretchingCat(cat, p);
-	if (p.asleep) {
+	if (p.asleep !== undefined) {
 		const body = path(
 			'M31 122 Q32 95 62 88 Q91 80 111 103 Q133 118 123 137 Q113 147 74 145 L49 144 Q30 142 31 122Z',
 			coat,
@@ -1003,7 +1034,7 @@ export function drawing(cat, pose) {
 			group(`translate(0 ${-p.breath})`, body + back) +
 			tucked +
 			path('M100 139 Q106 130 115 132 Q123 132 125 141 Q119 145 101 143Z', ivory, contour) +
-			chin
+			chin + group('translate(112 84)', sleepMarks(p.asleep))
 		);
 	}
 	const tail = group(
@@ -1037,6 +1068,17 @@ export function drawing(cat, pose) {
 	);
 	const face = group(`translate(0 ${p.chin - p.breath}) rotate(${p.head} 96 70)`, head(cat, p));
 	const seated = (p.page === undefined ? tail : '') + body + back + leg + chest + toes;
+	if (p.thought !== undefined) {
+		// The elbow is below the wrist in this pose. Give the bent foreleg its
+		// own silhouette so its edges cannot cross on the way back from the chin.
+		const foreleg = path(
+			'M111 84 C119 85 122 99 119 110 C117 119 112 123 106 121 C101 120 99 114 98 107 L94 78 Q98 75 104 77 L109 99 Q108 90 111 84Z',
+			coat,
+			contour
+		);
+		const chinPaw = closedPaw(99, 73, -93, 0.88);
+		return seated + foreleg + face + chinPaw + thoughtBubble(p.thought);
+	}
 	if (p.love !== undefined || p.firefly !== undefined) {
 		const hindFeet = path(
 			'M59 142 Q60 135 68 134 Q76 132 80 139 Q82 145 74 145 L60 145Z M109 142 Q112 135 119 135 Q126 136 126 142 Q124 146 109 145Z',
@@ -1062,7 +1104,7 @@ export function drawing(cat, pose) {
 				65 - 46 * p.yarn
 			)
 		);
-	if (p.keys !== undefined) return seated + face + laptop() + typingPaws(cat, p.keys);
+	if (p.keys !== undefined) return seated + face + typingAtLaptop(cat, p.keys);
 	if (p.diff !== undefined)
 		return (
 			seated + arm + face + group('translate(78 103) scale(1.05)', diffSheets(p.diff)) + paw(p)
@@ -1088,7 +1130,9 @@ export function drawing(cat, pose) {
 			puddle(p.rain) +
 			group('translate(34 27) scale(.83)', seated + arm + face + paw(p))
 		);
-	return seated + arm + face + paw(p) + (p.thought === undefined ? '' : thoughtBubble(p.thought));
+	const gesturing = seated + arm + face + paw(p);
+	if (p.bell !== undefined) return gesturing + group('translate(27 23)', ringingBell(p.bell));
+	return gesturing;
 }
 
 export function svg(width, height, viewBox, content) {
