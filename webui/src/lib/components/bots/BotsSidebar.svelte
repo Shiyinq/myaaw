@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import BotsAgentList from './BotsAgentList.svelte';
 	import BotsSidebarSkeleton from './BotsSidebarSkeleton.svelte';
 	import { tick, untrack } from 'svelte';
@@ -30,12 +31,11 @@
 	} from 'lucide-svelte';
 	import AgentMoreMenuItems from '$lib/components/app/AgentMoreMenuItems.svelte';
 	import BotsSectionDialog from '$lib/components/bots/BotsSectionDialog.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import MascotProfile from '$lib/components/common/MascotProfile.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
 	import { groupAccent } from '$lib/components/groups/accent';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
-	import { colorOf } from '$lib/bloub';
 	import { agentSelection, groupsStore, toastStore } from '$lib/stores';
 	import { createAgentDialog } from '$lib/stores/createAgentDialog.svelte';
 	import { fleetBulk } from '$lib/stores/fleetBulk.svelte';
@@ -1026,7 +1026,7 @@
 			<span
 				class="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-muted/60 ring-1 ring-border/40"
 			>
-				<Bloub mood="attentif" size={30} tight color={colorOf(bot.agent_color)} />
+				<MascotProfile size={30} color={bot.agent_color} />
 				<RuntimeBadge runtimeType={bot.runtime_type} runtimePreset={bot.runtime_preset} />
 				{#if busy}
 					<span
@@ -1152,7 +1152,7 @@
 					>
 						{#each grp.members.slice(0, grp.members.length > 4 ? 3 : 4) as member (member.name)}
 							<span class="grid size-4 place-items-center">
-								<Bloub mood="attentif" size={16} tight color={colorOf(member.agent_color)} />
+								<MascotProfile size={16} color={member.agent_color} />
 							</span>
 						{/each}
 						{#if grp.members.length > 4}
@@ -1353,7 +1353,7 @@
 						active ? 'ring-primary' : 'ring-background'
 					]}
 				>
-					<Bloub mood="attentif" size={15} tight color={colorOf(bot.agent_color)} />
+					<MascotProfile size={15} color={bot.agent_color} />
 				</button>
 			{/if}
 		{/each}
@@ -1438,7 +1438,7 @@
 				<span class="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"></span>
 			{/if}
 			<span class="relative inline-flex items-center justify-center">
-				<Bloub mood="attentif" size={28} tight color={colorOf(bot.agent_color)} />
+				<MascotProfile size={28} color={bot.agent_color} />
 				<RuntimeBadge
 					runtimeType={bot.runtime_type}
 					runtimePreset={bot.runtime_preset}
@@ -1690,7 +1690,10 @@
 		{#if !listError && listLoading && visibleAgents.length === 0 && visibleGroups.length === 0}
 			<BotsSidebarSkeleton />
 		{:else if !listError && visibleAgents.length === 0 && visibleGroups.length === 0 && visibleSections.length === 0}
-			<p class="px-2 py-3 text-xs text-muted-foreground">
+			<p
+				class="flex flex-col items-center gap-2 px-2 py-3 text-center text-xs text-muted-foreground"
+			>
+				<EmptyMascot size={64} />
 				{searchTerm
 					? t('myaaw.bots.no_matches')
 					: filter === 'groups'

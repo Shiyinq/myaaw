@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { browser } from '$app/environment';
@@ -85,7 +86,8 @@
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
 	import Logo from '$lib/components/common/Logo.svelte';
 	import Bloub from '$lib/components/common/Bloub.svelte';
-	import { colorOf, cycleSrc, moodSrc, type BloubCycle, type BloubMood } from '$lib/bloub';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { colorOf, mascotSrc, type BloubCycle, type BloubMood } from '$lib/bloub';
 	import { Button } from '$lib/components/ui/button';
 	import ChatMessagesSkeleton from './ChatMessagesSkeleton.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
@@ -2414,9 +2416,9 @@
 	const BLOUB_STAGE_MOOD: Record<BloubStage, BloubMood> = {
 		idle: 'neutre',
 		waiting: 'attentif',
-		thinking: 'curieux',
+		thinking: 'thinking',
 		tools: 'excite',
-		writing: 'timide',
+		writing: 'typing',
 		approval: 'surpris',
 		error: 'triste'
 	};
@@ -2434,6 +2436,9 @@
 	// Cycles the chat can switch to. The notification GIF is otherwise fetched
 	// cold on the first finished run, which makes it pop in late.
 	const CHAT_CYCLES: BloubCycle[] = ['idle2', 'notification'];
+	const reduceMascotMotion = $derived(
+		preferences.value.reduceMotion || prefersReducedMotion.current
+	);
 
 	// What the agent is doing right now, for the mascot. The last transcript row
 	// tells the story: a user row means the first token is still pending, a
@@ -2458,7 +2463,7 @@
 
 	/** The expression for a running step group: tools wear the excited face. */
 	function groupMood(group: StepGroup): BloubMood {
-		return group.steps.some((step) => step.kind === 'tool') ? 'excite' : 'curieux';
+		return group.steps.some((step) => step.kind === 'tool') ? 'excite' : 'thinking';
 	}
 
 	// Hovering the mascot is a small, idle-only reaction: it picks a random face
@@ -4539,10 +4544,10 @@
 
 <svelte:head>
 	{#each CHAT_MOODS as mood (mood)}
-		<link rel="preload" as="image" type="image/svg+xml" href={moodSrc(mood, markColor)} />
+		<link rel="preload" as="image" href={mascotSrc(mood, markColor, 'full', reduceMascotMotion)} />
 	{/each}
 	{#each CHAT_CYCLES as cycle (cycle)}
-		<link rel="preload" as="image" href={cycleSrc(cycle, markColor)} />
+		<link rel="preload" as="image" href={mascotSrc(cycle, markColor, 'full', reduceMascotMotion)} />
 	{/each}
 </svelte:head>
 
@@ -4731,7 +4736,7 @@
 					class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground"
 				>
 					{#if focusMode}
-						<Bloub mood="confus" size={56} color={markColor} />
+						<EmptyMascot mood="confus" color={markColor} />
 					{/if}
 					<span>{t('myaaw.agent.none')}</span>
 				</div>
@@ -4803,6 +4808,7 @@
 								title={historyOpen ? t('myaaw.chat.history_hide') : t('myaaw.chat.history_show')}
 							>
 								<Bloub
+									framing="full"
 									mood={markMood}
 									cycle={markCycle}
 									color={markColor}
@@ -4874,6 +4880,7 @@
 								{:else if items.length === 0}
 									<div class="flex flex-col items-center">
 										<Bloub
+											framing="full"
 											mood={hovering ? hoverMood : 'neutre'}
 											cycle={hovering ? undefined : 'idle2'}
 											color={markColor}

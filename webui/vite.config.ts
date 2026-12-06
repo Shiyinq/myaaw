@@ -41,7 +41,12 @@ export default defineConfig({
 				]
 			},
 			injectManifest: {
-				globPatterns: ['client/**/*.{js,css,ico,png,svg,webp,webmanifest}', 'prerendered/**/*.html']
+				globPatterns: [
+					'client/**/*.{js,css,ico,png,svg,webp,webmanifest}',
+					'client/myaaw-mascot/encre/{idle2,sleep}.gif',
+					'prerendered/**/*.html'
+				],
+				globIgnores: ['**/myaaw-bloub/**']
 			}
 		})
 	],

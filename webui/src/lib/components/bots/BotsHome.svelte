@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import BotsOverviewSkeleton from './BotsOverviewSkeleton.svelte';
 	import BotsMascotSkeleton from './BotsMascotSkeleton.svelte';
 	import BotsFiltersSkeleton from './BotsFiltersSkeleton.svelte';
@@ -917,7 +918,7 @@
 		<div
 			class="flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed bg-card/40 px-6 py-14 text-center"
 		>
-			<Bloub mood="curieux" size={64} tight />
+			<EmptyMascot />
 			<div class="space-y-1">
 				<p class="text-sm font-semibold text-foreground">
 					{searchTerm ? t('myaaw.bots.no_matches') : t('myaaw.bots.empty_filter')}

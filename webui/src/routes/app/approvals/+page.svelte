@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { approvalsStore } from '$lib/stores/approvals.svelte';
 	import { useQuery } from '$lib/stores/useQuery.svelte';
 	import { agentSelection, toastStore } from '$lib/stores';
@@ -7,7 +8,6 @@
 	import { askConfirm } from '$lib/stores/confirm.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
 	import TopBarButton from '$lib/components/app/TopBarButton.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
 	import {
@@ -137,7 +137,7 @@
 			<CardContent
 				class="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground"
 			>
-				<Bloub mood="confus" size={56} tight color={agentSelection.color} />
+				<EmptyMascot mood="confus" />
 				{t('myaaw.agent.none')}
 			</CardContent>
 		</Card>
@@ -220,7 +220,7 @@
 			<CardContent>
 				{#if (view?.grants?.length ?? 0) === 0}
 					<div class="flex flex-col items-center gap-2 py-2 text-center">
-						<Bloub mood="heureux" size={48} tight color={agentSelection.color} />
+						<EmptyMascot mood="heureux" size={80} />
 						<p class="text-sm text-muted-foreground">{t('myaaw.approvals.no_grants')}</p>
 					</div>
 				{:else}

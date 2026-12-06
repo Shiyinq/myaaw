@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import GroupRightPanelSkeleton from '$lib/components/groups/GroupRightPanelSkeleton.svelte';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
@@ -2383,18 +2384,14 @@
 							{#if messages.length === 0 && !activeTurn && group}
 								<!-- Empty state -->
 								<div class="my-auto flex flex-col items-center justify-center py-12 text-center">
-									<div class="flex items-center -space-x-2.5">
+									<div class="flex max-w-full flex-wrap justify-center">
 										{#each group.members.slice(0, 5) as member (member.name)}
-											<span
-												class="grid h-12 w-12 place-items-center rounded-full bg-muted/80 ring-2 ring-background"
-											>
-												<Bloub
-													mood="attentif"
-													size={36}
-													tight
-													color={colorOf(colorForAgent(member.name, member.agent_color))}
-												/>
-											</span>
+											<EmptyMascot
+												size={64}
+												color={colorOf(colorForAgent(member.name, member.agent_color))}
+											/>
+										{:else}
+											<EmptyMascot />
 										{/each}
 									</div>
 									<h2 class="mt-4 text-base font-semibold">{group.name}</h2>

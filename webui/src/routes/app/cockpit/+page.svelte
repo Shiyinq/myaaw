@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import {
@@ -466,8 +467,9 @@
 
 				{#if spotlightCards.length === 0}
 					<p
-						class="mt-3 rounded-xl border border-dashed px-4 py-5 text-center text-xs text-muted-foreground"
+						class="flex flex-col items-center gap-2 mt-3 rounded-xl border border-dashed px-4 py-5 text-center text-xs text-muted-foreground"
 					>
+						<EmptyMascot size={64} />
 						{t('myaaw.cockpit.no_active_work')}
 					</p>
 				{:else}
@@ -548,8 +550,9 @@
 
 				{#if rootRelations.length === 0}
 					<p
-						class="mt-3 rounded-xl border border-dashed px-3.5 py-4 text-center text-xs text-muted-foreground"
+						class="flex flex-col items-center gap-2 mt-3 rounded-xl border border-dashed px-3.5 py-4 text-center text-xs text-muted-foreground"
 					>
+						<EmptyMascot size={64} />
 						{t('myaaw.cockpit.no_root_leads')}
 					</p>
 				{:else}
@@ -598,7 +601,10 @@
 				</div>
 
 				{#if agentSelection.agents.length === 0}
-					<p class="mt-3 text-xs text-muted-foreground">{t('myaaw.agent.none')}</p>
+					<p class="flex flex-col items-center gap-2 mt-3 text-xs text-muted-foreground">
+						<EmptyMascot size={64} />
+						{t('myaaw.agent.none')}
+					</p>
 				{:else}
 					<ul class="mt-3 max-h-64 space-y-1 overflow-y-auto pr-0.5">
 						{#each agentSelection.agents as agent (agent.name)}

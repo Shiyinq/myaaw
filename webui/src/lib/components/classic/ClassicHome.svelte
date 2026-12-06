@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import ClassicHomeSkeleton from './ClassicHomeSkeleton.svelte';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -312,7 +313,7 @@
 					<div
 						class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-8 text-center"
 					>
-						<Bloub mood="timide" size={44} tight color={agentSelection.color} />
+						<EmptyMascot mood="timide" size={80} />
 						<p class="text-sm text-muted-foreground">{t('myaaw.home.no_chats')}</p>
 						<Button size="sm" variant="outline" class="mt-1" onclick={startNewChat}>
 							<MessageSquarePlus class="mr-1.5 h-3.5 w-3.5" />

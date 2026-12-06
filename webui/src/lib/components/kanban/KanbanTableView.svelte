@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { browser } from '$app/environment';
 	import {
@@ -21,7 +22,6 @@
 		Paperclip,
 		Plus,
 		ShieldAlert,
-		Table2,
 		WifiOff
 	} from 'lucide-svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -762,9 +762,7 @@
 			data-kanban-table-empty
 			class="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/20 p-8 text-center"
 		>
-			<span class="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
-				<Table2 class="size-5" />
-			</span>
+			<EmptyMascot />
 			<p class="text-sm font-medium text-foreground">{t('myaaw.kanban.table_empty')}</p>
 			<button
 				type="button"

@@ -1,7 +1,7 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { Brain, Loader2, Pencil, Sparkles, X } from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
-	import Bloub from '$lib/components/common/Bloub.svelte';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import FocusContextEditorSkeleton from './FocusContextEditorSkeleton.svelte';
 	import { contextStore } from '$lib/stores/context.svelte';
@@ -213,7 +213,7 @@
 			</div>
 		{:else}
 			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-				<Bloub mood="curieux" size={56} tight color={agentColor} />
+				<EmptyMascot color={agentColor} />
 				<p class="text-sm text-muted-foreground">{t('myaaw.focus.context_empty')}</p>
 				<Button
 					variant="outline"

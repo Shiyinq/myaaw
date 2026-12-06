@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Check, ChevronDown, Palette } from 'lucide-svelte';
 	import { theme, userPrefersMode } from 'mode-watcher';
+	import MascotProfile from '$lib/components/common/MascotProfile.svelte';
 	import {
 		DropdownMenu,
 		DropdownMenuContent,
@@ -29,13 +30,7 @@
 		class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 sm:px-6 md:flex-row md:items-center md:justify-between"
 	>
 		<div class="flex min-w-0 items-center gap-2">
-			<img
-				src="/logo.png"
-				alt=""
-				width="20"
-				height="20"
-				class="size-5 shrink-0 rounded object-cover"
-			/>
+			<MascotProfile size={28} />
 			<span class="text-sm font-semibold text-foreground">Myaaw</span>
 			<span class="landing-label truncate text-muted-foreground">{t('landing.footer.tagline')}</span
 			>
