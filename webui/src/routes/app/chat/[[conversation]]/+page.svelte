@@ -20,7 +20,6 @@
 	import { unreadChats } from '$lib/stores/unreadChats.svelte';
 	import { approvalQueue } from '$lib/stores/approvalQueue.svelte';
 	import {
-		capabilityFor,
 		loadModelGroups as loadCachedModelGroups,
 		loadModelCapabilities,
 		peekModelCapabilities,
@@ -38,7 +37,6 @@
 		withRevertContext
 	} from '$lib/utils/revertContext';
 	import { notifyRevertResult } from '$lib/utils/fileChanges';
-	import { formatRuntimeModelLabel, formatRuntimeModelValue } from '$lib/utils/runtimeTools';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS, parseAskPrompt } from '$lib/utils/ask';
 	import { stripAttachDirectives } from '$lib/utils/attachments';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
@@ -53,10 +51,10 @@
 	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
 	import ChatComposer from '$lib/components/app/ChatComposer.svelte';
+	import ChatComposerControls from '$lib/components/app/ChatComposerControls.svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
 	import ScrollToBottomButton from '$lib/components/app/ScrollToBottomButton.svelte';
-	import ModelIcon from '$lib/components/common/ModelIcon.svelte';
 	import ExtraMessages from '$lib/components/extra/ExtraMessages.svelte';
 	import InteractionBadge from '$lib/components/extra/InteractionBadge.svelte';
 	import LightBox from '$lib/components/app/LightBox.svelte';
@@ -91,7 +89,6 @@
 	import { Button } from '$lib/components/ui/button';
 	import ChatMessagesSkeleton from './ChatMessagesSkeleton.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { theme } from 'mode-watcher';
 	import { isFrosted } from '$lib/theme';
 	import {
@@ -99,7 +96,6 @@
 		Bot,
 		Brain,
 		CalendarClock,
-		Check,
 		ChevronDown,
 		Clock,
 		Code,
@@ -125,7 +121,6 @@
 		RotateCcw,
 		Send,
 		ShieldCheck,
-		ShieldOff,
 		SquareTerminal,
 		Wrench,
 		X
@@ -146,7 +141,6 @@
 		LightboxImage,
 		Message,
 		ModelCapabilitiesView,
-		RuntimeOptionItem,
 		RuntimeOptions,
 		RuntimeView,
 		SessionStats,
@@ -1527,32 +1521,25 @@
 		}
 	}
 
-	async function switchRuntimeModel(model: string) {
+	async function selectRuntimeModel(model: string, level = '') {
 		const currentAgent = agent;
 		if (!currentAgent) return;
-		const trimmed = model.trim();
-		if ((runtimeConfig?.model ?? '') === trimmed) return;
-		switchingModel = true;
+		const trimmedModel = model.trim();
+		const trimmedLevel = level.trim();
+		const modelChanged = (runtimeConfig?.model ?? '') !== trimmedModel;
+		const levelChanged = (runtimeConfig?.thinking_level ?? '') !== trimmedLevel;
+		if (!modelChanged && !levelChanged) return;
+		switchingModel = modelChanged;
+		switchingThinking = levelChanged;
 		try {
-			await patchRuntimeConfig({ model: trimmed });
+			await patchRuntimeConfig({
+				...(modelChanged ? { model: trimmedModel } : {}),
+				...(levelChanged ? { thinking_level: trimmedLevel } : {})
+			});
 		} catch (err) {
 			toastStore.error(getErrorMessage(err));
 		} finally {
 			switchingModel = false;
-		}
-	}
-
-	async function switchRuntimeThinking(level: string) {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		const trimmed = level.trim();
-		if ((runtimeConfig?.thinking_level ?? '') === trimmed) return;
-		switchingThinking = true;
-		try {
-			await patchRuntimeConfig({ thinking_level: trimmed });
-		} catch (err) {
-			toastStore.error(getErrorMessage(err));
-		} finally {
 			switchingThinking = false;
 		}
 	}
@@ -1586,13 +1573,6 @@
 		} finally {
 			switchingApproval = false;
 		}
-	}
-
-	function formatTokenCount(tokens?: number) {
-		if (!tokens) return '';
-		if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
-		if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-		return String(tokens);
 	}
 
 	/** The agent's configured provider and its default model. */
@@ -1635,18 +1615,27 @@
 		}
 	}
 
-	/** Points the agent at one provider and model; the next message uses it. */
-	async function switchModel(provider: string, model: string) {
+	/** Points the agent at one provider, model, and optional thinking level in one step. */
+	async function selectModel(provider: string, model: string, level = '') {
 		const currentAgent = agent;
 		if (!currentAgent || !provider) return;
-		const isCurrent =
-			providerInfo?.default === provider &&
-			providerInfo.providers.find((entry) => entry.name === provider)?.model === model;
-		if (isCurrent) return;
-		switchingModel = true;
+		const currentEntry = providerInfo?.providers.find((entry) => entry.name === provider);
+		const isCurrentModel = providerInfo?.default === provider && currentEntry?.model === model;
+		const key = thinkingKey(provider, model);
+		const prevLevel = thinkingLevels[key] ?? currentEntry?.thinkingLevel ?? '';
+		const levelChanged = prevLevel !== level;
+		if (isCurrentModel && !levelChanged) return;
+		if (levelChanged) {
+			thinkingLevels = { ...thinkingLevels, [key]: level };
+		}
+		switchingModel = !isCurrentModel;
+		switchingThinking = levelChanged;
 		try {
-			if (providerInfo?.providers.find((entry) => entry.name === provider)?.model !== model) {
-				await providersStore.update(currentAgent, provider, { default_model: model });
+			const patch: { default_model?: string; thinking_level?: string } = {};
+			if (currentEntry?.model !== model) patch.default_model = model;
+			if (levelChanged || currentEntry?.thinkingLevel !== level) patch.thinking_level = level;
+			if (Object.keys(patch).length > 0) {
+				await providersStore.update(currentAgent, provider, patch);
 			}
 			if (providerInfo?.default !== provider) {
 				await providersStore.setDefault(currentAgent, provider);
@@ -1656,13 +1645,10 @@
 				providerInfo = {
 					default: provider,
 					providers: providerInfo.providers.map((entry) =>
-						entry.name === provider ? { ...entry, model } : entry
+						entry.name === provider ? { ...entry, model, thinkingLevel: level } : entry
 					)
 				};
-				// The new model inherits the provider's persisted level.
-				const level =
-					providerInfo.providers.find((entry) => entry.name === provider)?.thinkingLevel ?? '';
-				thinkingLevels = { ...thinkingLevels, [thinkingKey(provider, model)]: level };
+				thinkingLevels = { ...thinkingLevels, [key]: level };
 			}
 			const cachedCfg = configStore.query.peek({ agent: currentAgent });
 			if (cachedCfg) {
@@ -1672,15 +1658,21 @@
 						...cachedCfg,
 						default_provider: provider,
 						providers: (cachedCfg.providers ?? []).map((entry) =>
-							entry.name === provider ? { ...entry, default_model: model } : entry
+							entry.name === provider
+								? { ...entry, default_model: model, thinking_level: level }
+								: entry
 						)
 					}
 				);
 			}
 		} catch (err) {
+			if (levelChanged) {
+				thinkingLevels = { ...thinkingLevels, [key]: prevLevel };
+			}
 			toastStore.error(getErrorMessage(err));
 		} finally {
 			switchingModel = false;
+			switchingThinking = false;
 		}
 	}
 
@@ -1710,218 +1702,9 @@
 		providerInfo?.providers.find((provider) => provider.name === providerInfo?.default)?.model ?? ''
 	);
 
-	/** Gemini ids carry a `models/` namespace that the picker hides. */
-	function modelDisplayName(model: string) {
-		return model.startsWith('models/') ? model.slice('models/'.length) : model;
-	}
-
-	const CAPABILITY_CHIPS = [
-		['thinking', 'myaaw.chat.model_cap_thinking'],
-		['vision', 'myaaw.chat.model_cap_vision'],
-		['function_calling', 'myaaw.chat.model_cap_tools'],
-		['parallel_function_calling', 'myaaw.chat.model_cap_parallel'],
-		['structured_outputs', 'myaaw.chat.model_cap_structured'],
-		['json_mode', 'myaaw.chat.model_cap_json'],
-		['streaming', 'myaaw.chat.model_cap_streaming'],
-		['prompt_caching', 'myaaw.chat.model_cap_cache'],
-		['batch_api', 'myaaw.chat.model_cap_batch']
-	] as const;
-
-	function capabilityChips(model: string) {
-		const flags = capabilityFor(modelCapabilities, model)?.capabilities;
-		if (!flags) return [];
-		return CAPABILITY_CHIPS.filter(([key]) => flags[key] === true);
-	}
-
-	function contextWindowLabel(model: string) {
-		const tokens = capabilityFor(modelCapabilities, model)?.context_window_tokens;
-		if (!tokens) return '';
-		if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
-		if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-		return String(tokens);
-	}
-
-	function modelStatusLabel(status?: string) {
-		if (!status || status === 'active') return '';
-		if (status === 'preview') return t('myaaw.chat.model_status_preview');
-		if (status === 'deprecated') return t('myaaw.chat.model_status_deprecated');
-		return t('myaaw.chat.model_status_unknown');
-	}
-
-	function thinkingOptions(model: string) {
-		const entry = capabilityFor(modelCapabilities, model);
-		if (entry?.capabilities?.thinking !== true) return [];
-		const values = [...(entry.thinking?.effort_values ?? [])];
-		if (
-			entry.thinking?.can_disable === true &&
-			!values.some((value) => value === 'none' || value === 'off')
-		) {
-			values.unshift('off');
-		}
-		return values;
-	}
-
-	function thinkingLabel(value: string) {
-		if (value === 'none' || value === 'off') return t('myaaw.chat.thinking_off');
-		if (value === 'xhigh') return 'XHigh';
-		return value.charAt(0).toUpperCase() + value.slice(1);
-	}
-
 	function thinkingKey(provider: string, model: string) {
 		return `${provider}:${model}`;
 	}
-
-	/** Persists the reasoning level for the active provider and updates the picker. */
-	async function switchThinkingLevel(value: string) {
-		const currentAgent = agent;
-		const provider = activeProvider;
-		if (!currentAgent || !provider) return;
-		const key = activeThinkingKey;
-		const previous = activeThinkingValue;
-		if (previous === value) return;
-		thinkingLevels = { ...thinkingLevels, [key]: value };
-		switchingThinking = true;
-		try {
-			await providersStore.update(currentAgent, provider, { thinking_level: value });
-			if (agent !== currentAgent) return;
-			if (providerInfo) {
-				providerInfo = {
-					...providerInfo,
-					providers: providerInfo.providers.map((entry) =>
-						entry.name === provider ? { ...entry, thinkingLevel: value } : entry
-					)
-				};
-			}
-			const cachedCfg = configStore.query.peek({ agent: currentAgent });
-			if (cachedCfg) {
-				configStore.query.write(
-					{ agent: currentAgent },
-					{
-						...cachedCfg,
-						providers: (cachedCfg.providers ?? []).map((entry) =>
-							entry.name === provider ? { ...entry, thinking_level: value } : entry
-						)
-					}
-				);
-			}
-		} catch (err) {
-			thinkingLevels = { ...thinkingLevels, [key]: previous };
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingThinking = false;
-		}
-	}
-
-	let activeThinkingKey = $derived(thinkingKey(activeProvider, activeModel));
-	let activeThinkingOptions = $derived(thinkingOptions(activeModel));
-	// A persisted value may predate a catalog change (for example a Gemini 2.5
-	// level the adapter can no longer send). Treat it as the model default until
-	// the user picks again.
-	let activeThinkingValue = $derived(
-		activeThinkingOptions.includes(thinkingLevels[activeThinkingKey] ?? '')
-			? (thinkingLevels[activeThinkingKey] ?? '')
-			: ''
-	);
-
-	// Dynamic composer state for external CLI runtimes (discovered live via
-	// GET /agents/:name/runtime/options with zero hardcoded model or mode lists).
-	let externalModelGroups = $derived.by(() => {
-		const list = runtimeOptions?.models.options ?? [];
-		const grouped = new Map<string, RuntimeOptionItem[]>();
-		for (const item of list) {
-			const key = item.group ?? '';
-			const bucket = grouped.get(key);
-			if (bucket) bucket.push(item);
-			else grouped.set(key, [item]);
-		}
-		return Array.from(grouped.entries()).map(([group, items]) => ({ group, items }));
-	});
-
-	let activeExternalModelValue = $derived(
-		runtimeConfig?.model?.trim() || runtimeOptions?.models.current?.trim() || ''
-	);
-
-	let activeExternalModelLabel = $derived.by(() => {
-		const val = activeExternalModelValue;
-		if (!val) return runtimeConfig?.preset || t('myaaw.chat.model_label');
-		const match = (runtimeOptions?.models.options ?? []).find((item) => item.value === val);
-		return match?.label || modelDisplayName(formatRuntimeModelValue(val));
-	});
-
-	let externalThinkingOptions = $derived.by((): RuntimeOptionItem[] => {
-		if (!isExternalRuntime || !runtimeOptions) return [];
-		const models = runtimeOptions.models.options ?? [];
-		const hasPerModel = models.some((m) => (m.thinking_levels?.length ?? 0) > 0);
-		if (hasPerModel) {
-			const selected = activeExternalModelValue;
-			const match = models.find((m) => m.value === selected);
-			if (match) {
-				return (match.thinking_levels ?? []).map((lvl) => ({
-					value: lvl,
-					label: thinkingLabel(lvl)
-				}));
-			}
-		}
-		return runtimeOptions.thinking.options ?? [];
-	});
-
-	let activeExternalThinkingValue = $derived(runtimeConfig?.thinking_level?.trim() ?? '');
-
-	let activeExternalThinkingLabel = $derived.by(() => {
-		if (activeExternalThinkingValue) {
-			const match = externalThinkingOptions.find((o) => o.value === activeExternalThinkingValue);
-			return match?.label || thinkingLabel(activeExternalThinkingValue);
-		}
-		const liveCurrent = runtimeOptions?.thinking.current?.trim() ?? '';
-		if (liveCurrent) {
-			const match = externalThinkingOptions.find((o) => o.value === liveCurrent);
-			return match?.label || thinkingLabel(liveCurrent);
-		}
-		return t('myaaw.chat.thinking_default_short');
-	});
-
-	let externalApprovalOptions = $derived(runtimeOptions?.approval_modes.options ?? []);
-	let externalSessionModeOptions = $derived(runtimeOptions?.session_modes.options ?? []);
-	let showExternalPermissionMenu = $derived(
-		isExternalRuntime &&
-			(externalApprovalOptions.length > 0 ||
-				externalSessionModeOptions.length > 0 ||
-				Boolean(!runtimeOptions && runtimeConfig?.capabilities?.supports_approvals))
-	);
-
-	function tOr(key: string, fallback: string): string {
-		const translated = t(key);
-		return translated === key ? fallback : translated;
-	}
-
-	function runtimeApprovalLabel(item: RuntimeOptionItem): string {
-		return tOr(`myaaw.chat.approval_runtime_${item.value}`, item.label);
-	}
-
-	function runtimeApprovalDescription(item: RuntimeOptionItem): string {
-		if (!item.description) return '';
-		return tOr(`myaaw.chat.approval_runtime_${item.value}_desc`, item.description);
-	}
-
-	let activeExternalPermission = $derived(runtimeConfig?.permission_mode || 'bridge');
-	let activeExternalSessionMode = $derived(runtimeConfig?.session_mode?.trim() ?? '');
-	let activeExternalPermissionLabel = $derived.by(() => {
-		const permMatch = externalApprovalOptions.find((o) => o.value === activeExternalPermission);
-		const permLabel = permMatch
-			? runtimeApprovalLabel(permMatch)
-			: activeExternalPermission === 'auto'
-				? t('myaaw.chat.approval_full_access')
-				: activeExternalPermission === 'read_only'
-					? t('myaaw.chat.approval_read_only')
-					: t('myaaw.chat.approval_manual');
-		const modeVal =
-			activeExternalSessionMode || runtimeOptions?.session_modes.current?.trim() || '';
-		const modeMatch = externalSessionModeOptions.find((o) => o.value === modeVal);
-		const modeLabel = modeMatch?.label || modeVal;
-		if (externalApprovalOptions.length === 0 && modeLabel) return modeLabel;
-		if (activeExternalSessionMode && modeLabel) return `${modeLabel} · ${permLabel}`;
-		return permLabel;
-	});
 
 	let providerKey = '';
 	$effect(() => {
@@ -5959,684 +5742,34 @@
 										{/snippet}
 
 										{#snippet controls()}
-											{#if isExternalRuntime}
-												<DropdownMenu.Root
-													onOpenChange={(open) => {
-														modelMenuOpen = open;
-														if (open && !runtimeOptions && agent) {
-															void ensureRuntimeOptions(agent, false);
-														}
-													}}
-												>
-													<DropdownMenu.Trigger>
-														{#snippet child({ props })}
-															<button
-																{...props}
-																type="button"
-																class="flex size-7 shrink-0 items-center justify-center gap-1 rounded-full bg-muted/60 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 sm:h-8 sm:w-auto sm:gap-1.5 sm:px-2.5"
-																disabled={switchingModel || switchingThinking}
-																title={`${runtimeConfig?.preset ?? 'runtime'} · ${activeExternalModelLabel}${externalThinkingOptions.length > 0 ? ` · ${activeExternalThinkingLabel}` : ''}`}
-																aria-label={t('myaaw.chat.model_picker')}
-															>
-																{#if switchingModel || switchingThinking || (loadingRuntimeOptions && !runtimeOptions)}
-																	<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																{:else}
-																	<ModelIcon
-																		model={runtimeConfig?.model ||
-																			runtimeOptions?.models.current ||
-																			activeExternalModelLabel}
-																		runtimePreset={runtimeConfig?.preset}
-																		runtimeType={runtimeConfig?.type}
-																		class="h-3.5 w-3.5"
-																	/>
-																{/if}
-																<span
-																	class="hidden truncate text-foreground/90 sm:inline sm:max-w-32 @[34rem]:max-w-44"
-																>
-																	{activeExternalModelLabel}
-																</span>
-																{#if activeExternalThinkingValue && externalThinkingOptions.length > 0}
-																	<span
-																		class="hidden shrink-0 font-normal text-muted-foreground/80 sm:inline"
-																	>
-																		{activeExternalThinkingLabel}
-																	</span>
-																{/if}
-																<ChevronDown class="hidden h-3 w-3 shrink-0 opacity-60 sm:inline" />
-															</button>
-														{/snippet}
-													</DropdownMenu.Trigger>
-													<DropdownMenu.Content align="end" side="top" class="w-76">
-														<div
-															class="max-h-72 overflow-x-hidden overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-														>
-															<div class="flex items-center justify-between gap-2 px-2 py-1.5">
-																<span
-																	class="truncate text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"
-																>
-																	{runtimeConfig?.preset || runtimeConfig?.type}
-																</span>
-																<button
-																	type="button"
-																	class="grid h-6 w-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-																	disabled={loadingRuntimeOptions}
-																	title={t('myaaw.chat.runtime_refresh_models')}
-																	aria-label={t('myaaw.chat.runtime_refresh_models')}
-																	onclick={(e) => {
-																		e.stopPropagation();
-																		if (agent) void ensureRuntimeOptions(agent, true);
-																	}}
-																>
-																	<RotateCcw
-																		class={cn('h-3 w-3', loadingRuntimeOptions && 'animate-spin')}
-																	/>
-																</button>
-															</div>
-															<DropdownMenu.Separator />
-															{#if loadingRuntimeOptions && !runtimeOptions}
-																<div
-																	class="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground"
-																>
-																	<Loader2 class="h-3.5 w-3.5 animate-spin" />
-																	{t('myaaw.chat.model_loading')}
-																</div>
-															{:else}
-																<DropdownMenu.Item
-																	class="items-start gap-2 py-1.5"
-																	onclick={() => void switchRuntimeModel('')}
-																>
-																	<ModelIcon
-																		model={runtimeOptions?.models.current || ''}
-																		runtimePreset={runtimeConfig?.preset}
-																		runtimeType={runtimeConfig?.type}
-																		class="mt-0.5 h-3.5 w-3.5"
-																	/>
-																	<span class="min-w-0 flex-1">
-																		<span class="block text-xs font-medium"
-																			>{t('myaaw.chat.runtime_cli_default')}</span
-																		>
-																		{#if runtimeOptions?.models.current}
-																			<span
-																				class="block truncate font-mono text-[10px] text-muted-foreground"
-																			>
-																				{formatRuntimeModelLabel(
-																					runtimeOptions.models.current,
-																					runtimeOptions.models.options
-																				)}
-																			</span>
-																		{/if}
-																	</span>
-																	<Check
-																		class={cn(
-																			'mt-0.5 h-3.5 w-3.5 shrink-0',
-																			!runtimeConfig?.model ? 'opacity-100' : 'opacity-0'
-																		)}
-																	/>
-																</DropdownMenu.Item>
-																{#if externalModelGroups.length > 0}
-																	<DropdownMenu.Separator />
-																	{#each externalModelGroups as grp, gIdx (grp.group)}
-																		{#if gIdx > 0}<DropdownMenu.Separator />{/if}
-																		<DropdownMenu.Group>
-																			{#if grp.group}
-																				<DropdownMenu.Label
-																					class="text-[10px] tracking-wide text-muted-foreground uppercase"
-																				>
-																					{grp.group}
-																				</DropdownMenu.Label>
-																			{/if}
-																			{#each grp.items as item (item.value)}
-																				{@const displayVal = formatRuntimeModelValue(item.value)}
-																				<DropdownMenu.Item
-																					class="items-start gap-2 py-1.5"
-																					onclick={() => void switchRuntimeModel(item.value)}
-																				>
-																					<ModelIcon
-																						model={`${item.value} ${item.label}`}
-																						provider={grp.group}
-																						runtimePreset={runtimeConfig?.preset}
-																						runtimeType={runtimeConfig?.type}
-																						class="mt-0.5 h-3.5 w-3.5"
-																					/>
-																					<span class="min-w-0 flex-1">
-																						<span class="flex items-center gap-1.5">
-																							<span class="truncate text-xs font-medium">
-																								{item.label}
-																							</span>
-																							{#if formatTokenCount(item.context_window)}
-																								<span
-																									class="ml-auto shrink-0 text-[9px] text-muted-foreground"
-																								>
-																									{t('myaaw.chat.context_window', {
-																										count: formatTokenCount(item.context_window)
-																									})}
-																								</span>
-																							{/if}
-																						</span>
-																						{#if item.label !== displayVal}
-																							<span
-																								class="block truncate font-mono text-[10px] text-muted-foreground"
-																							>
-																								{displayVal}
-																							</span>
-																						{/if}
-																						{#if item.thinking || item.vision}
-																							<span class="mt-1 flex flex-wrap gap-1">
-																								{#if item.thinking}
-																									<span
-																										class="rounded bg-muted px-1.5 py-0.5 text-[9px] font-normal text-muted-foreground"
-																									>
-																										{t('myaaw.chat.model_cap_thinking')}
-																									</span>
-																								{/if}
-																								{#if item.vision}
-																									<span
-																										class="rounded bg-muted px-1.5 py-0.5 text-[9px] font-normal text-muted-foreground"
-																									>
-																										{t('myaaw.chat.model_cap_vision')}
-																									</span>
-																								{/if}
-																							</span>
-																						{/if}
-																					</span>
-																					<Check
-																						class={cn(
-																							'mt-0.5 h-3.5 w-3.5 shrink-0',
-																							runtimeConfig?.model === item.value
-																								? 'opacity-100'
-																								: 'opacity-0'
-																						)}
-																					/>
-																				</DropdownMenu.Item>
-																			{/each}
-																		</DropdownMenu.Group>
-																	{/each}
-																{/if}
-																{#if runtimeOptions?.warning}
-																	<p
-																		class="px-2 py-1.5 text-[10px] wrap-break-word text-amber-600 dark:text-amber-400"
-																	>
-																		{runtimeOptions.warning}
-																	</p>
-																{/if}
-															{/if}
-														</div>
-														{#if externalThinkingOptions.length > 0}
-															<DropdownMenu.Separator />
-															<DropdownMenu.Sub>
-																<DropdownMenu.SubTrigger class="gap-2 py-1.5 text-xs">
-																	<Brain class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-																	<span class="min-w-0 flex-1 truncate font-medium">
-																		{t('myaaw.chat.thinking_level')}
-																	</span>
-																	<span class="shrink-0 text-[10px] text-muted-foreground">
-																		{activeExternalThinkingLabel}
-																	</span>
-																</DropdownMenu.SubTrigger>
-																<DropdownMenu.SubContent class="w-44">
-																	<DropdownMenu.Item
-																		class="items-start gap-2"
-																		onclick={() => void switchRuntimeThinking('')}
-																	>
-																		<Check
-																			class={cn(
-																				'mt-0.5 h-3.5 w-3.5 shrink-0',
-																				!activeExternalThinkingValue ? 'opacity-100' : 'opacity-0'
-																			)}
-																		/>
-																		{t('myaaw.chat.thinking_default')}
-																	</DropdownMenu.Item>
-																	<DropdownMenu.Separator />
-																	{#each externalThinkingOptions as item (item.value)}
-																		<DropdownMenu.Item
-																			class="items-start gap-2"
-																			onclick={() => void switchRuntimeThinking(item.value)}
-																		>
-																			<Check
-																				class={cn(
-																					'mt-0.5 h-3.5 w-3.5 shrink-0',
-																					activeExternalThinkingValue === item.value
-																						? 'opacity-100'
-																						: 'opacity-0'
-																				)}
-																			/>
-																			{item.label}
-																		</DropdownMenu.Item>
-																	{/each}
-																</DropdownMenu.SubContent>
-															</DropdownMenu.Sub>
-														{/if}
-													</DropdownMenu.Content>
-												</DropdownMenu.Root>
-
-												{#if showExternalPermissionMenu}
-													<DropdownMenu.Root>
-														<DropdownMenu.Trigger>
-															{#snippet child({ props })}
-																<button
-																	{...props}
-																	type="button"
-																	class="flex size-7 shrink-0 items-center justify-center gap-1 rounded-full bg-muted/60 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 @[28rem]:w-auto @[28rem]:px-2.5 sm:h-8 sm:gap-1.5"
-																	disabled={switchingApproval}
-																	title={activeExternalPermissionLabel}
-																	aria-label={t('myaaw.chat.approval_picker')}
-																>
-																	{#if switchingApproval}
-																		<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																	{:else if activeExternalPermission === 'auto'}
-																		<ShieldOff
-																			class="h-3.5 w-3.5 shrink-0 text-red-500 dark:text-red-400"
-																		/>
-																	{:else if activeExternalPermission === 'read_only'}
-																		<ShieldCheck
-																			class="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400"
-																		/>
-																	{:else}
-																		<ShieldCheck
-																			class="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-																		/>
-																	{/if}
-																	<span
-																		class="hidden whitespace-nowrap text-foreground/90 @[28rem]:inline"
-																	>
-																		{activeExternalPermissionLabel}
-																	</span>
-																	<ChevronDown
-																		class="hidden h-3 w-3 shrink-0 opacity-60 @[28rem]:inline"
-																	/>
-																</button>
-															{/snippet}
-														</DropdownMenu.Trigger>
-														<DropdownMenu.Content align="end" side="top" class="w-60">
-															{#if externalApprovalOptions.length > 0}
-																<DropdownMenu.Label
-																	class="text-[10px] tracking-wide text-muted-foreground uppercase"
-																>
-																	{t('myaaw.chat.runtime_tool_approvals')}
-																</DropdownMenu.Label>
-																{#each externalApprovalOptions as item (item.value)}
-																	<DropdownMenu.Item
-																		class="items-start gap-2"
-																		onclick={() => void switchRuntimePermission(item.value)}
-																	>
-																		{#if item.value === 'auto'}
-																			<ShieldOff
-																				class="mt-0.5 h-4 w-4 shrink-0 text-red-500 dark:text-red-400"
-																			/>
-																		{:else if item.value === 'read_only'}
-																			<ShieldCheck
-																				class="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
-																			/>
-																		{:else}
-																			<ShieldCheck
-																				class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-																			/>
-																		{/if}
-																		<span class="min-w-0 flex-1">
-																			<span class="block">{runtimeApprovalLabel(item)}</span>
-																			{#if runtimeApprovalDescription(item)}
-																				<span
-																					class="block text-[10px] whitespace-normal text-muted-foreground"
-																				>
-																					{runtimeApprovalDescription(item)}
-																				</span>
-																			{/if}
-																		</span>
-																		<Check
-																			class={cn(
-																				'mt-0.5 h-3.5 w-3.5 shrink-0',
-																				activeExternalPermission === item.value
-																					? 'opacity-100'
-																					: 'opacity-0'
-																			)}
-																		/>
-																	</DropdownMenu.Item>
-																{/each}
-															{/if}
-															{#if externalSessionModeOptions.length > 0}
-																{#if externalApprovalOptions.length > 0}
-																	<DropdownMenu.Separator />
-																{/if}
-																<DropdownMenu.Label
-																	class="text-[10px] tracking-wide text-muted-foreground uppercase"
-																>
-																	{t('myaaw.chat.runtime_mode')}
-																</DropdownMenu.Label>
-																<DropdownMenu.Item
-																	class="items-start gap-2"
-																	onclick={() => void switchRuntimeSessionMode('')}
-																>
-																	<span class="min-w-0 flex-1">
-																		<span class="block">{t('myaaw.chat.runtime_cli_default')}</span>
-																		{#if runtimeOptions?.session_modes.current}
-																			<span class="block text-[10px] text-muted-foreground">
-																				{runtimeOptions.session_modes.current}
-																			</span>
-																		{/if}
-																	</span>
-																	<Check
-																		class={cn(
-																			'mt-0.5 h-3.5 w-3.5 shrink-0',
-																			!activeExternalSessionMode ? 'opacity-100' : 'opacity-0'
-																		)}
-																	/>
-																</DropdownMenu.Item>
-																{#each externalSessionModeOptions as item (item.value)}
-																	<DropdownMenu.Item
-																		class="items-start gap-2"
-																		onclick={() => void switchRuntimeSessionMode(item.value)}
-																	>
-																		<span class="min-w-0 flex-1">
-																			<span class="block">{item.label}</span>
-																			{#if item.description}
-																				<span
-																					class="block text-[10px] whitespace-normal text-muted-foreground"
-																				>
-																					{item.description}
-																				</span>
-																			{/if}
-																		</span>
-																		<Check
-																			class={cn(
-																				'mt-0.5 h-3.5 w-3.5 shrink-0',
-																				activeExternalSessionMode === item.value
-																					? 'opacity-100'
-																					: 'opacity-0'
-																			)}
-																		/>
-																	</DropdownMenu.Item>
-																{/each}
-															{/if}
-														</DropdownMenu.Content>
-													</DropdownMenu.Root>
-												{/if}
-											{:else}
-												<DropdownMenu.Root
-													onOpenChange={(open) => {
-														modelMenuOpen = open;
-													}}
-												>
-													<DropdownMenu.Trigger>
-														{#snippet child({ props })}
-															<button
-																{...props}
-																type="button"
-																class="flex size-7 shrink-0 items-center justify-center gap-1 rounded-full bg-muted/60 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 sm:h-8 sm:w-auto sm:gap-1.5 sm:px-2.5"
-																disabled={switchingModel || switchingThinking}
-																title={activeProvider
-																	? `${activeProvider} · ${modelDisplayName(activeModel)}`
-																	: t('myaaw.chat.model_picker')}
-																aria-label={t('myaaw.chat.model_picker')}
-															>
-																{#if switchingModel || switchingThinking}
-																	<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																{:else}
-																	<ModelIcon
-																		model={activeModel}
-																		provider={activeProvider}
-																		class="h-3.5 w-3.5"
-																	/>
-																{/if}
-																<span
-																	class="hidden truncate text-foreground/90 sm:inline sm:max-w-32 @[34rem]:max-w-44"
-																>
-																	{activeModel
-																		? modelDisplayName(activeModel)
-																		: t('myaaw.chat.model_label')}
-																</span>
-																{#if activeThinkingValue && activeThinkingOptions.length > 0}
-																	<span
-																		class="hidden shrink-0 font-normal text-muted-foreground/80 sm:inline"
-																	>
-																		{thinkingLabel(activeThinkingValue)}
-																	</span>
-																{/if}
-																<ChevronDown class="hidden h-3 w-3 shrink-0 opacity-60 sm:inline" />
-															</button>
-														{/snippet}
-													</DropdownMenu.Trigger>
-													<DropdownMenu.Content align="end" side="top" class="w-72">
-														<div
-															class="max-h-72 overflow-x-hidden overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-														>
-															{#if (!providerInfoLoaded || loadingModels) && !modelGroups}
-																<div
-																	class="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground"
-																>
-																	<Loader2 class="h-3.5 w-3.5 animate-spin" />
-																	{t('myaaw.chat.model_loading')}
-																</div>
-															{:else if !modelGroups || modelGroups.length === 0}
-																<p class="px-2 py-1 text-xs text-muted-foreground">
-																	{t('myaaw.chat.model_none')}
-																</p>
-															{:else}
-																{#each modelGroups as group, index (group.name)}
-																	{#if index > 0}<DropdownMenu.Separator />{/if}
-																	<DropdownMenu.Group>
-																		<DropdownMenu.Label
-																			class="flex items-center gap-1.5 text-[10px] tracking-wide uppercase"
-																		>
-																			<span class="truncate">{group.name}</span>
-																			{#if group.name === activeProvider}
-																				<span
-																					class="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-medium text-primary normal-case"
-																				>
-																					{t('myaaw.chat.model_active')}
-																				</span>
-																			{/if}
-																		</DropdownMenu.Label>
-																		{#each group.models as model (model)}
-																			{@const capability = capabilityFor(modelCapabilities, model)}
-																			{@const chips = capabilityChips(model)}
-																			<DropdownMenu.Item
-																				class="items-start gap-2 py-1.5"
-																				onclick={() => void switchModel(group.name, model)}
-																			>
-																				<ModelIcon
-																					{model}
-																					provider={group.name}
-																					class="mt-0.5 h-3.5 w-3.5"
-																				/>
-																				<span class="min-w-0 flex-1">
-																					<span class="flex items-center gap-1.5">
-																						<span class="truncate font-mono text-xs">
-																							{modelDisplayName(model)}
-																						</span>
-																						{#if modelStatusLabel(capability?.status)}
-																							<span
-																								class="shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground"
-																							>
-																								{modelStatusLabel(capability?.status)}
-																							</span>
-																						{/if}
-																						{#if contextWindowLabel(model)}
-																							<span
-																								class="ml-auto shrink-0 text-[9px] text-muted-foreground"
-																							>
-																								{t('myaaw.chat.context_window', {
-																									count: contextWindowLabel(model)
-																								})}
-																							</span>
-																						{/if}
-																					</span>
-																					{#if chips.length > 0}
-																						<span class="mt-1 flex flex-wrap gap-1">
-																							{#each chips as [key, labelKey] (key)}
-																								<span
-																									class="rounded bg-muted px-1.5 py-0.5 text-[9px] font-normal text-muted-foreground"
-																								>
-																									{t(labelKey)}
-																								</span>
-																							{/each}
-																						</span>
-																					{/if}
-																				</span>
-																				<Check
-																					class={cn(
-																						'mt-0.5 h-3.5 w-3.5 shrink-0',
-																						group.name === activeProvider && model === activeModel
-																							? 'opacity-100'
-																							: 'opacity-0'
-																					)}
-																				/>
-																			</DropdownMenu.Item>
-																		{/each}
-																		{#if group.models.length === 0}
-																			<p class="px-2 py-1 text-[11px] text-muted-foreground">
-																				{t('myaaw.chat.model_none')}
-																			</p>
-																		{/if}
-																		{#if group.warning}
-																			<p
-																				class="px-2 pb-1 text-[10px] wrap-break-word text-amber-600 dark:text-amber-400"
-																			>
-																				{group.warning}
-																			</p>
-																		{/if}
-																	</DropdownMenu.Group>
-																{/each}
-															{/if}
-														</div>
-														{#if activeThinkingOptions.length > 0}
-															<DropdownMenu.Separator />
-															<DropdownMenu.Sub>
-																<DropdownMenu.SubTrigger class="gap-2 py-1.5 text-xs">
-																	<Brain class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-																	<span class="min-w-0 flex-1 truncate font-medium">
-																		{t('myaaw.chat.thinking_level')}
-																	</span>
-																	<span class="shrink-0 text-[10px] text-muted-foreground">
-																		{activeThinkingValue
-																			? thinkingLabel(activeThinkingValue)
-																			: t('myaaw.chat.thinking_default_short')}
-																	</span>
-																</DropdownMenu.SubTrigger>
-																<DropdownMenu.SubContent class="w-44">
-																	<DropdownMenu.Item
-																		class="items-start gap-2"
-																		onclick={() => void switchThinkingLevel('')}
-																	>
-																		<Check
-																			class={cn(
-																				'mt-0.5 h-3.5 w-3.5 shrink-0',
-																				activeThinkingValue ? 'opacity-0' : 'opacity-100'
-																			)}
-																		/>
-																		{t('myaaw.chat.thinking_default')}
-																	</DropdownMenu.Item>
-																	<DropdownMenu.Separator />
-																	{#each activeThinkingOptions as value (value)}
-																		<DropdownMenu.Item
-																			class="items-start gap-2"
-																			onclick={() => void switchThinkingLevel(value)}
-																		>
-																			<Check
-																				class={cn(
-																					'mt-0.5 h-3.5 w-3.5 shrink-0',
-																					activeThinkingValue === value
-																						? 'opacity-100'
-																						: 'opacity-0'
-																				)}
-																			/>
-																			{thinkingLabel(value)}
-																		</DropdownMenu.Item>
-																	{/each}
-																</DropdownMenu.SubContent>
-															</DropdownMenu.Sub>
-														{/if}
-													</DropdownMenu.Content>
-												</DropdownMenu.Root>
-
-												<DropdownMenu.Root>
-													<DropdownMenu.Trigger>
-														{#snippet child({ props })}
-															<button
-																{...props}
-																type="button"
-																class="flex size-7 shrink-0 items-center justify-center gap-1 rounded-full bg-muted/60 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 @[28rem]:w-auto @[28rem]:px-2.5 sm:h-8 sm:gap-1.5"
-																disabled={switchingApproval}
-																title={approvalMode === 'off'
-																	? t('myaaw.chat.approval_full_access')
-																	: t('myaaw.chat.approval_manual')}
-																aria-label={t('myaaw.chat.approval_picker')}
-															>
-																{#if switchingApproval}
-																	<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																{:else if approvalMode === 'off'}
-																	<ShieldOff
-																		class="h-3.5 w-3.5 shrink-0 text-red-500 dark:text-red-400"
-																	/>
-																{:else}
-																	<ShieldCheck
-																		class="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-																	/>
-																{/if}
-																<span
-																	class="hidden whitespace-nowrap text-foreground/90 @[28rem]:inline"
-																>
-																	{approvalMode === 'off'
-																		? t('myaaw.chat.approval_full_access')
-																		: t('myaaw.chat.approval_manual')}
-																</span>
-																<ChevronDown
-																	class="hidden h-3 w-3 shrink-0 opacity-60 @[28rem]:inline"
-																/>
-															</button>
-														{/snippet}
-													</DropdownMenu.Trigger>
-													<DropdownMenu.Content align="end" side="top" class="w-56">
-														<DropdownMenu.Item
-															class="items-start gap-2"
-															onclick={() => void switchApproval('off')}
-														>
-															<ShieldOff
-																class="mt-0.5 h-4 w-4 shrink-0 text-red-500 dark:text-red-400"
-															/>
-															<span class="min-w-0 flex-1">
-																<span class="block">
-																	{t('myaaw.chat.approval_full_access')}
-																</span>
-																<span
-																	class="block text-[10px] whitespace-normal text-muted-foreground"
-																>
-																	{t('myaaw.chat.approval_full_access_desc')}
-																</span>
-															</span>
-															<Check
-																class={cn(
-																	'mt-0.5 h-3.5 w-3.5 shrink-0',
-																	approvalMode === 'off' ? 'opacity-100' : 'opacity-0'
-																)}
-															/>
-														</DropdownMenu.Item>
-														<DropdownMenu.Item
-															class="items-start gap-2"
-															onclick={() => void switchApproval('manual')}
-														>
-															<ShieldCheck
-																class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-															/>
-															<span class="min-w-0 flex-1">
-																<span class="block">
-																	{t('myaaw.chat.approval_manual')}
-																</span>
-																<span
-																	class="block text-[10px] whitespace-normal text-muted-foreground"
-																>
-																	{t('myaaw.chat.approval_manual_desc')}
-																</span>
-															</span>
-															<Check
-																class={cn(
-																	'mt-0.5 h-3.5 w-3.5 shrink-0',
-																	approvalMode === 'manual' ? 'opacity-100' : 'opacity-0'
-																)}
-															/>
-														</DropdownMenu.Item>
-													</DropdownMenu.Content>
-												</DropdownMenu.Root>
-											{/if}
+											<ChatComposerControls
+												bind:open={modelMenuOpen}
+												{isExternalRuntime}
+												{runtimeConfig}
+												{runtimeOptions}
+												{loadingRuntimeOptions}
+												{providerInfoLoaded}
+												{loadingModels}
+												{modelGroups}
+												{modelCapabilities}
+												{activeProvider}
+												{activeModel}
+												{thinkingLevels}
+												{approvalMode}
+												{switchingModel}
+												{switchingThinking}
+												{switchingApproval}
+												onEnsureRuntimeOptions={(force) => {
+													if (agent) void ensureRuntimeOptions(agent, force);
+												}}
+												onSelectRuntimeModel={(model, level) =>
+													void selectRuntimeModel(model, level)}
+												onSelectRuntimePermission={(mode) => void switchRuntimePermission(mode)}
+												onSelectRuntimeSessionMode={(mode) => void switchRuntimeSessionMode(mode)}
+												onSelectModel={(provider, model, level) =>
+													void selectModel(provider, model, level)}
+												onSelectApproval={(mode) => void switchApproval(mode)}
+											/>
 										{/snippet}
 
 										{#snippet footer()}
