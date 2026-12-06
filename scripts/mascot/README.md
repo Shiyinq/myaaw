@@ -1,6 +1,6 @@
 # Myaaw mascot exporter
 
-This directory contains the editable source for the Myaaw family sheet, static bot portraits, and animated GIFs. The exporter runs locally with Node.js 22.12 or later and ImageMagick 7. The `magick` executable must be on your path. ImageMagick uses Arial for the names on the family sheet. The twelve full-body paintings are separate ImageGen illustrations in `docs/images/mascot/`. Myaaw uses `myaaw.png` and each color edition uses `myaaw-<name>.png`. [Design brief and previews](../../docs/webui/mascot-brief.md)
+This directory contains the editable source for the Myaaw family sheet, static bot portraits, and animated GIFs. The exporter runs locally with Node.js 22.12 or later and ImageMagick 7. The `magick` executable must be on your path. ImageMagick uses Arial for the names on the family sheet. The twelve full-body paintings are separate ImageGen illustrations in `docs/images/mascot/`. Myaaw uses `myaaw.png` and each color edition uses `myaaw-<name>.png`. [Design brief and previews](../../docs/mascot/mascot-brief.md)
 
 ## Run an export
 
@@ -19,13 +19,21 @@ node scripts/mascot/export.mjs bleu
 # Only Myaaw's laptop animation, in both framings, and Myaaw's portrait
 node scripts/mascot/export.mjs encre typing
 
+# Myaaw finding a missing bracket with a magnifying glass
+node scripts/mascot/export.mjs encre debug
+
+# Both versions of Myaaw catching a firefly
+node scripts/mascot/export.mjs encre firefly
+
 # Only Ulvio's thinking animation, in both framings, and Ulvio's portrait
 node scripts/mascot/export.mjs violet thinking
 ```
 
 The first argument is the stored color key, and the second is an optional movement key. A full export also rebuilds the family sheet. You can run `node export.mjs` from this directory with the same arguments.
 
-The expressive reactions use the keys `cry`, `angry`, and `wow`. For example, `node export.mjs rouge angry` from this directory exports Ruzai baring its fangs in both framings.
+The coding movements are `review-diff`, `run-tests`, and `debug`. The everyday movements are `stretch`, `read`, `rain`, `firefly`, `wash-face`, and `yarn`. The test and debug sequences play once and hold their final pose. Diff review and the everyday movements loop. [Movement previews](../../docs/mascot/mascot-brief.md#coding-and-everyday-movements)
+
+The expressive reactions use the keys `cry`, `angry`, `wow`, and `love`. Run `node export.mjs encre love` from this directory to regenerate the blushing, heart-filled loop for Myaaw. For example, `node export.mjs rouge angry` from this directory exports Ruzai baring its fangs in both framings.
 
 | Output | Location from the repository root |
 | --- | --- |
@@ -33,6 +41,7 @@ The expressive reactions use the keys `cry`, `angry`, and `wow`. For example, `n
 | App icons and conventional image URLs | `webui/static/apple-touch-icon.png`, `logo-192x192.png`, `logo-512x512.png`, `logo.png`, `favicon.png`, and `favicon.svg` |
 | Family sheet with character names | `docs/images/mascot/myaaw-family.png` |
 | Static profile used in the bot list | `webui/static/myaaw-mascot/<color>/profile.svg` |
+| Bundled main portrait for the logo fallback | `webui/src/lib/images/myaaw-profile.svg` (generated with the `encre` portrait) |
 | Static poses for reduced motion | `still.svg#<movement>` in the full-body or head-only GIF directory |
 | Transparent full-body GIF | `webui/static/myaaw-mascot/<color>/<movement>.gif` |
 | Transparent head-only GIF | `webui/static/myaaw-mascot/<color>/head/<movement>.gif` |

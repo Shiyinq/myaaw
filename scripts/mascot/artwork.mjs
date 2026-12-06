@@ -281,6 +281,137 @@ export const motions = {
 			pawX: 114 - 10 * ease(t),
 			pawY: 87 + 28 * ease(t)
 		})
+	},
+	'review-diff': {
+		loop: true,
+		seconds: 2.8,
+		at: (t) => ({
+			diff: ripple(t),
+			head: 3 + 4 * wave(t),
+			chin: 4 + 3 * ripple(t),
+			gaze: 2.5 * wave(t),
+			pawX: 107,
+			pawY: 111 + 7 * ripple(t),
+			palm: -25
+		})
+	},
+	'run-tests': {
+		seconds: 2.4,
+		at: (t) => ({
+			tests: t,
+			head: -4 + 8 * ease(t),
+			gaze: -2 + 4 * ease(t),
+			pawX: 113 + 13 * ease(t),
+			pawY: 99 + 12 * ripple(Math.min(1, Math.max(0, (t - 0.6) / 0.36))),
+			palm: 15
+		})
+	},
+	debug: {
+		seconds: 2.4,
+		at: (t) => ({
+			lens: ease(t),
+			head: -6 + 8 * ease(t),
+			chin: 4 + 3 * ripple(t),
+			gaze: -1 + 2 * ease(t),
+			pawX: 126,
+			pawY: 86 - 4 * ease(t),
+			palm: 12
+		})
+	},
+	stretch: {
+		loop: true,
+		seconds: 3,
+		at: (t) => ({
+			stretch: ripple(t),
+			eye: 1 - 0.98 * ripple(t),
+			ear: 8 * ripple(t),
+			head: -5 * ripple(t),
+			chin: -3 * ripple(t)
+		})
+	},
+	read: {
+		loop: true,
+		seconds: 3.2,
+		at: (t) => ({
+			page: t,
+			gaze: 2.4 * wave(t),
+			chin: 3 + 3 * wave(t),
+			head: 2 * wave(t),
+			pawX: 117,
+			pawY: 110 - 4 * ripple(t),
+			palm: 18
+		})
+	},
+	rain: {
+		loop: true,
+		seconds: 3,
+		at: (t) => ({
+			rain: t,
+			ear: -8 + 12 * wave(t),
+			head: -5 + 3 * wave(t),
+			chin: 3 * ripple(t),
+			gaze: -2.3 + 0.8 * wave(t),
+			pawX: 105,
+			pawY: 103
+		})
+	},
+	love: {
+		loop: true,
+		seconds: 2.6,
+		at: (t) => ({
+			love: t,
+			head: -3 + 3 * wave(t),
+			chin: 2 + 2 * ripple(t),
+			eye: 0.94 - 0.72 * ripple(t),
+			gaze: -1.5,
+			tail: 5 * wave(t)
+		})
+	},
+	firefly: {
+		loop: true,
+		seconds: 3.2,
+		at: (t) => {
+			const catchUp = ease(Math.min(1, t / 0.36));
+			const release = ease(Math.min(1, Math.max(0, (t - 0.54) / 0.4)));
+			const cupped = catchUp - release;
+			return {
+				firefly: t,
+				cupped,
+				head: -5 + 9 * cupped,
+				chin: 2 + 4 * cupped,
+				gaze: 2.6 - 3.4 * cupped,
+				eye: 1.16 - 0.28 * cupped,
+				ear: 5 * wave(t),
+				tail: 4 * wave(t)
+			};
+		}
+	},
+	'wash-face': {
+		loop: true,
+		seconds: 2.6,
+		at: (t) => {
+			const wash = ripple(t);
+			return {
+				wash,
+				head: -1 - 5 * wash,
+				chin: 2 * (1 - wash),
+				wink: 1 - 0.97 * wash,
+				gaze: 1.4,
+				tail: 3 * wave(t)
+			};
+		}
+	},
+	yarn: {
+		loop: true,
+		seconds: 2.4,
+		at: (t) => ({
+			yarn: ripple(t),
+			head: 2 + 5 * ripple(t),
+			chin: 2 + 2 * ripple(t),
+			gaze: -2 + 4 * ripple(t),
+			ear: 6 * wave(t),
+			tail: 5 * wave(t)
+		})
 	}
 };
 
@@ -307,6 +438,35 @@ function eye(x, y, tilt, open, p) {
 }
 
 function expression(p, small) {
+	if (p.wash !== undefined) {
+		const lick = Math.max(0, 1 - 2 * p.wash);
+		const tongue = group(
+			`translate(98 61) scale(1 ${lick})`,
+			path(
+				'M-3 0 q4 0 7 -1 q2 11 -2 11 q-5 1 -5 -10Z',
+				'#e88d94',
+				'stroke="#80556a" stroke-width="1"'
+			)
+		);
+		return (lick > 0 ? tongue : '') + line('M89 61 q4 3 7 -2 q4 3 8 0', ink, 1.5);
+	}
+	if (p.love !== undefined) {
+		return (
+			path(
+				'M61 52 Q64 47 72 50 Q76 53 71 55 Q65 57 61 54Z M114 48 Q119 43 126 44 Q128 46 124 49 Q118 52 114 50Z',
+				'#ec93a1'
+			) +
+			line('M65 53 l1 -2 M69 54 l1 -2 M119 48 l1 -2 M123 47 l1 -2', '#ae5366', 0.9) +
+			line('M91 61 Q96 65 103 60', ink, 1.7)
+		);
+	}
+	if (p.stretch !== undefined) {
+		const opening = p.stretch;
+		return (
+			`<ellipse cx="96" cy="63" rx="${2 + 2 * opening}" ry="${1 + 5 * opening}" fill="${ink}"/>` +
+			path(`M93 ${64 + 2 * opening} q3 -2 6 -1 q-2 ${4 * opening} -6 1Z`, nose)
+		);
+	}
 	if (p.tears !== undefined) {
 		const drop = (x, y, t) =>
 			group(
@@ -396,10 +556,14 @@ function head(cat, p, small = false) {
 		brows +
 		eye(76, 47, 12, p.eye, p) +
 		eye(110, 42, -14, p.eye * p.wink, p) +
+		(p.firefly === undefined
+			? ''
+			: `<g fill="#fff2ab"><circle cx="${75 + p.gaze}" cy="45.8" r="1.4"/><circle cx="${109 + p.gaze}" cy="40.8" r="1.4"/></g>`) +
 		muzzle +
 		expression(p, small) +
 		whiskers +
-		(p.mouth ? path('M93 62 Q99 66 104 61 Q100 73 93 62Z', ink) : '')
+		(p.mouth ? path('M93 62 Q99 66 104 61 Q100 73 93 62Z', ink) : '') +
+		(p.lens === undefined ? '' : magnifier(cat, p))
 	);
 }
 
@@ -475,6 +639,292 @@ function typingPaws(cat, t) {
 	);
 }
 
+function magnifier(cat, p) {
+	const x = 117 - 7 * p.lens,
+		y = 47 - 5 * p.lens;
+	const scale = 1.1 + 0.38 * p.lens;
+	return group(
+		`translate(${x} ${y})`,
+		line('M8 10 L17 32', ink, 5.5) +
+			line('M9 12 L17 32', '#ad7551', 2.6) +
+			`<circle r="13" fill="${cat[3]}" stroke="${ink}" stroke-width="2.6"/>` +
+			group(`scale(${scale})`, eye(0, 0, -14, 1, p)) +
+			line('M-8 -6 Q-6 -10 -2 -10', '#e6f4ef', 1.6)
+	);
+}
+
+function diffSheets(scan) {
+	const row = 10 + 10 * scan;
+	return (
+		path('M0 4 L31 0 L36 27 L5 31Z', '#f7d9cc', contour) +
+		line('M7 12 l6 -1 M17 10 l8 -1 M9 19 l15 -2', '#a45554', 2.2) +
+		path('M26 4 L62 7 L58 34 L22 30Z', '#e6f0da', contour) +
+		line('M31 13 l7 1 M35 10 l-1 7 M42 15 l11 1 M30 23 l17 2', '#3a7255', 2.1) +
+		line(`M58 ${row} l-4 2 3 3`, '#9a671c', 2)
+	);
+}
+
+function testTiles(t) {
+	return [0, 1, 2]
+		.map((index) => {
+			const turn = Math.min(1, Math.max(0, 5 * t - 1.5 * index - 0.25));
+			const checked = turn >= 0.5;
+			const tile = path(
+				'M-5 -9 H5 Q9 -9 9 -5 V5 Q9 9 5 9 H-5 Q-9 9 -9 5 V-5 Q-9 -9 -5 -9Z',
+				checked ? '#b4dfb2' : '#f7e9cf',
+				contour
+			);
+			const mark = checked
+				? line('M-5 0 l3 3 6 -7', '#265c40', 2.6)
+				: '<circle r="2.4" fill="#8c755c"/>';
+			return group(
+				`translate(${10 + 22 * index} 10) scale(${Math.max(0.13, Math.abs(Math.cos(Math.PI * turn)))} 1)`,
+				tile + mark
+			);
+		})
+		.join('');
+}
+
+function bracketCard(progress) {
+	const x = 8 + 34 * progress;
+	return (
+		path('M1 4 L50 0 L53 24 L3 28Z', '#e3eee7', contour) +
+		line('M8 18 l6 -5 5 3 9 -8 4 2', '#668983', 1.8) +
+		line('M40 6 l5 -0.5 1.5 12 -5 0.5', '#377a63', 2.6) +
+		`<circle cx="${x}" cy="${18 - 8 * progress}" r="2.4" fill="#d58b3a"/>`
+	);
+}
+
+function book(t) {
+	const turn = ease(Math.min(1, Math.max(0, (t - 0.42) / 0.42)));
+	const edge = 57 - 52 * turn;
+	const lift = 14 * Math.sin(Math.PI * turn);
+	return (
+		path('M0 8 Q14 2 30 10 Q43 1 61 3 L61 26 Q44 24 31 32 Q16 27 1 30Z', '#ac6955', contour) +
+		path('M2 5 Q17 0 30 8 Q44 0 59 1 L58 23 Q43 22 30 29 Q14 23 3 26Z', ivory, contour) +
+		line(
+			'M30 9 l0 19 M8 12 q9 -2 16 2 M8 17 q8 -1 15 2 M38 12 l13 -3 M38 17 l12 -2',
+			'#a58566',
+			1.3
+		) +
+		path(
+			`M30 9 Q${(edge + 30) / 2} ${3 - lift} ${edge} ${3 - lift} L${edge} ${23 - lift} Q40 21 30 28Z`,
+			'#fff7df',
+			'stroke="#a58566" stroke-width="1.1"'
+		)
+	);
+}
+
+function rainShower(t, fall) {
+	const cloud =
+		path(
+			'M13 34 C0 34 0 17 13 15 C15 6 24 3 31 8 C39 -1 53 4 55 15 C70 13 76 30 63 34 Q54 37 45 34 Q36 39 27 35Z',
+			'#b6cbda',
+			'stroke="#30495c" stroke-width="2" stroke-linejoin="round"'
+		) +
+		path(
+			'M7 28 Q17 32 23 27 Q31 32 39 27 Q52 31 61 25 Q66 26 69 23 Q70 34 60 34 Q51 35 45 33 Q35 37 27 33 Q11 36 7 28Z',
+			'#7f9fb6'
+		) +
+		line('M16 17 Q18 10 25 11 M34 10 Q41 5 46 10', '#e7f2f3', 2);
+	const streaks = [17, 28, 40, 52, 63]
+		.map((x, i) => {
+			return [0, 0.5]
+				.map((offset) => {
+					const phase = (2 * t + 0.21 * i + offset) % 1;
+					const length = 3 + 8 * Math.sin(Math.PI * phase);
+					const d = `M${x - 12 * phase} ${38 + fall * phase} l${-0.38 * length} ${length}`;
+					return line(d, '#326789', 3.7) + line(d, '#71c5e4', 1.9);
+				})
+				.join('');
+		})
+		.join('');
+	return streaks + cloud;
+}
+
+function puddle(t) {
+	const rippleWidth = 3 + 10 * ripple(2 * t);
+	const splash = 4 + 5 * ripple(2 * t);
+	return (
+		path(
+			'M7 139 Q9 135 20 135 Q27 130 38 134 Q51 134 53 138 Q54 143 40 144 Q30 148 18 145 Q6 145 7 139Z',
+			'#99d5e4',
+			'stroke="#3c7089" stroke-width="1.6"'
+		) +
+		`<ellipse cx="28" cy="139" rx="${rippleWidth}" ry="${1 + rippleWidth / 6}" fill="none" stroke="#508aa6" stroke-width="1.6"/>` +
+		line(`M24 135 l-4 ${-splash} M30 133 l3 ${-splash - 2} M35 135 l4 -4`, '#4590b2', 2.4)
+	);
+}
+
+function floatingHearts(t) {
+	return [
+		[12, 34, 0.72],
+		[28, 25, 1.1],
+		[45, 21, 0.66]
+	]
+		.map(([x, y, size], index) => {
+			const phase = (t + index / 3) % 1;
+			const scale = size * (0.12 + 0.91 * Math.sin(Math.PI * phase));
+			return group(
+				`translate(${x + 2 * wave(phase)} ${y - 14 * phase}) rotate(${-10 + 12 * wave(phase)}) scale(${scale})`,
+				path(
+					'M0 8 C-3 6 -11 1 -10 -5 C-9 -11 -3 -11 0 -6 C5 -12 12 -9 11 -3 C11 1 5 6 0 8Z',
+					'#ee708c',
+					'stroke="#854355" stroke-width="1.5"'
+				) + line('M-7 -4 Q-7 -7 -4 -7', '#ffe1dc', 1.4)
+			);
+		})
+		.join('');
+}
+
+// The back of a paw, with the wrist entering at the left and toes pointing right.
+function closedPaw(x, y, angle, scale = 1) {
+	return group(
+		`translate(${x} ${y}) rotate(${angle}) scale(${scale})`,
+		path(
+			'M-6 -5 Q-2 -7 1 -7 Q5 -10 8 -6 Q12 -6 12 -2 Q15 1 11 4 Q10 8 5 8 Q0 8 -5 5 Q-8 1 -6 -5Z',
+			ivory,
+			contour
+		) + line('M7 -5 Q9 -4 9 -2 M10 1 Q11 2 10 4', '#ad8a70', 1.05)
+	);
+}
+
+function huggingPaws(cat, t) {
+	// Both elbows bend across the chest. Rotate each complete limb at its own
+	// shoulder so the cream tip stays attached when the cat squeezes the hug.
+	const foreleg = (fur, highlight = '') =>
+		path(
+			'M-4 -3 C-11 -3 -12 10 -9 18 C-7 27 1 29 9 24 Q22 17 34 3 L28 -5 Q16 3 5 10 Q5 -1 -4 -3Z',
+			fur,
+			contour
+		) +
+		highlight +
+		closedPaw(32, -1, -32, 0.91);
+	const squeeze = ripple(t);
+	const elbow = path('M-5 2 Q-10 8 -6 18 Q-3 25 4 23 Q-2 20 -3 14 Q-4 9 -2 4Z', cat[3]);
+	const far = group(`translate(72 83) rotate(${8 - 7 * squeeze})`, foreleg(cat[2], elbow));
+	const near = group(`translate(111 88) scale(-1 1) rotate(${5 - 6 * squeeze})`, foreleg(cat[3]));
+	return far + near;
+}
+
+function reachingPaw(fur, curve, x, y, angle) {
+	// Rounded shoulder, elbow and wrist share a continuous silhouette.
+	const limb = curve + ` ${x} ${y}`;
+	return line(limb, '#272337', 14) + line(limb, fur, 10.5) + closedPaw(x, y, angle, 0.83);
+}
+
+function glowBug(x, y, t, scale = 1) {
+	const flap = 0.6 + 0.4 * ripple(4 * t);
+	const body = path(
+		'M-4 1 Q-4 -3 0 -4 Q4 -3 5 0 Q6 5 2 8 Q-1 9 -4 1Z',
+		'#ffe667',
+		'stroke="#705332" stroke-width="1.4"'
+	);
+	const wings = group(
+		`scale(1 ${flap})`,
+		path(
+			'M0 -2 C-4 -5 -13 -14 -13 -6 Q-13 1 0 -2Z M1 -2 C4 -8 13 -15 13 -7 Q13 -1 1 -2Z',
+			'#def5ed',
+			'stroke="#53776c" stroke-width="1.3"'
+		)
+	);
+	return group(
+		`translate(${x} ${y}) rotate(${-18 + 12 * wave(t)}) scale(${scale})`,
+		`<ellipse cy="4" rx="${7 + 1.5 * ripple(2 * t)}" ry="8" fill="#fff1a8"/>` +
+			wings +
+			body +
+			line('M0 -5 l-3 -4 M1 -5 l2 -4', '#55453d', 1.1) +
+			'<circle cx="0" cy="-3" r="2.5" fill="#55453d"/>' +
+			line('M-2 1 l2 2', '#fffbe0', 1.4)
+	);
+}
+
+function catchingFirefly(cat, p) {
+	const gap = 13 * (1 - p.cupped);
+	const x = 96 - gap,
+		y = 88 + 7 * (1 - p.cupped);
+	const far = reachingPaw(cat[2], 'M74 82 Q68 107 80 107 Q86 105', x, y, -55);
+	const near = reachingPaw(cat[3], 'M109 83 Q120 104 113 106 Q112 105', 108 + gap, y + 3, -116);
+	const bugX = 101 + (1 - p.cupped) * (27 + 10 * wave(p.firefly));
+	const bugY = 81 - (1 - p.cupped) * (53 + 9 * wave(p.firefly));
+	return far + glowBug(bugX, bugY, p.firefly) + near;
+}
+
+function washPaw(cat, wash) {
+	const x = 103 + 12 * wash,
+		y = 70 - 18 * wash;
+	return reachingPaw(cat[3], 'M108 88 Q121 108 123 90 Q124 83', x, y, -110);
+}
+
+function yarnBall(x, y, travel) {
+	const ball =
+		path(
+			'M-13 0 C-14 -8 -7 -14 1 -14 C10 -14 15 -7 14 2 C13 10 6 15 -2 14 C-9 14 -14 8 -13 0Z',
+			'#e89779',
+			'stroke="#703e43" stroke-width="1.8"'
+		) +
+		line(
+			'M-10 -7 Q-5 -3 7 -10 M-12 -3 Q-6 1 11 -7 M-12 2 Q-4 5 13 -2 M-10 8 Q-1 9 12 4 M-6 11 Q0 8 2 4 M-2 13 Q4 10 7 4 M4 12 Q9 8 11 4',
+			'#985651',
+			1.55
+		);
+	return (
+		line(`M${x - 4} ${y + 11} q-12 6 -20 3 t-19 0 q-7 3 -11 -1`, '#a75b57', 2.2) +
+		group(`translate(${x} ${y}) rotate(${105 * travel})`, ball)
+	);
+}
+
+function stretchingCat(cat, p) {
+	const [, , coat, crown, shadow] = cat;
+	const reach = 9 * p.stretch,
+		lift = 11 * p.stretch;
+	const tail = path(
+		`M43 93 Q19 97 15 76 Q12 ${56 - lift} 24 ${38 - lift} L19 ${32 - lift} L28 ${33 - lift} L32 ${27 - lift} Q38 ${40 - lift} 28 56 Q12 86 44 81Z`,
+		coat,
+		contour
+	);
+	const body = path(
+		`M31 97 Q25 ${62 - lift} 51 ${63 - lift} Q65 ${61 - lift} 77 85 Q90 103 111 102 L117 119 Q92 124 69 109 Q62 124 49 135 L31 135 Q39 121 40 112 Q31 109 31 97Z`,
+		coat,
+		contour
+	);
+	const saddle = path(
+		`M30 88 Q32 ${64 - lift} 52 ${65 - lift} Q64 ${63 - lift} 74 82 Q62 75 56 79 Q40 76 30 96Z`,
+		crown
+	);
+	function foreleg(x, y, color) {
+		return (
+			path(
+				`M82 101 Q91 115 ${x} ${y} l8 1 Q${x + 12} ${y - 6} ${x + 4} ${y - 8} L102 101Z`,
+				color,
+				contour
+			) + path(`M${x - 1} ${y - 1} q1 -9 9 -6 q6 1 6 7 q-6 4 -15 2Z`, ivory, contour)
+		);
+	}
+	return (
+		tail +
+		body +
+		saddle +
+		path('M31 134 q1 -6 9 -5 q6 0 7 6 l-16 1Z', ivory, contour) +
+		foreleg(117 + reach, 132, shadow) +
+		foreleg(125 + reach, 139, coat) +
+		group(
+			`translate(${44 + 0.4 * reach} ${62 + 0.5 * reach}) scale(.76) rotate(${7 + 5 * p.stretch} 95 55)`,
+			head(cat, p)
+		)
+	);
+}
+
+// The reading tail curls around the left haunch and lays its notched tip over the spine.
+function readingTail(cat, t) {
+	const tip = 109 + 5 * ripple(t);
+	return path(
+		`M48 117 Q28 115 24 130 Q19 149 53 149 Q79 149 ${tip} 136 L${tip - 5} 133 L${tip - 2} 128 Q74 142 52 139 Q32 139 36 131 Q40 126 47 130Z`,
+		cat[2],
+		contour
+	);
+}
+
 export function headDrawing(cat, pose) {
 	const p = { ...base, ...pose };
 	if (p.asleep) {
@@ -494,6 +944,33 @@ export function headDrawing(cat, pose) {
 		);
 	}
 	const closeup = group('translate(-35 36) scale(1.32)', face);
+	if (p.love !== undefined)
+		return closeup + group('translate(16 28) scale(1.22)', floatingHearts(p.love));
+	if (p.firefly !== undefined) {
+		const x = 132 - 36 * p.cupped + 4 * wave(p.firefly) * (1 - p.cupped);
+		const y = 36 + 69 * p.cupped - 7 * wave(p.firefly);
+		return closeup + glowBug(x, y, p.firefly, 1.18);
+	}
+	if (p.wash !== undefined)
+		return (
+			closeup +
+			group(
+				'translate(-35 36) scale(1.32)',
+				closedPaw(103 + 12 * p.wash, 70 - 18 * p.wash, -110, 0.9)
+			)
+		);
+	if (p.yarn !== undefined)
+		return group('translate(-31 22) scale(1.26)', face) + yarnBall(69 + 43 * p.yarn, 133, p.yarn);
+	if (p.diff !== undefined)
+		return closeup + group('translate(49 110) scale(1.03)', diffSheets(p.diff));
+	if (p.tests !== undefined) return closeup + group('translate(48 123)', testTiles(p.tests));
+	if (p.lens !== undefined)
+		return closeup + group('translate(38 117) scale(.95)', bracketCard(p.lens));
+	if (p.page !== undefined) return closeup + group('translate(40 108) scale(1.28)', book(p.page));
+	if (p.rain !== undefined)
+		return (
+			group('translate(6 9)', rainShower(p.rain, 40)) + group('translate(-4 55) scale(1.13)', face)
+		);
 	if (p.keys === undefined) return closeup;
 	const cursor = ripple(2 * p.keys);
 	const lid =
@@ -506,6 +983,7 @@ export function headDrawing(cat, pose) {
 export function drawing(cat, pose) {
 	const p = { ...base, ...pose };
 	const [, , coat, crown, shadow] = cat;
+	if (p.stretch !== undefined) return stretchingCat(cat, p);
 	if (p.asleep) {
 		const body = path(
 			'M31 122 Q32 95 62 88 Q91 80 111 103 Q133 118 123 137 Q113 147 74 145 L49 144 Q30 142 31 122Z',
@@ -556,8 +1034,58 @@ export function drawing(cat, pose) {
 		contour
 	);
 	const face = group(`translate(0 ${p.chin - p.breath}) rotate(${p.head} 96 70)`, head(cat, p));
-	const seated = tail + body + back + leg + chest + toes;
+	const seated = (p.page === undefined ? tail : '') + body + back + leg + chest + toes;
+	if (p.love !== undefined || p.firefly !== undefined) {
+		const hindFeet = path(
+			'M59 142 Q60 135 68 134 Q76 132 80 139 Q82 145 74 145 L60 145Z M109 142 Q112 135 119 135 Q126 136 126 142 Q124 146 109 145Z',
+			ivory,
+			contour
+		);
+		const sitting = tail + body + back + leg + hindFeet + face;
+		if (p.love !== undefined)
+			return sitting + huggingPaws(cat, p.love) + group('translate(4 6)', floatingHearts(p.love));
+		return sitting + catchingFirefly(cat, p);
+	}
+	if (p.wash !== undefined) return seated + face + washPaw(cat, p.wash);
+	if (p.yarn !== undefined)
+		return (
+			seated +
+			face +
+			yarnBall(113 + 25 * p.yarn, 137, p.yarn) +
+			reachingPaw(
+				crown,
+				'M107 89 Q101 109 109 114 Q111 117',
+				113 + 11 * p.yarn,
+				123 - 13 * p.yarn,
+				65 - 46 * p.yarn
+			)
+		);
 	if (p.keys !== undefined) return seated + face + laptop() + typingPaws(cat, p.keys);
+	if (p.diff !== undefined)
+		return (
+			seated + arm + face + group('translate(78 103) scale(1.05)', diffSheets(p.diff)) + paw(p)
+		);
+	if (p.tests !== undefined)
+		return (
+			seated + arm + face + group('translate(72 112) scale(1.04)', testTiles(p.tests)) + paw(p)
+		);
+	if (p.lens !== undefined)
+		return seated + arm + face + paw(p) + group('translate(95 109)', bracketCard(p.lens));
+	if (p.page !== undefined)
+		return (
+			seated +
+			arm +
+			face +
+			paw(p) +
+			group('translate(78 111) scale(1.08)', book(p.page)) +
+			readingTail(cat, p.page)
+		);
+	if (p.rain !== undefined)
+		return (
+			group('translate(3 3)', rainShower(p.rain, 87)) +
+			puddle(p.rain) +
+			group('translate(34 27) scale(.83)', seated + arm + face + paw(p))
+		);
 	return seated + arm + face + paw(p) + (p.thought === undefined ? '' : thoughtBubble(p.thought));
 }
 

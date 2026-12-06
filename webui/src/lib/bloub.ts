@@ -20,7 +20,17 @@ export const BLOUB_MOODS = [
 	'typing',
 	'cry',
 	'angry',
-	'wow'
+	'wow',
+	'review-diff',
+	'run-tests',
+	'debug',
+	'stretch',
+	'read',
+	'rain',
+	'love',
+	'firefly',
+	'wash-face',
+	'yarn'
 ] as const;
 
 export type BloubMood = (typeof BLOUB_MOODS)[number];

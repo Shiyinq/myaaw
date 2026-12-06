@@ -39,7 +39,7 @@ Check the folded ear and the gap beside the raised paw in silhouette. At bot-lis
 
 ## Framing and motion
 
-Every cat has **27 movements in two framings**. Both are transparent 160 × 160 GIFs. The full-body version uses posture, paws, and tail. The head-only version enlarges the face and carries the action through the eyes, ears, and tilt of the head. The static profile has its own composition for 15–34 px bot and group avatars.
+Every cat has **37 movements in two framings**. Both are transparent 160 × 160 GIFs. The full-body version uses posture, paws, and tail. The head-only version enlarges the face and carries the action through the eyes, ears, and tilt of the head. The static profile has its own composition for 15–34 px bot and group avatars.
 
 | Activity | Full body | Head only |
 | --- | --- | --- |
@@ -48,6 +48,7 @@ Every cat has **27 movements in two framings**. Both are transparent 160 × 160 
 | Crying | The head bobs with each sob and one paw comes up to wipe a cheek. Blue tears collect beneath the eyes and fall on alternating beats. | The mouth turns down, the head trembles, and both tracks of falling tears are visible. |
 | Angry | The ears pin back and the tail lashes. The cat bares two small fangs as a red anger mark pulses over the folded ear. | The lowered inner brows, fangs, and pulsing mark carry the expression. |
 | Wow | The cat lifts a paw and freezes in wonder. Its eyes open wide, its mouth forms an O, and two gold stars appear. | The same gesture plays through the widening pupils and opening mouth, with the stars held in the final pose. |
+| Falling in love | Both forelegs curl across the chest. Each cream paw rests near the opposite shoulder, and the two elbows draw in for a gentle squeeze. Three rose-colored hearts float past the folded ear. | The cheeks blush, the gold eyes soften, and the hearts rise beside the face. |
 
 | Activity | Full-body preview | Head-only preview |
 | --- | --- | --- |
@@ -56,10 +57,11 @@ Every cat has **27 movements in two framings**. Both are transparent 160 × 160 
 | Cry | ![Myaaw sobbing and wiping a cheek](../../webui/static/myaaw-mascot/encre/cry.gif) | ![Tears falling from Myaaw's eyes](../../webui/static/myaaw-mascot/encre/head/cry.gif) |
 | Angry | ![Myaaw lashing its tail and baring its fangs](../../webui/static/myaaw-mascot/encre/angry.gif) | ![Myaaw glaring with a red anger mark](../../webui/static/myaaw-mascot/encre/head/angry.gif) |
 | Wow | ![Myaaw raising a paw in wonder](../../webui/static/myaaw-mascot/encre/wow.gif) | ![Myaaw with wide eyes and sparkling stars](../../webui/static/myaaw-mascot/encre/head/wow.gif) |
+| Love | ![Myaaw hugging its chest beneath floating hearts](../../webui/static/myaaw-mascot/encre/love.gif) | ![Blushing Myaaw with floating hearts](../../webui/static/myaaw-mascot/encre/head/love.gif) |
 
 ### Movement library
 
-A one-shot ends on its final pose. A loop continues until the interface changes state. The 16 expression keys and six cycle keys from Bloub sit alongside five new movements.
+A one-shot ends on its final pose. A loop continues until the interface changes state. All twelve coat colors share the same movement keys and playback timing.
 
 | Movement | Playback | Myaaw GIFs |
 | --- | --- | --- |
@@ -87,9 +89,33 @@ A one-shot ends on its final pose. A loop continues until the interface changes 
 | Cry with falling tears | Loop | [Full body](../../webui/static/myaaw-mascot/encre/cry.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/cry.gif) |
 | Glare and bare the fangs | Loop | [Full body](../../webui/static/myaaw-mascot/encre/angry.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/angry.gif) |
 | Marvel with sparkling stars | Once | [Full body](../../webui/static/myaaw-mascot/encre/wow.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/wow.gif) |
+| Fall in love with floating hearts | Loop | [Full body](../../webui/static/myaaw-mascot/encre/love.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/love.gif) |
 | Lower the eyelids in boredom | Once | [Full body](../../webui/static/myaaw-mascot/encre/blase.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/blase.gif) |
 | Nod off | Loop | [Full body](../../webui/static/myaaw-mascot/encre/somnolent.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/somnolent.gif) |
 | Sleep | Loop | [Full body](../../webui/static/myaaw-mascot/encre/sleep.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/sleep.gif) |
+
+### Coding and everyday movements
+
+The examples show Myaaw in midnight ink. Each movement also has a reduced-motion still in both framings. Use the final check in `run-tests` to illustrate a successful run.
+
+| Movement | Key and playback | Full body | Head only |
+| --- | --- | --- | --- |
+| Review a diff | `review-diff` · Loop | A cream paw pins overlapping sheets. The eyes and a margin pointer track the red deletion and green addition. [GIF](../../webui/static/myaaw-mascot/encre/review-diff.gif) | The head moves between the minus and plus marks on the page edges. [GIF](../../webui/static/myaaw-mascot/encre/head/review-diff.gif) |
+| Run tests | `run-tests` · Once | Three tiles flip from dots to checks in order as the paw reaches the last tile. [GIF](../../webui/static/myaaw-mascot/encre/run-tests.gif) | A row of three checks settles beneath the muzzle. The last frame holds the successful result. [GIF](../../webui/static/myaaw-mascot/encre/head/run-tests.gif) |
+| Find a missing bracket | `debug` · Once | Myaaw leans over a code card and follows the line to the closing bracket. [GIF](../../webui/static/myaaw-mascot/encre/debug.gif) | A magnifying glass moves over one gold eye and enlarges it as the bracket comes into focus. [GIF](../../webui/static/myaaw-mascot/encre/head/debug.gif) |
+| Take a stretch break | `stretch` · Loop | The haunches rise and the notched tail lifts as both forepaws reach forward. [GIF](../../webui/static/myaaw-mascot/encre/stretch.gif) | The eyes squeeze shut and the muzzle opens in a slow yawn. [GIF](../../webui/static/myaaw-mascot/encre/head/stretch.gif) |
+| Mark a place in a book | `read` · Loop | Myaaw follows the page turn and slides the notched end of its tail over the book’s spine. [GIF](../../webui/static/myaaw-mascot/encre/read.gif) | The eyes scan the open book and peek up as a page turns. [GIF](../../webui/static/myaaw-mascot/encre/head/read.gif) |
+| Watch the rain | `rain` · Loop | A blue-gray cloud releases slanted rain into a puddle. Myaaw follows the drops as ripples spread beside its paws. [GIF](../../webui/static/myaaw-mascot/encre/rain.gif) | A cloud and two staggered rows of blue rain streaks are visible above the folded ear from the first frame. The eyes and upright ear follow the shower. [GIF](../../webui/static/myaaw-mascot/encre/head/rain.gif) |
+
+### Everyday play and grooming
+
+| Movement | Full body | Head only |
+| --- | --- | --- |
+| Catch a firefly · `firefly` | A winged firefly descends into Myaaw’s open paws. The paws cup its glow for a beat, then part as it flies up again. [GIF](../../webui/static/myaaw-mascot/encre/firefly.gif) | The firefly hovers near the nose and drifts away. The pupils follow it, catching a gold glint. [GIF](../../webui/static/myaaw-mascot/encre/head/firefly.gif) |
+| Wash the face · `wash-face` | Myaaw licks a cream paw and sweeps it up the cheek. One eye closes as the paw passes. [GIF](../../webui/static/myaaw-mascot/encre/wash-face.gif) | The tongue, paw, and closing eyelid show the lick and wipe in close-up. [GIF](../../webui/static/myaaw-mascot/encre/head/wash-face.gif) |
+| Bat a ball of yarn · `yarn` | A paw taps a coral ball. Its wrapped strands rotate and a loose end trails across the floor as it rolls back. [GIF](../../webui/static/myaaw-mascot/encre/yarn.gif) | The eyes follow the winding strands as the ball rolls below the whiskers. [GIF](../../webui/static/myaaw-mascot/encre/head/yarn.gif) |
+
+All three activities loop. Their reduced-motion stills retain the firefly, raised washing paw, or yarn ball in both framings.
 
 ## Use in the interface
 
@@ -102,24 +128,28 @@ The landing page header and footer use Myaaw’s ink-blue portrait. The browser 
 
 The sidebar, Bots Lounge, Cockpit, agent panels, and group rosters use the selected coat in a head portrait or head animation. The splash and empty states use full-body GIFs. Chat shows the thought bubble while reasoning and the laptop while writing. Reduced motion selects a still of the same movement and framing, using either the dashboard preference or the operating system setting. The root README uses the original painted concept. [Asset selection](../../webui/src/lib/bloub.ts) · [Display component](../../webui/src/lib/components/common/Bloub.svelte) · [Project README](../../README.md)
 
-## Ideas for future movements
+## Generate the mascot assets
 
-These are proposals for the next drawing session.
+Edit `motions` in `scripts/mascot/artwork.mjs` to change the timing or poses. The `drawing` function renders the full body and `headDrawing` renders the close-up. Both use the same face and coat palette. [Drawing and motion source](../../scripts/mascot/artwork.mjs) · [Character names and colors](../../webui/src/lib/mascot-palette.json)
 
-| Moment | Full body | Head only |
-| --- | --- | --- |
-| Reviewing a diff | Myaaw pins two overlapping sheets with a paw, then moves one whisker down the changed lines. | The gaze moves between two page edges. A plus and a minus mark the lines. |
-| Running tests | Three small test tiles turn over one at a time. Myaaw taps the last tile with a paw when it shows a check. | Three dots settle into checks beneath the muzzle. Save the final check for a successful run. |
-| Debugging | Myaaw leans over a magnifying glass and follows a crooked line to a missing bracket. | One gold eye enlarges through the lens as the bracket comes into focus. |
-| Taking a stretch break | The front paws reach forward while the bookmark tail lifts and uncurls. | The eyes close and the muzzle opens in a slow yawn. |
-| Keeping a reading place | Myaaw turns a page, tucks the tail tip between the sheets, and looks up. | The eyes follow a line, then peek above the book when the page turns. |
-| Listening at the window | Rain beads slide down the glass. The upright ear follows a drop while the folded ear rests. | A single drop crosses the corner and the eyes track it. |
+Run the exporter from the repository root with Node.js 22.12 or later and ImageMagick 7 (`magick` on your path). To preview a change, pass the stored color key followed by the movement key. For example, `encre firefly` exports Myaaw catching a firefly in both framings and refreshes the ink-blue portrait and reduced-motion sheets.
+
+```sh
+# Preview one movement for one cat
+node scripts/mascot/export.mjs encre firefly
+
+# Regenerate all colors, movements, portraits, the family sheet, and brand icons
+node scripts/mascot/export.mjs
+
+# Regenerate only the browser and app icons
+node scripts/mascot/export.mjs --brand
+```
+
+Open the two GIFs side by side to check the gesture. Full-body GIFs go in `webui/static/myaaw-mascot/<color>/` and close-ups go in its `head/` directory. The exporter replaces the selected files. [Full-body firefly](../../webui/static/myaaw-mascot/encre/firefly.gif) · [Head-only firefly](../../webui/static/myaaw-mascot/encre/head/firefly.gif) · [Export script](../../scripts/mascot/export.mjs) · [Exporter README](../../scripts/mascot/README.md)
 
 ## Source artwork and export
 
 The original painting and its color editions were made with ImageGen. For each edition, use the original transparent PNG as the reference and change the coat, crown, and shadow to the character's palette. Preserve the pose, golden eyes, cream markings, folded ear, tail notch, and paper texture. The family table links each full-resolution painting.
-
-The editable vector artwork drives the portraits, both GIF framings, and the family sheet. See the script README for prerequisites, export commands, and instructions for adding colors or movements. [Exporter README](../../scripts/mascot/README.md) · [Drawing and motion source](../../scripts/mascot/artwork.mjs) · [Names and palette](../../webui/src/lib/mascot-palette.json)
 
 <details>
 <summary>ImageGen prompt for the painted concept</summary>

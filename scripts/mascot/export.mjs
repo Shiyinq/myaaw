@@ -157,7 +157,18 @@ try {
     const dir = join(output, cat[0]);
     const headDir = join(dir, "head");
     mkdirSync(headDir, { recursive: true });
-    writeFileSync(join(dir, "profile.svg"), portrait(cat));
+    const profile = portrait(cat);
+    writeFileSync(join(dir, "profile.svg"), profile);
+    if (cat[0] === "encre") {
+      // Vite bundles the fallback so it still works if a public image request fails.
+      writeFileSync(
+        new URL(
+          "../../webui/src/lib/images/myaaw-profile.svg",
+          import.meta.url,
+        ),
+        profile,
+      );
+    }
     writeFileSync(join(dir, "still.svg"), stillSheet(cat, drawing));
     writeFileSync(join(headDir, "still.svg"), stillSheet(cat, headDrawing));
     for (const [key, motion] of Object.entries(motions)) {
