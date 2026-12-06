@@ -20,28 +20,14 @@ export default defineConfig({
 				suppressWarnings: true,
 				type: 'module'
 			},
-			manifest: {
-				name: 'Myaaw Dashboard',
-				short_name: 'Myaaw',
-				description: 'Control plane for Myaaw agents',
-				theme_color: '#ffffff',
-				background_color: '#ffffff',
-				display: 'standalone',
-				icons: [
-					{
-						src: '/logo-192x192.png',
-						sizes: '192x192',
-						type: 'image/png'
-					},
-					{
-						src: '/logo-512x512.png',
-						sizes: '512x512',
-						type: 'image/png'
-					}
-				]
-			},
+			// The static manifest is also served when the development worker is disabled.
+			manifest: false,
 			injectManifest: {
-				globPatterns: ['client/**/*.{js,css,ico,png,svg,webp,webmanifest}', 'prerendered/**/*.html']
+				globPatterns: [
+					'client/**/*.{js,css,ico,png,svg,webp,webmanifest}',
+					'client/myaaw-mascot/encre/{idle2,sleep}.gif',
+					'prerendered/**/*.html'
+				]
 			}
 		})
 	],

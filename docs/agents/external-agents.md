@@ -624,3 +624,34 @@ sqlite3 ~/.myaaw/agents/<name>/database/myaaw.db \
 # 4. For Pi / OMP agents, inspect isolated session files
 ls -la ~/.myaaw/agents/<name>/runtime/sessions/
 ```
+
+---
+
+## 13. Usage Limits
+
+External CLIs that expose account-level quota endpoints can surface their remaining limits directly inside Myaaw's WebUI so you can track usage across agents without leaving the dashboard.
+
+### Google Antigravity (`agy usage --json`)
+
+When at least one agent uses the **Google Antigravity (`antigravity`)** runtime (or `agy` is installed and returns quota data), Myaaw queries `agy usage --json` and displays account-wide quota limits:
+
+- **Control-Plane API:** `GET /runtimes/antigravity/usage` (supports `?refresh=1` to bypass the cache and force a fresh probe).
+  - Runs `agy usage --json` (respecting any custom `command` saved in Antigravity global defaults) with a **60-second subprocess timeout** to accommodate `agy` local language-server cold starts.
+  - Successful snapshots are cached in-memory for **2 minutes** with in-flight request deduplication, and automatically invalidated on Antigravity login, logout, or update transitions.
+  - Returns normalized quota groups (e.g., **Gemini Models** and **Claude and GPT models**) with each group's `weekly` and `5h` buckets (`remaining_fraction`, `reset_time`, and `disabled` state).
+- **WebUI MiniRail Indicator:** A unified vertical capsule appears above the bottom utility icons in `MiniRail` displaying the Antigravity logo and **two concentric-ring gauges** (one per model group):
+  - **Outer ring:** 5-hour limit remaining (`5h`).
+  - **Inner ring:** Weekly limit remaining (`weekly`).
+  - **Hover (desktop) or tap (mobile)** anywhere on the capsule to open the floating detail card showing exact remaining percentages, live `Resets in ...` countdowns, paused/disabled bucket state, and a manual refresh button.
+
+### OpenAI Codex CLI (`codex app-server`)
+
+When at least one agent uses the **OpenAI Codex CLI (`codex`)** runtime (or `codex` is installed and authenticated), Myaaw queries the official `codex app-server` JSON-RPC 2.0 method `account/rateLimits/read` (without calling `thread/start`, so no ghost sessions or rollout files are created):
+
+- **Control-Plane API:** `GET /runtimes/codex/usage` (supports `?refresh=1` to bypass the cache and force a fresh probe).
+  - Runs `codex app-server` (respecting any custom `command` saved in Codex global defaults) with a **20-second subprocess timeout**.
+  - Successful snapshots are cached in-memory for **2 minutes** with in-flight request deduplication, and automatically invalidated on Codex login, logout, or update transitions.
+  - Dynamically normalizes whichever rate-limit windows the account's plan returns (e.g., a single `weekly` window or dual `5h` + `weekly` windows) along with optional `plan_type` and `credits`.
+- **WebUI Indicators:**
+  - **MiniRail:** Renders a circular OpenAI progress indicator that dynamically adapts between a **single ring** (1 window) and **two concentric rings** (2 windows: outer = shorter window, inner = longer window). Hover (desktop) or tap (mobile) to open the detail card.
+  - **Chat Composer & Settings:** Shown next to the model dropdown for Codex agents on mobile (and on desktop when `MiniRail` is hidden), and inline inside **Settings → External Runtimes** whenever `codex` is installed and authenticated.

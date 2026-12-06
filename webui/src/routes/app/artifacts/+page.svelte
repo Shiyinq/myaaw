@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { untrack } from 'svelte';
 	import {
 		Download,
@@ -32,7 +33,6 @@
 	import LightBox from '$lib/components/app/LightBox.svelte';
 	import ProjectDrawer from '$lib/components/app/ProjectDrawer.svelte';
 	import EmptyState from '$lib/components/common/EmptyState.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import ArtifactGridSkeleton from './ArtifactGridSkeleton.svelte';
 	import type { FileEntry, LightboxImage } from '$lib/types';
@@ -604,7 +604,7 @@
 <div class="mx-auto flex w-full max-w-7xl flex-col gap-5">
 	{#if !agent}
 		<div class="flex flex-col items-center justify-center gap-3 py-20 text-center">
-			<Bloub mood="confus" size={56} tight color={agentSelection.color} />
+			<EmptyMascot mood="confus" />
 			<p class="text-sm text-muted-foreground">{t('myaaw.agent.none')}</p>
 		</div>
 	{:else}

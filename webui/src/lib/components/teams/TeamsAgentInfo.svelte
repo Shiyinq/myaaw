@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-svelte';
 	import { contextStore } from '$lib/stores/context.svelte';
+	import { preferences } from '$lib/stores/preferences.svelte';
 	import { teamsStore } from '$lib/stores/teams.svelte';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
@@ -17,6 +18,13 @@
 	let contextLoadedFor = $state('');
 
 	const summary = $derived(teamsStore.getAgentCapabilities(agent));
+
+	/** Bots mode has no standalone Tools/Skills pages; both live under Plugins. */
+	const botsMode = $derived(preferences.value.shellMode === 'bots');
+	function manageHref(kind: 'tools' | 'skills'): string {
+		const query = `?agent=${encodeURIComponent(agent)}`;
+		return botsMode ? `/app/plugins${query}#${kind}` : `/app/${kind}${query}`;
+	}
 
 	const enabledTools = $derived.by(() => {
 		const data = summary?.tools;
@@ -156,7 +164,7 @@
 					: t('myaaw.teams.readonly_hint')}
 			</span>
 			<a
-				href={`/app/tools?agent=${encodeURIComponent(agent)}`}
+				href={manageHref('tools')}
 				class="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-primary hover:underline"
 			>
 				{t('myaaw.teams.manage_link')}
@@ -197,7 +205,7 @@
 					: t('myaaw.teams.readonly_hint')}
 			</span>
 			<a
-				href={`/app/skills?agent=${encodeURIComponent(agent)}`}
+				href={manageHref('skills')}
 				class="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-primary hover:underline"
 			>
 				{t('myaaw.teams.manage_link')}

@@ -11090,6 +11090,82 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "/runtimes/antigravity/usage": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Get Antigravity CLI quota usage",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Bypass the 2-minute cache and re-query agy usage",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/runtime.AntigravityUsage"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/runtimes/codex/usage": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Runtimes"
+                ],
+                "summary": "Get OpenAI Codex CLI quota usage",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Bypass the 2-minute cache and re-query codex app-server",
+                        "name": "refresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/runtime.CodexUsage"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/runtimes/manage": {
             "get": {
                 "security": [
@@ -14884,6 +14960,75 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "runtime.AntigravityUsage": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "cached": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "fetched_at": {
+                    "type": "string"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runtime.AntigravityUsageGroup"
+                    }
+                }
+            }
+        },
+        "runtime.AntigravityUsageBucket": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "remaining_fraction": {
+                    "type": "number"
+                },
+                "reset_time": {
+                    "type": "string"
+                },
+                "window": {
+                    "type": "string"
+                }
+            }
+        },
+        "runtime.AntigravityUsageGroup": {
+            "type": "object",
+            "properties": {
+                "buckets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runtime.AntigravityUsageBucket"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "runtime.AuthStatusInfo": {
             "type": "object",
             "properties": {
@@ -14907,6 +15052,75 @@ const docTemplatecontrolplane = `{
                 },
                 "supports_logout": {
                     "type": "boolean"
+                }
+            }
+        },
+        "runtime.CodexUsage": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "type": "boolean"
+                },
+                "cached": {
+                    "type": "boolean"
+                },
+                "credits": {
+                    "$ref": "#/definitions/runtime.CodexUsageCredits"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "fetched_at": {
+                    "type": "string"
+                },
+                "plan_type": {
+                    "type": "string"
+                },
+                "windows": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runtime.CodexUsageWindow"
+                    }
+                }
+            }
+        },
+        "runtime.CodexUsageCredits": {
+            "type": "object",
+            "properties": {
+                "balance": {
+                    "type": "string"
+                },
+                "has_credits": {
+                    "type": "boolean"
+                },
+                "unlimited": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "runtime.CodexUsageWindow": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "remaining_fraction": {
+                    "type": "number"
+                },
+                "reset_time": {
+                    "type": "string"
+                },
+                "used_percent": {
+                    "type": "number"
+                },
+                "window": {
+                    "type": "string"
+                },
+                "window_duration_mins": {
+                    "type": "integer"
                 }
             }
         },

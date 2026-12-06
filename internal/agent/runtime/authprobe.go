@@ -81,6 +81,15 @@ func InvalidateAuthStatusCache(presetID string) {
 	}
 	authStatusCacheMu.Unlock()
 	InvalidateRuntimeOptionsCache(id)
+	switch id {
+	case "":
+		InvalidateAntigravityUsageCache()
+		InvalidateCodexUsageCache()
+	case "antigravity":
+		InvalidateAntigravityUsageCache()
+	case "codex":
+		InvalidateCodexUsageCache()
+	}
 }
 
 // ProbeAuthStatusCached returns cached CLI auth readiness unless refresh is true

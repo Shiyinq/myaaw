@@ -78,7 +78,7 @@
 >
 	<div class="mb-12">
 		<div class="mb-5 flex items-center gap-3">
-			<span class="landing-label text-primary">04</span>
+			<span class="landing-label text-primary">05</span>
 			<span class="landing-label text-muted-foreground">{t('landing.doors.eyebrow')}</span>
 		</div>
 		<div data-doors-hairline class="mb-8 h-px w-full bg-border/60"></div>

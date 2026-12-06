@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { ArrowRight, ArrowUpRight, Terminal } from 'lucide-svelte';
-	import { mode } from 'mode-watcher';
+	import { currentMascotColor } from '$lib/theme';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import CopyButton from '$lib/components/common/CopyButton.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
@@ -30,7 +30,6 @@
 	let copyWrapEl: HTMLDivElement | null = $state(null);
 	let activeMethod = $state<InstallMethodId>('cli');
 
-	const dark = $derived(mode.current === 'dark');
 	const signedIn = $derived(isAuthenticated.value);
 	const signInHref = $derived(signedIn ? '/app' : '/login');
 	const currentMethod = $derived(
@@ -132,7 +131,7 @@
 </script>
 
 <div bind:this={rootEl}>
-	<!-- Section 05: Principles & Boundaries -->
+	<!-- Section 06: Principles & Boundaries -->
 	<section
 		id="rules"
 		data-landing-section
@@ -140,7 +139,7 @@
 	>
 		<div class="mb-12">
 			<div class="mb-5 flex items-center gap-3">
-				<span class="landing-label text-primary">05</span>
+				<span class="landing-label text-primary">06</span>
 				<span class="landing-label text-muted-foreground">{t('landing.rules.eyebrow')}</span>
 			</div>
 			<div data-rules-hairline class="mb-8 h-px w-full bg-border/60"></div>
@@ -177,7 +176,7 @@
 		</ol>
 	</section>
 
-	<!-- Section 06: Closing & Install -->
+	<!-- Section 07: Closing & Install -->
 	<section
 		id="closing"
 		data-landing-section
@@ -185,7 +184,7 @@
 	>
 		<div class="mb-12">
 			<div class="mb-5 flex items-center gap-3">
-				<span class="landing-label text-primary">06</span>
+				<span class="landing-label text-primary">07</span>
 				<span class="landing-label text-muted-foreground">{t('landing.closing.eyebrow')}</span>
 			</div>
 			<div data-closing-hairline class="mb-10 h-px w-full bg-border/60"></div>
@@ -200,7 +199,7 @@
 						aria-label="Myaaw"
 						class="mb-4 inline-flex cursor-pointer items-center justify-center rounded-2xl border border-border/60 bg-muted/40 p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 					>
-						<Bloub cycle="wink" color={dark ? 'orange' : 'encre'} size={68} />
+						<Bloub cycle="wink" color={currentMascotColor()} size={68} />
 					</button>
 
 					<h2

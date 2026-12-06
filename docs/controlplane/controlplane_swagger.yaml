@@ -2040,6 +2040,51 @@ definitions:
       token_count:
         type: integer
     type: object
+  runtime.AntigravityUsage:
+    properties:
+      available:
+        type: boolean
+      cached:
+        type: boolean
+      description:
+        type: string
+      error:
+        type: string
+      fetched_at:
+        type: string
+      groups:
+        items:
+          $ref: '#/definitions/runtime.AntigravityUsageGroup'
+        type: array
+    type: object
+  runtime.AntigravityUsageBucket:
+    properties:
+      description:
+        type: string
+      disabled:
+        type: boolean
+      id:
+        type: string
+      name:
+        type: string
+      remaining_fraction:
+        type: number
+      reset_time:
+        type: string
+      window:
+        type: string
+    type: object
+  runtime.AntigravityUsageGroup:
+    properties:
+      buckets:
+        items:
+          $ref: '#/definitions/runtime.AntigravityUsageBucket'
+        type: array
+      description:
+        type: string
+      name:
+        type: string
+    type: object
   runtime.AuthStatusInfo:
     properties:
       detail:
@@ -2056,6 +2101,51 @@ definitions:
         type: boolean
       supports_logout:
         type: boolean
+    type: object
+  runtime.CodexUsage:
+    properties:
+      available:
+        type: boolean
+      cached:
+        type: boolean
+      credits:
+        $ref: '#/definitions/runtime.CodexUsageCredits'
+      error:
+        type: string
+      fetched_at:
+        type: string
+      plan_type:
+        type: string
+      windows:
+        items:
+          $ref: '#/definitions/runtime.CodexUsageWindow'
+        type: array
+    type: object
+  runtime.CodexUsageCredits:
+    properties:
+      balance:
+        type: string
+      has_credits:
+        type: boolean
+      unlimited:
+        type: boolean
+    type: object
+  runtime.CodexUsageWindow:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      remaining_fraction:
+        type: number
+      reset_time:
+        type: string
+      used_percent:
+        type: number
+      window:
+        type: string
+      window_duration_mins:
+        type: integer
     type: object
   runtime.DetectedRuntime:
     properties:
@@ -12334,6 +12424,52 @@ paths:
       security:
       - BearerAuth: []
       summary: Update an installed external runtime CLI
+      tags:
+      - Runtimes
+  /runtimes/antigravity/usage:
+    get:
+      parameters:
+      - description: Bypass the 2-minute cache and re-query agy usage
+        in: query
+        name: refresh
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/runtime.AntigravityUsage'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Antigravity CLI quota usage
+      tags:
+      - Runtimes
+  /runtimes/codex/usage:
+    get:
+      parameters:
+      - description: Bypass the 2-minute cache and re-query codex app-server
+        in: query
+        name: refresh
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/runtime.CodexUsage'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get OpenAI Codex CLI quota usage
       tags:
       - Runtimes
   /runtimes/manage:

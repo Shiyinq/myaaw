@@ -2,9 +2,8 @@
 	import { Check } from 'lucide-svelte';
 	import type { Snippet } from 'svelte';
 	import type { AgentInfo } from '$lib/types';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import MascotProfile from '$lib/components/common/MascotProfile.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
-	import { colorOf } from '$lib/bloub';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { agentSelection } from '$lib/stores';
 
@@ -49,7 +48,7 @@
 					}}
 				>
 					<span class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-muted/60">
-						<Bloub mood="attentif" size={26} tight color={colorOf(bot.agent_color)} />
+						<MascotProfile size={26} color={bot.agent_color} />
 						<RuntimeBadge runtimeType={bot.runtime_type} runtimePreset={bot.runtime_preset} />
 						<span
 							aria-hidden="true"

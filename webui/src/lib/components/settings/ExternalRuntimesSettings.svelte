@@ -24,6 +24,8 @@
 	import { Button } from '$lib/components/ui/button';
 	import ExternalRuntimesSkeleton from './ExternalRuntimesSkeleton.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
+	import AntigravityUsageRail from '$lib/components/app/AntigravityUsageRail.svelte';
+	import CodexUsageRail from '$lib/components/app/CodexUsageRail.svelte';
 	import RuntimeInstallDialog from './RuntimeInstallDialog.svelte';
 	import RuntimeAuthDialog from './RuntimeAuthDialog.svelte';
 	import RuntimeDefaultsDialog from './RuntimeDefaultsDialog.svelte';
@@ -280,6 +282,12 @@
 							</p>
 						</div>
 					</div>
+
+					{#if rt.id === 'antigravity' && rt.installed && rt.auth.status === 'authenticated'}
+						<AntigravityUsageRail variant="inline" />
+					{:else if rt.id === 'codex' && rt.installed && rt.auth.status === 'authenticated'}
+						<CodexUsageRail variant="inline" />
+					{/if}
 
 					<!-- Bottom Action & Metadata Bar: Zero wasted space -->
 					<div

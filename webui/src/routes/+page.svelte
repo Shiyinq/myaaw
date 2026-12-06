@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import SEO from '$lib/components/common/SEO.svelte';
 	import CapabilityMarquee from '$lib/components/landing/CapabilityMarquee.svelte';
+	import CockpitSection from '$lib/components/landing/CockpitSection.svelte';
 	import DoorsSection from '$lib/components/landing/DoorsSection.svelte';
 	import FleetSection from '$lib/components/landing/FleetSection.svelte';
 	import GsapControlPlaneOrb from '$lib/components/landing/GsapControlPlaneOrb.svelte';
@@ -49,8 +50,9 @@
 	</section>
 
 	<RuntimesSection />
-	<WorkspaceSection />
 	<FleetSection />
+	<WorkspaceSection />
+	<CockpitSection />
 	<DoorsSection />
 	<RulesInstallSection />
 	<LandingFooter />

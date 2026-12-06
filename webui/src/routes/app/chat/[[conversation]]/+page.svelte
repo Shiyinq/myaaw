@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { browser } from '$app/environment';
@@ -20,7 +21,6 @@
 	import { unreadChats } from '$lib/stores/unreadChats.svelte';
 	import { approvalQueue } from '$lib/stores/approvalQueue.svelte';
 	import {
-		capabilityFor,
 		loadModelGroups as loadCachedModelGroups,
 		loadModelCapabilities,
 		peekModelCapabilities,
@@ -38,7 +38,6 @@
 		withRevertContext
 	} from '$lib/utils/revertContext';
 	import { notifyRevertResult } from '$lib/utils/fileChanges';
-	import { formatRuntimeModelLabel, formatRuntimeModelValue } from '$lib/utils/runtimeTools';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS, parseAskPrompt } from '$lib/utils/ask';
 	import { stripAttachDirectives } from '$lib/utils/attachments';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
@@ -52,8 +51,11 @@
 	import AttachmentPanel from '$lib/components/app/AttachmentPanel.svelte';
 	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
+	import ChatComposer from '$lib/components/app/ChatComposer.svelte';
+	import ChatComposerControls from '$lib/components/app/ChatComposerControls.svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
+	import ScrollToBottomButton from '$lib/components/app/ScrollToBottomButton.svelte';
 	import ExtraMessages from '$lib/components/extra/ExtraMessages.svelte';
 	import InteractionBadge from '$lib/components/extra/InteractionBadge.svelte';
 	import LightBox from '$lib/components/app/LightBox.svelte';
@@ -63,7 +65,6 @@
 	import {
 		AttachWorkingDirDialog,
 		ChatRightActivityBar,
-		ProjectComposerControls,
 		ProjectEmptyStateCta,
 		ProjectHistoryList,
 		ProjectSidebarPanel,
@@ -85,11 +86,11 @@
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
 	import Logo from '$lib/components/common/Logo.svelte';
 	import Bloub from '$lib/components/common/Bloub.svelte';
-	import { colorOf, cycleSrc, moodSrc, type BloubCycle, type BloubMood } from '$lib/bloub';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { colorOf, mascotSrc, type BloubCycle, type BloubMood } from '$lib/bloub';
 	import { Button } from '$lib/components/ui/button';
 	import ChatMessagesSkeleton from './ChatMessagesSkeleton.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
-	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { theme } from 'mode-watcher';
 	import { isFrosted } from '$lib/theme';
 	import {
@@ -97,7 +98,6 @@
 		Bot,
 		Brain,
 		CalendarClock,
-		Check,
 		ChevronDown,
 		Clock,
 		Code,
@@ -113,10 +113,8 @@
 		PanelsTopLeft,
 		History,
 		LayoutGrid,
-		ListEnd,
 		Loader2,
 		MessageSquarePlus,
-		Mic,
 		Minimize2,
 		Monitor,
 		Paperclip,
@@ -125,8 +123,6 @@
 		RotateCcw,
 		Send,
 		ShieldCheck,
-		ShieldOff,
-		Square,
 		SquareTerminal,
 		Wrench,
 		X
@@ -147,7 +143,6 @@
 		LightboxImage,
 		Message,
 		ModelCapabilitiesView,
-		RuntimeOptionItem,
 		RuntimeOptions,
 		RuntimeView,
 		SessionStats,
@@ -605,6 +600,7 @@
 	let scroller = $state<HTMLDivElement | null>(null);
 	let transcript = $state<HTMLDivElement | null>(null);
 	let composer = $state<HTMLTextAreaElement | null>(null);
+	let composerMaximized = $state(false);
 	// True while the transcript sits at the end, so a growing answer may follow it.
 	// Scrolling away clears it until the reader comes back.
 	let stickToBottom = $state(true);
@@ -817,9 +813,14 @@
 		focusContextPath = '';
 	});
 
-	function scrollToBottom() {
+	function scrollToBottom(smooth = false) {
 		stickToBottom = true;
-		if (scroller) scroller.scrollTop = scroller.scrollHeight;
+		if (!scroller) return;
+		if (smooth) {
+			scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+		} else {
+			scroller.scrollTop = scroller.scrollHeight;
+		}
 	}
 
 	/** Whether the transcript is close enough to the end to keep following it. */
@@ -1522,32 +1523,25 @@
 		}
 	}
 
-	async function switchRuntimeModel(model: string) {
+	async function selectRuntimeModel(model: string, level = '') {
 		const currentAgent = agent;
 		if (!currentAgent) return;
-		const trimmed = model.trim();
-		if ((runtimeConfig?.model ?? '') === trimmed) return;
-		switchingModel = true;
+		const trimmedModel = model.trim();
+		const trimmedLevel = level.trim();
+		const modelChanged = (runtimeConfig?.model ?? '') !== trimmedModel;
+		const levelChanged = (runtimeConfig?.thinking_level ?? '') !== trimmedLevel;
+		if (!modelChanged && !levelChanged) return;
+		switchingModel = modelChanged;
+		switchingThinking = levelChanged;
 		try {
-			await patchRuntimeConfig({ model: trimmed });
+			await patchRuntimeConfig({
+				...(modelChanged ? { model: trimmedModel } : {}),
+				...(levelChanged ? { thinking_level: trimmedLevel } : {})
+			});
 		} catch (err) {
 			toastStore.error(getErrorMessage(err));
 		} finally {
 			switchingModel = false;
-		}
-	}
-
-	async function switchRuntimeThinking(level: string) {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		const trimmed = level.trim();
-		if ((runtimeConfig?.thinking_level ?? '') === trimmed) return;
-		switchingThinking = true;
-		try {
-			await patchRuntimeConfig({ thinking_level: trimmed });
-		} catch (err) {
-			toastStore.error(getErrorMessage(err));
-		} finally {
 			switchingThinking = false;
 		}
 	}
@@ -1581,13 +1575,6 @@
 		} finally {
 			switchingApproval = false;
 		}
-	}
-
-	function formatTokenCount(tokens?: number) {
-		if (!tokens) return '';
-		if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
-		if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-		return String(tokens);
 	}
 
 	/** The agent's configured provider and its default model. */
@@ -1630,18 +1617,27 @@
 		}
 	}
 
-	/** Points the agent at one provider and model; the next message uses it. */
-	async function switchModel(provider: string, model: string) {
+	/** Points the agent at one provider, model, and optional thinking level in one step. */
+	async function selectModel(provider: string, model: string, level = '') {
 		const currentAgent = agent;
 		if (!currentAgent || !provider) return;
-		const isCurrent =
-			providerInfo?.default === provider &&
-			providerInfo.providers.find((entry) => entry.name === provider)?.model === model;
-		if (isCurrent) return;
-		switchingModel = true;
+		const currentEntry = providerInfo?.providers.find((entry) => entry.name === provider);
+		const isCurrentModel = providerInfo?.default === provider && currentEntry?.model === model;
+		const key = thinkingKey(provider, model);
+		const prevLevel = thinkingLevels[key] ?? currentEntry?.thinkingLevel ?? '';
+		const levelChanged = prevLevel !== level;
+		if (isCurrentModel && !levelChanged) return;
+		if (levelChanged) {
+			thinkingLevels = { ...thinkingLevels, [key]: level };
+		}
+		switchingModel = !isCurrentModel;
+		switchingThinking = levelChanged;
 		try {
-			if (providerInfo?.providers.find((entry) => entry.name === provider)?.model !== model) {
-				await providersStore.update(currentAgent, provider, { default_model: model });
+			const patch: { default_model?: string; thinking_level?: string } = {};
+			if (currentEntry?.model !== model) patch.default_model = model;
+			if (levelChanged || currentEntry?.thinkingLevel !== level) patch.thinking_level = level;
+			if (Object.keys(patch).length > 0) {
+				await providersStore.update(currentAgent, provider, patch);
 			}
 			if (providerInfo?.default !== provider) {
 				await providersStore.setDefault(currentAgent, provider);
@@ -1651,13 +1647,10 @@
 				providerInfo = {
 					default: provider,
 					providers: providerInfo.providers.map((entry) =>
-						entry.name === provider ? { ...entry, model } : entry
+						entry.name === provider ? { ...entry, model, thinkingLevel: level } : entry
 					)
 				};
-				// The new model inherits the provider's persisted level.
-				const level =
-					providerInfo.providers.find((entry) => entry.name === provider)?.thinkingLevel ?? '';
-				thinkingLevels = { ...thinkingLevels, [thinkingKey(provider, model)]: level };
+				thinkingLevels = { ...thinkingLevels, [key]: level };
 			}
 			const cachedCfg = configStore.query.peek({ agent: currentAgent });
 			if (cachedCfg) {
@@ -1667,15 +1660,21 @@
 						...cachedCfg,
 						default_provider: provider,
 						providers: (cachedCfg.providers ?? []).map((entry) =>
-							entry.name === provider ? { ...entry, default_model: model } : entry
+							entry.name === provider
+								? { ...entry, default_model: model, thinking_level: level }
+								: entry
 						)
 					}
 				);
 			}
 		} catch (err) {
+			if (levelChanged) {
+				thinkingLevels = { ...thinkingLevels, [key]: prevLevel };
+			}
 			toastStore.error(getErrorMessage(err));
 		} finally {
 			switchingModel = false;
+			switchingThinking = false;
 		}
 	}
 
@@ -1705,218 +1704,9 @@
 		providerInfo?.providers.find((provider) => provider.name === providerInfo?.default)?.model ?? ''
 	);
 
-	/** Gemini ids carry a `models/` namespace that the picker hides. */
-	function modelDisplayName(model: string) {
-		return model.startsWith('models/') ? model.slice('models/'.length) : model;
-	}
-
-	const CAPABILITY_CHIPS = [
-		['thinking', 'myaaw.chat.model_cap_thinking'],
-		['vision', 'myaaw.chat.model_cap_vision'],
-		['function_calling', 'myaaw.chat.model_cap_tools'],
-		['parallel_function_calling', 'myaaw.chat.model_cap_parallel'],
-		['structured_outputs', 'myaaw.chat.model_cap_structured'],
-		['json_mode', 'myaaw.chat.model_cap_json'],
-		['streaming', 'myaaw.chat.model_cap_streaming'],
-		['prompt_caching', 'myaaw.chat.model_cap_cache'],
-		['batch_api', 'myaaw.chat.model_cap_batch']
-	] as const;
-
-	function capabilityChips(model: string) {
-		const flags = capabilityFor(modelCapabilities, model)?.capabilities;
-		if (!flags) return [];
-		return CAPABILITY_CHIPS.filter(([key]) => flags[key] === true);
-	}
-
-	function contextWindowLabel(model: string) {
-		const tokens = capabilityFor(modelCapabilities, model)?.context_window_tokens;
-		if (!tokens) return '';
-		if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
-		if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-		return String(tokens);
-	}
-
-	function modelStatusLabel(status?: string) {
-		if (!status || status === 'active') return '';
-		if (status === 'preview') return t('myaaw.chat.model_status_preview');
-		if (status === 'deprecated') return t('myaaw.chat.model_status_deprecated');
-		return t('myaaw.chat.model_status_unknown');
-	}
-
-	function thinkingOptions(model: string) {
-		const entry = capabilityFor(modelCapabilities, model);
-		if (entry?.capabilities?.thinking !== true) return [];
-		const values = [...(entry.thinking?.effort_values ?? [])];
-		if (
-			entry.thinking?.can_disable === true &&
-			!values.some((value) => value === 'none' || value === 'off')
-		) {
-			values.unshift('off');
-		}
-		return values;
-	}
-
-	function thinkingLabel(value: string) {
-		if (value === 'none' || value === 'off') return t('myaaw.chat.thinking_off');
-		if (value === 'xhigh') return 'XHigh';
-		return value.charAt(0).toUpperCase() + value.slice(1);
-	}
-
 	function thinkingKey(provider: string, model: string) {
 		return `${provider}:${model}`;
 	}
-
-	/** Persists the reasoning level for the active provider and updates the picker. */
-	async function switchThinkingLevel(value: string) {
-		const currentAgent = agent;
-		const provider = activeProvider;
-		if (!currentAgent || !provider) return;
-		const key = activeThinkingKey;
-		const previous = activeThinkingValue;
-		if (previous === value) return;
-		thinkingLevels = { ...thinkingLevels, [key]: value };
-		switchingThinking = true;
-		try {
-			await providersStore.update(currentAgent, provider, { thinking_level: value });
-			if (agent !== currentAgent) return;
-			if (providerInfo) {
-				providerInfo = {
-					...providerInfo,
-					providers: providerInfo.providers.map((entry) =>
-						entry.name === provider ? { ...entry, thinkingLevel: value } : entry
-					)
-				};
-			}
-			const cachedCfg = configStore.query.peek({ agent: currentAgent });
-			if (cachedCfg) {
-				configStore.query.write(
-					{ agent: currentAgent },
-					{
-						...cachedCfg,
-						providers: (cachedCfg.providers ?? []).map((entry) =>
-							entry.name === provider ? { ...entry, thinking_level: value } : entry
-						)
-					}
-				);
-			}
-		} catch (err) {
-			thinkingLevels = { ...thinkingLevels, [key]: previous };
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingThinking = false;
-		}
-	}
-
-	let activeThinkingKey = $derived(thinkingKey(activeProvider, activeModel));
-	let activeThinkingOptions = $derived(thinkingOptions(activeModel));
-	// A persisted value may predate a catalog change (for example a Gemini 2.5
-	// level the adapter can no longer send). Treat it as the model default until
-	// the user picks again.
-	let activeThinkingValue = $derived(
-		activeThinkingOptions.includes(thinkingLevels[activeThinkingKey] ?? '')
-			? (thinkingLevels[activeThinkingKey] ?? '')
-			: ''
-	);
-
-	// Dynamic composer state for external CLI runtimes (discovered live via
-	// GET /agents/:name/runtime/options with zero hardcoded model or mode lists).
-	let externalModelGroups = $derived.by(() => {
-		const list = runtimeOptions?.models.options ?? [];
-		const grouped = new Map<string, RuntimeOptionItem[]>();
-		for (const item of list) {
-			const key = item.group ?? '';
-			const bucket = grouped.get(key);
-			if (bucket) bucket.push(item);
-			else grouped.set(key, [item]);
-		}
-		return Array.from(grouped.entries()).map(([group, items]) => ({ group, items }));
-	});
-
-	let activeExternalModelValue = $derived(
-		runtimeConfig?.model?.trim() || runtimeOptions?.models.current?.trim() || ''
-	);
-
-	let activeExternalModelLabel = $derived.by(() => {
-		const val = activeExternalModelValue;
-		if (!val) return runtimeConfig?.preset || t('myaaw.chat.model_label');
-		const match = (runtimeOptions?.models.options ?? []).find((item) => item.value === val);
-		return match?.label || modelDisplayName(formatRuntimeModelValue(val));
-	});
-
-	let externalThinkingOptions = $derived.by((): RuntimeOptionItem[] => {
-		if (!isExternalRuntime || !runtimeOptions) return [];
-		const models = runtimeOptions.models.options ?? [];
-		const hasPerModel = models.some((m) => (m.thinking_levels?.length ?? 0) > 0);
-		if (hasPerModel) {
-			const selected = activeExternalModelValue;
-			const match = models.find((m) => m.value === selected);
-			if (match) {
-				return (match.thinking_levels ?? []).map((lvl) => ({
-					value: lvl,
-					label: thinkingLabel(lvl)
-				}));
-			}
-		}
-		return runtimeOptions.thinking.options ?? [];
-	});
-
-	let activeExternalThinkingValue = $derived(runtimeConfig?.thinking_level?.trim() ?? '');
-
-	let activeExternalThinkingLabel = $derived.by(() => {
-		if (activeExternalThinkingValue) {
-			const match = externalThinkingOptions.find((o) => o.value === activeExternalThinkingValue);
-			return match?.label || thinkingLabel(activeExternalThinkingValue);
-		}
-		const liveCurrent = runtimeOptions?.thinking.current?.trim() ?? '';
-		if (liveCurrent) {
-			const match = externalThinkingOptions.find((o) => o.value === liveCurrent);
-			return match?.label || thinkingLabel(liveCurrent);
-		}
-		return t('myaaw.chat.thinking_default_short');
-	});
-
-	let externalApprovalOptions = $derived(runtimeOptions?.approval_modes.options ?? []);
-	let externalSessionModeOptions = $derived(runtimeOptions?.session_modes.options ?? []);
-	let showExternalPermissionMenu = $derived(
-		isExternalRuntime &&
-			(externalApprovalOptions.length > 0 ||
-				externalSessionModeOptions.length > 0 ||
-				Boolean(!runtimeOptions && runtimeConfig?.capabilities?.supports_approvals))
-	);
-
-	function tOr(key: string, fallback: string): string {
-		const translated = t(key);
-		return translated === key ? fallback : translated;
-	}
-
-	function runtimeApprovalLabel(item: RuntimeOptionItem): string {
-		return tOr(`myaaw.chat.approval_runtime_${item.value}`, item.label);
-	}
-
-	function runtimeApprovalDescription(item: RuntimeOptionItem): string {
-		if (!item.description) return '';
-		return tOr(`myaaw.chat.approval_runtime_${item.value}_desc`, item.description);
-	}
-
-	let activeExternalPermission = $derived(runtimeConfig?.permission_mode || 'bridge');
-	let activeExternalSessionMode = $derived(runtimeConfig?.session_mode?.trim() ?? '');
-	let activeExternalPermissionLabel = $derived.by(() => {
-		const permMatch = externalApprovalOptions.find((o) => o.value === activeExternalPermission);
-		const permLabel = permMatch
-			? runtimeApprovalLabel(permMatch)
-			: activeExternalPermission === 'auto'
-				? t('myaaw.chat.approval_full_access')
-				: activeExternalPermission === 'read_only'
-					? t('myaaw.chat.approval_read_only')
-					: t('myaaw.chat.approval_manual');
-		const modeVal =
-			activeExternalSessionMode || runtimeOptions?.session_modes.current?.trim() || '';
-		const modeMatch = externalSessionModeOptions.find((o) => o.value === modeVal);
-		const modeLabel = modeMatch?.label || modeVal;
-		if (externalApprovalOptions.length === 0 && modeLabel) return modeLabel;
-		if (activeExternalSessionMode && modeLabel) return `${modeLabel} · ${permLabel}`;
-		return permLabel;
-	});
 
 	let providerKey = '';
 	$effect(() => {
@@ -2626,9 +2416,9 @@
 	const BLOUB_STAGE_MOOD: Record<BloubStage, BloubMood> = {
 		idle: 'neutre',
 		waiting: 'attentif',
-		thinking: 'curieux',
+		thinking: 'thinking',
 		tools: 'excite',
-		writing: 'timide',
+		writing: 'typing',
 		approval: 'surpris',
 		error: 'triste'
 	};
@@ -2646,6 +2436,9 @@
 	// Cycles the chat can switch to. The notification GIF is otherwise fetched
 	// cold on the first finished run, which makes it pop in late.
 	const CHAT_CYCLES: BloubCycle[] = ['idle2', 'notification'];
+	const reduceMascotMotion = $derived(
+		preferences.value.reduceMotion || prefersReducedMotion.current
+	);
 
 	// What the agent is doing right now, for the mascot. The last transcript row
 	// tells the story: a user row means the first token is still pending, a
@@ -2670,7 +2463,7 @@
 
 	/** The expression for a running step group: tools wear the excited face. */
 	function groupMood(group: StepGroup): BloubMood {
-		return group.steps.some((step) => step.kind === 'tool') ? 'excite' : 'curieux';
+		return group.steps.some((step) => step.kind === 'tool') ? 'excite' : 'thinking';
 	}
 
 	// Hovering the mascot is a small, idle-only reaction: it picks a random face
@@ -4593,18 +4386,6 @@
 		void jumpToTurn(railTurns[next]);
 	}
 
-	function autosize(node: HTMLTextAreaElement) {
-		const resize = () => {
-			node.style.height = 'auto';
-			node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
-		};
-		resize();
-		node.addEventListener('input', resize);
-		return {
-			destroy: () => node.removeEventListener('input', resize)
-		};
-	}
-
 	/** Grows the inline message editor to fit the whole message, then scrolls. */
 	function autosizeEditor(node: HTMLTextAreaElement) {
 		const resize = () => {
@@ -4763,10 +4544,10 @@
 
 <svelte:head>
 	{#each CHAT_MOODS as mood (mood)}
-		<link rel="preload" as="image" type="image/svg+xml" href={moodSrc(mood, markColor)} />
+		<link rel="preload" as="image" href={mascotSrc(mood, markColor, 'full', reduceMascotMotion)} />
 	{/each}
 	{#each CHAT_CYCLES as cycle (cycle)}
-		<link rel="preload" as="image" href={cycleSrc(cycle, markColor)} />
+		<link rel="preload" as="image" href={mascotSrc(cycle, markColor, 'full', reduceMascotMotion)} />
 	{/each}
 </svelte:head>
 
@@ -4955,7 +4736,7 @@
 					class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground"
 				>
 					{#if focusMode}
-						<Bloub mood="confus" size={56} color={markColor} />
+						<EmptyMascot mood="confus" color={markColor} />
 					{/if}
 					<span>{t('myaaw.agent.none')}</span>
 				</div>
@@ -5027,6 +4808,7 @@
 								title={historyOpen ? t('myaaw.chat.history_hide') : t('myaaw.chat.history_show')}
 							>
 								<Bloub
+									framing="full"
 									mood={markMood}
 									cycle={markCycle}
 									color={markColor}
@@ -5051,7 +4833,10 @@
 						{/if}
 						<div
 							bind:this={scroller}
-							class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
+							class={cn(
+								'min-h-0 overflow-x-hidden overflow-y-auto',
+								composerMaximized ? 'hidden' : 'flex-1'
+							)}
 							onscroll={onScroll}
 						>
 							<div
@@ -5095,6 +4880,7 @@
 								{:else if items.length === 0}
 									<div class="flex flex-col items-center">
 										<Bloub
+											framing="full"
 											mood={hovering ? hoverMood : 'neutre'}
 											cycle={hovering ? undefined : 'idle2'}
 											color={markColor}
@@ -5705,8 +5491,11 @@
 						{/if}
 						<div
 							bind:clientHeight={composerHeight}
-							class={['shrink-0', frosted && 'relative z-20']}
-							style:margin-top={frosted ? `-${composerHeight}px` : null}
+							class={[
+								composerMaximized ? 'flex min-h-0 flex-1 flex-col' : 'shrink-0',
+								frosted && 'relative z-20'
+							]}
+							style:margin-top={frosted && !composerMaximized ? `-${composerHeight}px` : null}
 						>
 							{#if runError || error}
 								<div class="px-4 pb-2">
@@ -5728,1163 +5517,505 @@
 
 							<div
 								class={[
-									'px-2 py-2 sm:px-4 sm:py-3',
+									'px-2 pt-2 pb-2 sm:px-4 sm:pt-3 sm:pb-2',
+									composerMaximized && 'flex min-h-0 flex-1 flex-col pt-3 sm:pt-4',
 									frosted
 										? 'bg-linear-to-b from-transparent via-card/40 to-card/40 backdrop-blur-xl'
 										: ''
 								]}
 							>
-								<div class="mx-auto w-full max-w-4xl">
-									<div
-										role="group"
-										class={[
-											'rounded-2xl border bg-card shadow-sm transition-colors focus-within:border-ring/60 terminal:rounded-none frost-card',
-											dragOver ? 'border-ring ring-2 ring-ring/30' : ''
-										]}
-										ondragover={(event) => {
-											event.preventDefault();
-											dragOver = true;
-										}}
-										ondragleave={(event) => {
-											event.preventDefault();
-											dragOver = false;
-										}}
-										ondrop={(event) => {
-											event.preventDefault();
-											dragOver = false;
-											void addFiles(event.dataTransfer?.files);
-										}}
+								<div
+									class={cn(
+										'relative mx-auto w-full max-w-4xl',
+										composerMaximized && 'flex min-h-0 flex-1 flex-col'
+									)}
+								>
+									<ScrollToBottomButton
+										visible={!stickToBottom && items.length > 0 && !composerMaximized}
+										onclick={() => scrollToBottom(true)}
+									/>
+									<ChatComposer
+										bind:value={input}
+										bind:textarea={composer}
+										bind:fileInput
+										bind:maximized={composerMaximized}
+										bind:dragOver
+										placeholder={t('myaaw.chat.placeholder')}
+										attachDisabled={pending.length >= MAX_IMAGES &&
+											pendingFiles.length >= MAX_FILES}
+										{canSend}
+										{streaming}
+										{listening}
+										showProject={Boolean(project.workingDir || items.length > 0)}
+										workingDir={project.workingDir}
+										workingDirName={project.workingDirName}
+										hasGit={project.hasGit}
+										gitBranch={project.gitBranch}
+										terminalOpen={project.terminalOpen}
+										showTray={queue.length > 0 ||
+											pending.length > 0 ||
+											pendingFiles.length > 0 ||
+											quotes.length > 0 ||
+											dragOver}
+										trayFullWidth={queue.length > 0 || quotes.length > 0 || dragOver}
+										onProjectClick={() =>
+											project.workingDir ? openProjectPanel() : (project.dialogOpen = true)}
+										onToggleTerminal={toggleProjectTerminal}
+										onFilesDrop={(files) => void addFiles(files)}
+										{onFileInput}
+										{onKeydown}
+										{onPaste}
+										onSend={send}
+										onStop={stop}
+										onToggleSpeech={toggleSpeech}
 									>
-										{#if queue.length > 0}
-											<div class="border-b px-3 py-2" data-chat-queue>
-												<div class="flex items-center justify-between gap-2">
-													<button
-														type="button"
-														class="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
-														onclick={() => (queueOpen = !queueOpen)}
-														aria-expanded={queueOpen}
-														title={t('myaaw.chat.queue_toggle')}
-													>
-														<ChevronDown
-															class={cn(
-																'h-3 w-3 shrink-0 transition-transform',
-																!queueOpen && '-rotate-90'
-															)}
-														/>
-														<span class="truncate">
-															{queue.length === 1
-																? t('myaaw.chat.queue_title_one')
-																: t('myaaw.chat.queue_title', { count: queue.length })}
-														</span>
-													</button>
-													<button
-														type="button"
-														class="shrink-0 rounded-md px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-														onclick={clearQueue}
-													>
-														{t('myaaw.chat.queue_clear')}
-													</button>
-												</div>
-												{#if queueOpen}
-													<ul class="mt-1.5 flex flex-col gap-1">
-														{#each queue as item, index (item.id)}
-															{@const attachments = item.images.length + item.files.length}
-															<li
-																class="flex items-center gap-2 rounded-lg border bg-muted/30 py-1 pr-1 pl-2.5"
-																data-chat-queued={item.id}
-															>
-																<span class="size-1.5 shrink-0 rounded-full bg-primary/60"></span>
-																<span
-																	class="min-w-0 flex-1 truncate text-xs text-foreground/90"
-																	title={queuedPreview(item)}
-																>
-																	{queuedPreview(item)}
-																</span>
-																{#if attachments > 0}
-																	<span
-																		class="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground"
-																	>
-																		<Paperclip class="h-3 w-3" />
-																		{attachments}
-																	</span>
-																{/if}
-																<Button
-																	size="xs"
-																	variant="ghost"
-																	class="shrink-0 text-[10px]"
-																	onclick={() => sendQueuedNow(item)}
-																	title={t('myaaw.chat.queue_send_now')}
-																>
-																	<Send class="h-3 w-3" />
-																	{t('myaaw.chat.queue_send_now')}
-																	{#if index === 0 && !canSend}
-																		<kbd
-																			class="ml-0.5 hidden rounded border border-border/60 bg-background px-1 py-px font-sans text-[9px] font-normal text-muted-foreground sm:inline"
-																		>
-																			{queueKeyLabel}
-																		</kbd>
-																	{/if}
-																</Button>
-																<button
-																	type="button"
-																	class="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-																	onclick={() => editQueued(item)}
-																	aria-label={t('myaaw.chat.queue_edit')}
-																	title={t('myaaw.chat.queue_edit')}
-																>
-																	<Pencil class="h-3 w-3" />
-																</button>
-																<button
-																	type="button"
-																	class="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-																	onclick={() => removeQueued(item.id)}
-																	aria-label={t('myaaw.chat.queue_remove')}
-																	title={t('myaaw.chat.queue_remove')}
-																>
-																	<X class="h-3 w-3" />
-																</button>
-															</li>
-														{/each}
-													</ul>
-												{/if}
-											</div>
-										{/if}
-										{#if pending.length > 0}
-											<div class="flex flex-wrap gap-2 px-3 pt-3">
-												{#each pending as image (image.id)}
-													<div class="relative">
-														<img
-															src={image.dataUrl}
-															alt={image.name}
-															class="h-16 w-16 rounded-lg border object-cover"
-														/>
-														<button
-															type="button"
-															class="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-															onclick={() => removePending(image.id)}
-															aria-label={t('myaaw.chat.remove_image')}
-															title={t('myaaw.chat.remove_image')}
-														>
-															<X class="h-3 w-3" />
-														</button>
-													</div>
-												{/each}
-											</div>
-										{/if}
-										{#if pendingFiles.length > 0}
-											<div class="flex flex-wrap gap-2 px-3 pt-3">
-												{#each pendingFiles as file (file.id)}
-													<div
-														class="flex max-w-[16rem] items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5"
-													>
-														<FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
-														<span class="min-w-0 flex-1 truncate text-xs">{file.name}</span>
-														<span class="shrink-0 text-[10px] text-muted-foreground">
-															{formatBytes(file.size)}
-														</span>
-														<button
-															type="button"
-															class="shrink-0 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
-															onclick={() => removePendingFile(file.id)}
-															aria-label={t('myaaw.chat.remove_image')}
-															title={t('myaaw.chat.remove_image')}
-														>
-															<X class="h-3 w-3" />
-														</button>
-													</div>
-												{/each}
-											</div>
-										{/if}
-										{#if dragOver}
-											<p class="px-4 pt-2 text-[11px] font-medium text-foreground">
-												{t('myaaw.chat.drop_files')}
-											</p>
-										{/if}
-										{#if quotes.length > 0}
-											<div class="px-3 pt-3" data-ask-quotes>
-												<AskQuoteList
-													{quotes}
-													onremove={removeAskQuote}
-													onclear={clearAskQuotes}
-													onlocate={(quote) => void locateAskQuote(quote)}
-												/>
-											</div>
-										{/if}
-										<textarea
-											bind:this={composer}
-											bind:value={input}
-											use:autosize
-											onkeydown={onKeydown}
-											onpaste={onPaste}
-											rows="1"
-											placeholder={t('myaaw.chat.placeholder')}
-											class="max-h-40 min-h-11 w-full resize-none rounded-t-2xl bg-transparent px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground terminal:rounded-none sm:min-h-13 sm:px-4 sm:py-3"
-										></textarea>
-										<div
-											class="@container flex flex-wrap items-center justify-between gap-1 px-2 pb-1.5 sm:px-3 sm:pb-2"
-										>
-											<div class="flex min-w-0 items-center gap-1">
-												<input
-													bind:this={fileInput}
-													type="file"
-													accept="image/*,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.log,.rtf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp"
-													multiple
-													class="hidden"
-													onchange={onFileInput}
-												/>
-												<Button
-													type="button"
-													size="icon-sm"
-													variant="ghost"
-													class="shrink-0 rounded-full"
-													disabled={pending.length >= MAX_IMAGES &&
-														pendingFiles.length >= MAX_FILES}
-													onclick={() => fileInput?.click()}
-													aria-label={t('myaaw.chat.attach')}
-													aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
-													title={`${t('myaaw.chat.attach')} (${formatShortcut('mod+shift+f')})`}
-												>
-													<Paperclip class="h-4 w-4" />
-												</Button>
-												<Button
-													type="button"
-													size="icon-sm"
-													variant="ghost"
-													class={cn('shrink-0 rounded-full', listening && 'text-destructive')}
-													onclick={toggleSpeech}
-													aria-pressed={listening}
-													aria-label={listening
-														? t('myaaw.chat.speech_stop')
-														: t('myaaw.chat.speech_start')}
-													aria-keyshortcuts="Control+Shift+Space Meta+Shift+Space"
-													title={`${listening ? t('myaaw.chat.speech_stop') : t('myaaw.chat.speech_start')} (${formatShortcut('mod+shift+space')})`}
-												>
-													<Mic class={cn('h-4 w-4', listening && 'animate-pulse')} />
-												</Button>
-												{#if project.workingDir || items.length > 0}
-													<ProjectComposerControls
-														workingDir={project.workingDir}
-														workingDirName={project.workingDirName}
-														hasGit={project.hasGit}
-														gitBranch={project.gitBranch}
-														terminalOpen={project.terminalOpen}
-														onFolderClick={() =>
-															project.workingDir ? openProjectPanel() : (project.dialogOpen = true)}
-														onToggleTerminal={toggleProjectTerminal}
-													/>
-												{/if}
-												{#if listening}
-													<span
-														class="hidden min-w-0 truncate text-[10px] text-muted-foreground @[40rem]:inline"
-													>
-														{t('myaaw.chat.speech_listening')}
-													</span>
-												{/if}
-											</div>
-											<div class="ml-auto flex shrink-0 items-center gap-1">
-												{#if isExternalRuntime}
-													<DropdownMenu.Root
-														onOpenChange={(open) => {
-															modelMenuOpen = open;
-															if (open && !runtimeOptions && agent) {
-																void ensureRuntimeOptions(agent, false);
-															}
-														}}
-													>
-														<DropdownMenu.Trigger>
-															{#snippet child({ props })}
-																<button
-																	{...props}
-																	type="button"
-																	class="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60"
-																	disabled={switchingModel}
-																	title={`${runtimeConfig?.preset ?? 'runtime'} · ${activeExternalModelLabel}`}
-																	aria-label={t('myaaw.chat.model_picker')}
-																>
-																	{#if switchingModel || (loadingRuntimeOptions && !runtimeOptions)}
-																		<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																	{:else}
-																		<Cpu class="h-3.5 w-3.5 shrink-0" />
-																	{/if}
-																	<span
-																		class="hidden truncate @[30rem]:inline @[30rem]:max-w-24 @[46rem]:max-w-36 @[52rem]:max-w-48"
-																	>
-																		{activeExternalModelLabel}
-																	</span>
-																	<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
-																</button>
-															{/snippet}
-														</DropdownMenu.Trigger>
-														<DropdownMenu.Content
-															align="end"
-															side="top"
-															class="max-h-96 w-76 overflow-y-auto"
-														>
-															<div class="flex items-center justify-between gap-2 px-2 py-1.5">
-																<span
-																	class="truncate text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"
-																>
-																	{runtimeConfig?.preset || runtimeConfig?.type}
-																</span>
-																<button
-																	type="button"
-																	class="grid h-6 w-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-																	disabled={loadingRuntimeOptions}
-																	title={t('myaaw.chat.runtime_refresh_models')}
-																	aria-label={t('myaaw.chat.runtime_refresh_models')}
-																	onclick={(e) => {
-																		e.stopPropagation();
-																		if (agent) void ensureRuntimeOptions(agent, true);
-																	}}
-																>
-																	<RotateCcw
-																		class={cn('h-3 w-3', loadingRuntimeOptions && 'animate-spin')}
-																	/>
-																</button>
-															</div>
-															<DropdownMenu.Separator />
-															{#if loadingRuntimeOptions && !runtimeOptions}
-																<div
-																	class="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground"
-																>
-																	<Loader2 class="h-3.5 w-3.5 animate-spin" />
-																	{t('myaaw.chat.model_loading')}
-																</div>
-															{:else}
-																<DropdownMenu.Item
-																	class="items-start gap-2 py-1.5"
-																	onclick={() => void switchRuntimeModel('')}
-																>
-																	<Check
-																		class={cn(
-																			'mt-0.5 h-3.5 w-3.5 shrink-0',
-																			!runtimeConfig?.model ? 'opacity-100' : 'opacity-0'
-																		)}
-																	/>
-																	<span class="min-w-0 flex-1">
-																		<span class="block text-xs font-medium"
-																			>{t('myaaw.chat.runtime_cli_default')}</span
-																		>
-																		{#if runtimeOptions?.models.current}
-																			<span
-																				class="block truncate font-mono text-[10px] text-muted-foreground"
-																			>
-																				{formatRuntimeModelLabel(
-																					runtimeOptions.models.current,
-																					runtimeOptions.models.options
-																				)}
-																			</span>
-																		{/if}
-																	</span>
-																</DropdownMenu.Item>
-																{#if externalModelGroups.length > 0}
-																	<DropdownMenu.Separator />
-																	{#each externalModelGroups as grp, gIdx (grp.group)}
-																		{#if gIdx > 0}<DropdownMenu.Separator />{/if}
-																		<DropdownMenu.Group>
-																			{#if grp.group}
-																				<DropdownMenu.Label
-																					class="text-[10px] tracking-wide text-muted-foreground uppercase"
-																				>
-																					{grp.group}
-																				</DropdownMenu.Label>
-																			{/if}
-																			{#each grp.items as item (item.value)}
-																				{@const displayVal = formatRuntimeModelValue(item.value)}
-																				<DropdownMenu.Item
-																					class="items-start gap-2 py-1.5"
-																					onclick={() => void switchRuntimeModel(item.value)}
-																				>
-																					<Check
-																						class={cn(
-																							'mt-0.5 h-3.5 w-3.5 shrink-0',
-																							runtimeConfig?.model === item.value
-																								? 'opacity-100'
-																								: 'opacity-0'
-																						)}
-																					/>
-																					<span class="min-w-0 flex-1">
-																						<span class="flex items-center gap-1.5">
-																							<span class="truncate text-xs font-medium">
-																								{item.label}
-																							</span>
-																							{#if formatTokenCount(item.context_window)}
-																								<span
-																									class="ml-auto shrink-0 text-[9px] text-muted-foreground"
-																								>
-																									{t('myaaw.chat.context_window', {
-																										count: formatTokenCount(item.context_window)
-																									})}
-																								</span>
-																							{/if}
-																						</span>
-																						{#if item.label !== displayVal}
-																							<span
-																								class="block truncate font-mono text-[10px] text-muted-foreground"
-																							>
-																								{displayVal}
-																							</span>
-																						{/if}
-																						{#if item.thinking || item.vision}
-																							<span class="mt-1 flex flex-wrap gap-1">
-																								{#if item.thinking}
-																									<span
-																										class="rounded bg-muted px-1.5 py-0.5 text-[9px] font-normal text-muted-foreground"
-																									>
-																										{t('myaaw.chat.model_cap_thinking')}
-																									</span>
-																								{/if}
-																								{#if item.vision}
-																									<span
-																										class="rounded bg-muted px-1.5 py-0.5 text-[9px] font-normal text-muted-foreground"
-																									>
-																										{t('myaaw.chat.model_cap_vision')}
-																									</span>
-																								{/if}
-																							</span>
-																						{/if}
-																					</span>
-																				</DropdownMenu.Item>
-																			{/each}
-																		</DropdownMenu.Group>
-																	{/each}
-																{/if}
-																{#if runtimeOptions?.warning}
-																	<p
-																		class="px-2 py-1.5 text-[10px] wrap-break-word text-amber-600 dark:text-amber-400"
-																	>
-																		{runtimeOptions.warning}
-																	</p>
-																{/if}
-															{/if}
-														</DropdownMenu.Content>
-													</DropdownMenu.Root>
-
-													{#if externalThinkingOptions.length > 0}
-														<DropdownMenu.Root>
-															<DropdownMenu.Trigger>
-																{#snippet child({ props })}
-																	<button
-																		{...props}
-																		type="button"
-																		class="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60"
-																		disabled={switchingThinking}
-																		title={t('myaaw.chat.thinking_level')}
-																		aria-label={t('myaaw.chat.thinking_level')}
-																	>
-																		{#if switchingThinking}
-																			<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																		{:else}
-																			<Brain class="h-3.5 w-3.5 shrink-0" />
-																		{/if}
-																		<span class="hidden whitespace-nowrap @[42rem]:inline">
-																			{activeExternalThinkingLabel}
-																		</span>
-																		<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
-																	</button>
-																{/snippet}
-															</DropdownMenu.Trigger>
-															<DropdownMenu.Content align="end" side="top" class="w-44">
-																<DropdownMenu.Item
-																	class="items-start gap-2"
-																	onclick={() => void switchRuntimeThinking('')}
-																>
-																	<Check
-																		class={cn(
-																			'mt-0.5 h-3.5 w-3.5 shrink-0',
-																			!activeExternalThinkingValue ? 'opacity-100' : 'opacity-0'
-																		)}
-																	/>
-																	{t('myaaw.chat.thinking_default')}
-																</DropdownMenu.Item>
-																<DropdownMenu.Separator />
-																{#each externalThinkingOptions as item (item.value)}
-																	<DropdownMenu.Item
-																		class="items-start gap-2"
-																		onclick={() => void switchRuntimeThinking(item.value)}
-																	>
-																		<Check
-																			class={cn(
-																				'mt-0.5 h-3.5 w-3.5 shrink-0',
-																				activeExternalThinkingValue === item.value
-																					? 'opacity-100'
-																					: 'opacity-0'
-																			)}
-																		/>
-																		{item.label}
-																	</DropdownMenu.Item>
-																{/each}
-															</DropdownMenu.Content>
-														</DropdownMenu.Root>
-													{/if}
-
-													{#if showExternalPermissionMenu}
-														<DropdownMenu.Root>
-															<DropdownMenu.Trigger>
-																{#snippet child({ props })}
-																	<button
-																		{...props}
-																		type="button"
-																		class="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60"
-																		disabled={switchingApproval}
-																		title={activeExternalPermissionLabel}
-																		aria-label={t('myaaw.chat.approval_picker')}
-																	>
-																		{#if switchingApproval}
-																			<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																		{:else if activeExternalPermission === 'auto'}
-																			<ShieldOff class="h-3.5 w-3.5 shrink-0" />
-																		{:else}
-																			<ShieldCheck class="h-3.5 w-3.5 shrink-0" />
-																		{/if}
-																		<span class="hidden whitespace-nowrap @[42rem]:inline">
-																			{activeExternalPermissionLabel}
-																		</span>
-																		<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
-																	</button>
-																{/snippet}
-															</DropdownMenu.Trigger>
-															<DropdownMenu.Content align="end" side="top" class="w-60">
-																{#if externalApprovalOptions.length > 0}
-																	<DropdownMenu.Label
-																		class="text-[10px] tracking-wide text-muted-foreground uppercase"
-																	>
-																		{t('myaaw.chat.runtime_tool_approvals')}
-																	</DropdownMenu.Label>
-																	{#each externalApprovalOptions as item (item.value)}
-																		<DropdownMenu.Item
-																			class="items-start gap-2"
-																			onclick={() => void switchRuntimePermission(item.value)}
-																		>
-																			{#if item.value === 'auto'}
-																				<ShieldOff class="mt-0.5 h-4 w-4 shrink-0" />
-																			{:else}
-																				<ShieldCheck class="mt-0.5 h-4 w-4 shrink-0" />
-																			{/if}
-																			<span class="min-w-0 flex-1">
-																				<span class="block">{runtimeApprovalLabel(item)}</span>
-																				{#if runtimeApprovalDescription(item)}
-																					<span
-																						class="block text-[10px] whitespace-normal text-muted-foreground"
-																					>
-																						{runtimeApprovalDescription(item)}
-																					</span>
-																				{/if}
-																			</span>
-																			<Check
-																				class={cn(
-																					'mt-0.5 h-3.5 w-3.5 shrink-0',
-																					activeExternalPermission === item.value
-																						? 'opacity-100'
-																						: 'opacity-0'
-																				)}
-																			/>
-																		</DropdownMenu.Item>
-																	{/each}
-																{/if}
-																{#if externalSessionModeOptions.length > 0}
-																	{#if externalApprovalOptions.length > 0}
-																		<DropdownMenu.Separator />
-																	{/if}
-																	<DropdownMenu.Label
-																		class="text-[10px] tracking-wide text-muted-foreground uppercase"
-																	>
-																		{t('myaaw.chat.runtime_mode')}
-																	</DropdownMenu.Label>
-																	<DropdownMenu.Item
-																		class="items-start gap-2"
-																		onclick={() => void switchRuntimeSessionMode('')}
-																	>
-																		<span class="min-w-0 flex-1">
-																			<span class="block"
-																				>{t('myaaw.chat.runtime_cli_default')}</span
-																			>
-																			{#if runtimeOptions?.session_modes.current}
-																				<span class="block text-[10px] text-muted-foreground">
-																					{runtimeOptions.session_modes.current}
-																				</span>
-																			{/if}
-																		</span>
-																		<Check
-																			class={cn(
-																				'mt-0.5 h-3.5 w-3.5 shrink-0',
-																				!activeExternalSessionMode ? 'opacity-100' : 'opacity-0'
-																			)}
-																		/>
-																	</DropdownMenu.Item>
-																	{#each externalSessionModeOptions as item (item.value)}
-																		<DropdownMenu.Item
-																			class="items-start gap-2"
-																			onclick={() => void switchRuntimeSessionMode(item.value)}
-																		>
-																			<span class="min-w-0 flex-1">
-																				<span class="block">{item.label}</span>
-																				{#if item.description}
-																					<span
-																						class="block text-[10px] whitespace-normal text-muted-foreground"
-																					>
-																						{item.description}
-																					</span>
-																				{/if}
-																			</span>
-																			<Check
-																				class={cn(
-																					'mt-0.5 h-3.5 w-3.5 shrink-0',
-																					activeExternalSessionMode === item.value
-																						? 'opacity-100'
-																						: 'opacity-0'
-																				)}
-																			/>
-																		</DropdownMenu.Item>
-																	{/each}
-																{/if}
-															</DropdownMenu.Content>
-														</DropdownMenu.Root>
-													{/if}
-												{:else}
-													<DropdownMenu.Root
-														onOpenChange={(open) => {
-															modelMenuOpen = open;
-														}}
-													>
-														<DropdownMenu.Trigger>
-															{#snippet child({ props })}
-																<button
-																	{...props}
-																	type="button"
-																	class="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60"
-																	disabled={switchingModel}
-																	title={activeProvider
-																		? `${activeProvider} · ${modelDisplayName(activeModel)}`
-																		: t('myaaw.chat.model_picker')}
-																	aria-label={t('myaaw.chat.model_picker')}
-																>
-																	{#if switchingModel}
-																		<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																	{:else}
-																		<Cpu class="h-3.5 w-3.5 shrink-0" />
-																	{/if}
-																	<span
-																		class="hidden truncate @[30rem]:inline @[30rem]:max-w-24 @[46rem]:max-w-36 @[52rem]:max-w-48"
-																	>
-																		{activeModel
-																			? modelDisplayName(activeModel)
-																			: t('myaaw.chat.model_label')}
-																	</span>
-																	<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
-																</button>
-															{/snippet}
-														</DropdownMenu.Trigger>
-														<DropdownMenu.Content align="end" side="top" class="max-h-80 w-72">
-															{#if (!providerInfoLoaded || loadingModels) && !modelGroups}
-																<div
-																	class="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground"
-																>
-																	<Loader2 class="h-3.5 w-3.5 animate-spin" />
-																	{t('myaaw.chat.model_loading')}
-																</div>
-															{:else if !modelGroups || modelGroups.length === 0}
-																<p class="px-2 py-1 text-xs text-muted-foreground">
-																	{t('myaaw.chat.model_none')}
-																</p>
-															{:else}
-																{#each modelGroups as group, index (group.name)}
-																	{#if index > 0}<DropdownMenu.Separator />{/if}
-																	<DropdownMenu.Group>
-																		<DropdownMenu.Label
-																			class="flex items-center gap-1.5 text-[10px] tracking-wide uppercase"
-																		>
-																			<span class="truncate">{group.name}</span>
-																			{#if group.name === activeProvider}
-																				<span
-																					class="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-medium text-primary normal-case"
-																				>
-																					{t('myaaw.chat.model_active')}
-																				</span>
-																			{/if}
-																		</DropdownMenu.Label>
-																		{#each group.models as model (model)}
-																			{@const capability = capabilityFor(modelCapabilities, model)}
-																			{@const chips = capabilityChips(model)}
-																			<DropdownMenu.Item
-																				class="items-start gap-2 py-1.5"
-																				onclick={() => void switchModel(group.name, model)}
-																			>
-																				<Check
-																					class={cn(
-																						'mt-0.5 h-3.5 w-3.5 shrink-0',
-																						group.name === activeProvider && model === activeModel
-																							? 'opacity-100'
-																							: 'opacity-0'
-																					)}
-																				/>
-																				<span class="min-w-0 flex-1">
-																					<span class="flex items-center gap-1.5">
-																						<span class="truncate font-mono text-xs">
-																							{modelDisplayName(model)}
-																						</span>
-																						{#if modelStatusLabel(capability?.status)}
-																							<span
-																								class="shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground"
-																							>
-																								{modelStatusLabel(capability?.status)}
-																							</span>
-																						{/if}
-																						{#if contextWindowLabel(model)}
-																							<span
-																								class="ml-auto shrink-0 text-[9px] text-muted-foreground"
-																							>
-																								{t('myaaw.chat.context_window', {
-																									count: contextWindowLabel(model)
-																								})}
-																							</span>
-																						{/if}
-																					</span>
-																					{#if chips.length > 0}
-																						<span class="mt-1 flex flex-wrap gap-1">
-																							{#each chips as [key, labelKey] (key)}
-																								<span
-																									class="rounded bg-muted px-1.5 py-0.5 text-[9px] font-normal text-muted-foreground"
-																								>
-																									{t(labelKey)}
-																								</span>
-																							{/each}
-																						</span>
-																					{/if}
-																				</span>
-																			</DropdownMenu.Item>
-																		{/each}
-																		{#if group.models.length === 0}
-																			<p class="px-2 py-1 text-[11px] text-muted-foreground">
-																				{t('myaaw.chat.model_none')}
-																			</p>
-																		{/if}
-																		{#if group.warning}
-																			<p
-																				class="px-2 pb-1 text-[10px] wrap-break-word text-amber-600 dark:text-amber-400"
-																			>
-																				{group.warning}
-																			</p>
-																		{/if}
-																	</DropdownMenu.Group>
-																{/each}
-															{/if}
-														</DropdownMenu.Content>
-													</DropdownMenu.Root>
-													{#if activeThinkingOptions.length > 0}
-														<DropdownMenu.Root>
-															<DropdownMenu.Trigger>
-																{#snippet child({ props })}
-																	<button
-																		{...props}
-																		type="button"
-																		class="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60"
-																		disabled={switchingThinking}
-																		title={t('myaaw.chat.thinking_level')}
-																		aria-label={t('myaaw.chat.thinking_level')}
-																	>
-																		<Brain class="h-3.5 w-3.5 shrink-0" />
-																		<span class="hidden whitespace-nowrap @[42rem]:inline">
-																			{activeThinkingValue
-																				? thinkingLabel(activeThinkingValue)
-																				: t('myaaw.chat.thinking_default_short')}
-																		</span>
-																		<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
-																	</button>
-																{/snippet}
-															</DropdownMenu.Trigger>
-															<DropdownMenu.Content align="end" side="top" class="w-44">
-																<DropdownMenu.Item
-																	class="items-start gap-2"
-																	onclick={() => void switchThinkingLevel('')}
-																>
-																	<Check
-																		class={cn(
-																			'mt-0.5 h-3.5 w-3.5 shrink-0',
-																			activeThinkingValue ? 'opacity-0' : 'opacity-100'
-																		)}
-																	/>
-																	{t('myaaw.chat.thinking_default')}
-																</DropdownMenu.Item>
-																<DropdownMenu.Separator />
-																{#each activeThinkingOptions as value (value)}
-																	<DropdownMenu.Item
-																		class="items-start gap-2"
-																		onclick={() => void switchThinkingLevel(value)}
-																	>
-																		<Check
-																			class={cn(
-																				'mt-0.5 h-3.5 w-3.5 shrink-0',
-																				activeThinkingValue === value ? 'opacity-100' : 'opacity-0'
-																			)}
-																		/>
-																		{thinkingLabel(value)}
-																	</DropdownMenu.Item>
-																{/each}
-															</DropdownMenu.Content>
-														</DropdownMenu.Root>
-													{/if}
-													<DropdownMenu.Root>
-														<DropdownMenu.Trigger>
-															{#snippet child({ props })}
-																<button
-																	{...props}
-																	type="button"
-																	class="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60"
-																	disabled={switchingApproval}
-																	title={approvalMode === 'off'
-																		? t('myaaw.chat.approval_full_access')
-																		: t('myaaw.chat.approval_manual')}
-																	aria-label={t('myaaw.chat.approval_picker')}
-																>
-																	{#if switchingApproval}
-																		<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
-																	{:else if approvalMode === 'off'}
-																		<ShieldOff class="h-3.5 w-3.5 shrink-0" />
-																	{:else}
-																		<ShieldCheck class="h-3.5 w-3.5 shrink-0" />
-																	{/if}
-																	<span class="hidden whitespace-nowrap @[42rem]:inline">
-																		{approvalMode === 'off'
-																			? t('myaaw.chat.approval_full_access')
-																			: t('myaaw.chat.approval_manual')}
-																	</span>
-																	<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
-																</button>
-															{/snippet}
-														</DropdownMenu.Trigger>
-														<DropdownMenu.Content align="end" side="top" class="w-56">
-															<DropdownMenu.Item
-																class="items-start gap-2"
-																onclick={() => void switchApproval('off')}
-															>
-																<ShieldOff class="mt-0.5 h-4 w-4 shrink-0" />
-																<span class="min-w-0 flex-1">
-																	<span class="block">
-																		{t('myaaw.chat.approval_full_access')}
-																	</span>
-																	<span
-																		class="block text-[10px] whitespace-normal text-muted-foreground"
-																	>
-																		{t('myaaw.chat.approval_full_access_desc')}
-																	</span>
-																</span>
-																<Check
-																	class={cn(
-																		'mt-0.5 h-3.5 w-3.5 shrink-0',
-																		approvalMode === 'off' ? 'opacity-100' : 'opacity-0'
-																	)}
-																/>
-															</DropdownMenu.Item>
-															<DropdownMenu.Item
-																class="items-start gap-2"
-																onclick={() => void switchApproval('manual')}
-															>
-																<ShieldCheck class="mt-0.5 h-4 w-4 shrink-0" />
-																<span class="min-w-0 flex-1">
-																	<span class="block">
-																		{t('myaaw.chat.approval_manual')}
-																	</span>
-																	<span
-																		class="block text-[10px] whitespace-normal text-muted-foreground"
-																	>
-																		{t('myaaw.chat.approval_manual_desc')}
-																	</span>
-																</span>
-																<Check
-																	class={cn(
-																		'mt-0.5 h-3.5 w-3.5 shrink-0',
-																		approvalMode === 'manual' ? 'opacity-100' : 'opacity-0'
-																	)}
-																/>
-															</DropdownMenu.Item>
-														</DropdownMenu.Content>
-													</DropdownMenu.Root>
-												{/if}
-												{#if streaming && !canSend}
-													<Button
-														size="icon"
-														variant="destructive"
-														class="rounded-full"
-														onclick={stop}
-														aria-label={t('myaaw.chat.stop')}
-														title={t('myaaw.chat.stop')}
-													>
-														<Square class="h-4 w-4" />
-													</Button>
-												{:else if streaming && sendWhileStreaming === 'queue'}
-													<Button
-														size="icon"
-														class="rounded-full"
-														onclick={send}
-														aria-label={t('myaaw.chat.queue_send')}
-														title={t('myaaw.chat.queue_send')}
-													>
-														<ListEnd class="h-4 w-4" />
-													</Button>
-												{:else if streaming && sendWhileStreaming === 'interrupt'}
-													<Button
-														size="icon"
-														class="rounded-full"
-														onclick={send}
-														aria-label={t('myaaw.chat.send')}
-														title={t('myaaw.chat.send')}
-													>
-														<Send class="h-4 w-4" />
-													</Button>
-												{:else if streaming}
-													<Button
-														size="icon"
-														class="rounded-full"
-														disabled
-														aria-label={t('myaaw.chat.send')}
-														title={t('myaaw.chat.send')}
-													>
-														<Send class="h-4 w-4" />
-													</Button>
-												{:else}
-													<Button
-														size="icon"
-														class="rounded-full"
-														onclick={send}
-														disabled={!canSend}
-														aria-label={t('myaaw.chat.send')}
-														title={t('myaaw.chat.send')}
-													>
-														<Send class="h-4 w-4" />
-													</Button>
-												{/if}
-											</div>
-										</div>
-										<div
-											class={cn(
-												'flex flex-nowrap items-center justify-center gap-x-2 border-t px-3 py-1.5 text-[10px] leading-tight text-muted-foreground',
-												// Focus mode keeps the composer bare: no session counters.
-												focusMode && 'hidden'
-											)}
-										>
-											<div class="relative">
-												<button
-													type="button"
+										{#snippet tray()}
+											{#if queue.length > 0}
+												<div
 													class={cn(
-														'flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none',
-														openStats && 'text-foreground'
+														'px-3 py-2',
+														(pending.length > 0 ||
+															pendingFiles.length > 0 ||
+															quotes.length > 0 ||
+															dragOver) &&
+															'border-b'
 													)}
-													onclick={(event) => {
-														event.stopPropagation();
-														openStats = !openStats;
-														openUsage = false;
-													}}
-													aria-expanded={openStats}
+													data-chat-queue
 												>
-													<Gauge class="h-3 w-3 shrink-0" />
-													<span class="whitespace-nowrap">
-														{turnLabel(statsTurns)} · {stepsLabel(statsSteps)}
-														{#if statsTokPerSec > 0}
-															· {t('myaaw.chat.stats_tok_per_sec', { count: statsTokPerSec })}
-														{/if}
-													</span>
-												</button>
-												{#if openStats && sessionStats}
-													<div
-														class="absolute bottom-full left-0 z-30 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover sm:left-1/2 sm:-translate-x-1/2"
-														onclick={(event) => event.stopPropagation()}
-														role="presentation"
-													>
-														<div class="flex items-center gap-2 font-medium">
-															<Gauge class="h-3.5 w-3.5" />
-															{t('myaaw.chat.stats_session_title')}
-														</div>
-														<div class="my-2 h-px bg-border"></div>
-														<dl class="space-y-1.5">
-															<div class="flex justify-between gap-3">
-																<dt>{t('myaaw.chat.stats_llm_time')}</dt>
-																<dd class="tabular-nums">{formatSeconds(statsLlmMs)}</dd>
-															</div>
-															<div class="flex justify-between gap-3">
-																<dt>{t('myaaw.chat.stats_tool_time')}</dt>
-																<dd class="tabular-nums">{formatSeconds(statsToolMs)}</dd>
-															</div>
-															<div class="flex justify-between gap-3">
-																<dt>{t('myaaw.chat.stats_ttft')}</dt>
-																<dd class="tabular-nums">{formatSeconds(statsTtftMs)}</dd>
-															</div>
-															<div class="flex justify-between gap-3">
-																<dt>{t('myaaw.chat.stats_tps')}</dt>
-																<dd class="tabular-nums">
-																	{t('myaaw.chat.stats_tok_per_sec', { count: statsTokPerSec })}
-																</dd>
-															</div>
-														</dl>
-													</div>
-												{/if}
-											</div>
-
-											{#if statsTokenText || statsCacheText || contextKnown}
-												<div class="relative min-w-0">
-													<button
-														type="button"
-														class={cn(
-															'flex items-center gap-1 rounded-md px-1 py-0.5 font-mono italic transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none',
-															openUsage && 'text-foreground'
-														)}
-														onclick={(event) => {
-															event.stopPropagation();
-															openUsage = !openUsage;
-															openStats = false;
-														}}
-														aria-expanded={openUsage}
-													>
-														{#if contextKnown}
-															<span
-																class="inline-flex items-center gap-1"
-																title={t('myaaw.chat.context_used', {
-																	percent: contextPercent
-																})}
-															>
-																<svg
-																	viewBox="0 0 36 36"
-																	class="h-3.5 w-3.5 shrink-0 -rotate-90"
-																	aria-hidden="true"
-																>
-																	<circle
-																		cx="18"
-																		cy="18"
-																		r="15"
-																		fill="none"
-																		class="stroke-muted"
-																		stroke-width="4"
-																	/>
-																	<circle
-																		cx="18"
-																		cy="18"
-																		r="15"
-																		fill="none"
-																		class={contextStrokeClass(contextPercent)}
-																		stroke-width="4"
-																		stroke-linecap="round"
-																		stroke-dasharray={contextDash}
-																	/>
-																</svg>
-																<span class="tabular-nums">{contextPercent}%</span>
-															</span>
-															<span aria-hidden="true">·</span>
-														{/if}
-														<Database class="h-3 w-3 shrink-0" />
-														{#if statsTokenText}
-															<span class="whitespace-nowrap">{statsTokenText}</span>
-														{/if}
-														{#if statsCacheText}
-															<span class="hidden whitespace-nowrap sm:inline"
-																>· {statsCacheText}</span
-															>
-														{/if}
-													</button>
-													{#if openUsage && (sessionStats || onlineContext)}
-														<div
-															class="absolute right-0 bottom-full z-30 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover sm:right-auto sm:left-1/2 sm:-translate-x-1/2"
-															onclick={(event) => event.stopPropagation()}
-															role="presentation"
+													<div class="flex items-center justify-between gap-2">
+														<button
+															type="button"
+															class="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+															onclick={() => (queueOpen = !queueOpen)}
+															aria-expanded={queueOpen}
+															title={t('myaaw.chat.queue_toggle')}
 														>
-															{#if onlineContext}
-																<div class="space-y-1.5">
-																	<div class="flex items-center justify-between gap-3 font-medium">
-																		<span>
-																			{contextKnown
-																				? t('myaaw.chat.context_used', { percent: contextPercent })
-																				: t('myaaw.chat.context_unknown')}
+															<ChevronDown
+																class={cn(
+																	'h-3 w-3 shrink-0 transition-transform',
+																	!queueOpen && '-rotate-90'
+																)}
+															/>
+															<span class="truncate">
+																{queue.length === 1
+																	? t('myaaw.chat.queue_title_one')
+																	: t('myaaw.chat.queue_title', { count: queue.length })}
+															</span>
+														</button>
+														<button
+															type="button"
+															class="shrink-0 rounded-md px-1 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+															onclick={clearQueue}
+														>
+															{t('myaaw.chat.queue_clear')}
+														</button>
+													</div>
+													{#if queueOpen}
+														<ul class="mt-1.5 flex flex-col gap-1">
+															{#each queue as item, index (item.id)}
+																{@const attachments = item.images.length + item.files.length}
+																<li
+																	class="flex items-center gap-2 rounded-lg border bg-muted/30 py-1 pr-1 pl-2.5"
+																	data-chat-queued={item.id}
+																>
+																	<span class="size-1.5 shrink-0 rounded-full bg-primary/60"></span>
+																	<span
+																		class="min-w-0 flex-1 truncate text-xs text-foreground/90"
+																		title={queuedPreview(item)}
+																	>
+																		{queuedPreview(item)}
+																	</span>
+																	{#if attachments > 0}
+																		<span
+																			class="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-muted-foreground"
+																		>
+																			<Paperclip class="h-3 w-3" />
+																			{attachments}
 																		</span>
-																		<span class="tabular-nums">{contextTokenText}</span>
-																	</div>
-																	{#if contextPartsTotal > 0}
-																		<div class="flex h-1.5 overflow-hidden rounded-full bg-muted">
-																			<div
-																				class="bg-primary/40"
-																				style={`width: ${(contextSystem / contextPartsTotal) * 100}%`}
-																			></div>
-																			<div
-																				class="bg-primary/70"
-																				style={`width: ${(contextTool / contextPartsTotal) * 100}%`}
-																			></div>
-																			<div
-																				class="bg-primary"
-																				style={`width: ${(contextMessage / contextPartsTotal) * 100}%`}
-																			></div>
-																		</div>
 																	{/if}
-																	<dl class="space-y-1.5">
-																		<div class="flex justify-between gap-3">
-																			<dt class="text-muted-foreground">
-																				{t('myaaw.chat.context_system')}
-																			</dt>
-																			<dd class="tabular-nums">~{formatTokens(contextSystem)}</dd>
-																		</div>
-																		<div class="flex justify-between gap-3">
-																			<dt class="text-muted-foreground">
-																				{t('myaaw.chat.context_tools')}
-																			</dt>
-																			<dd class="tabular-nums">~{formatTokens(contextTool)}</dd>
-																		</div>
-																		<div class="flex justify-between gap-3">
-																			<dt class="text-muted-foreground">
-																				{t('myaaw.chat.context_messages')}
-																			</dt>
-																			<dd class="tabular-nums">~{formatTokens(contextMessage)}</dd>
-																		</div>
-																	</dl>
-																</div>
-															{/if}
-															{#if sessionStats}
-																{#if onlineContext}<div class="my-2 h-px bg-border"></div>{/if}
-																<div class="flex items-center justify-between gap-3 font-medium">
-																	<span class="flex items-center gap-2">
-																		<Database class="h-3.5 w-3.5" />
-																		{t('myaaw.chat.stats_usage_title')}
-																	</span>
-																	<span class="tabular-nums">
-																		{t('myaaw.chat.stats_tokens', {
-																			count: formatCount(statsTokens)
-																		})}
-																	</span>
-																</div>
-																<div class="my-2 h-px bg-border"></div>
-																<dl class="space-y-1.5">
-																	<div class="flex justify-between gap-3">
-																		<dt>{t('myaaw.chat.stats_cache_hit_label')}</dt>
-																		<dd class="tabular-nums">{statsCacheRate}%</dd>
-																	</div>
-																	<div class="flex justify-between gap-3">
-																		<dt>{t('myaaw.chat.stats_uncached_input')}</dt>
-																		<dd class="tabular-nums">
-																			{t('myaaw.chat.stats_tokens', {
-																				count: formatCount(statsUncachedTokens)
-																			})}
-																		</dd>
-																	</div>
-																	<div class="flex justify-between gap-3">
-																		<dt>{t('myaaw.chat.stats_cached_input')}</dt>
-																		<dd class="tabular-nums">
-																			{t('myaaw.chat.stats_tokens', {
-																				count: formatCount(statsCachedTokens)
-																			})}
-																		</dd>
-																	</div>
-																	<div class="flex justify-between gap-3">
-																		<dt>{t('myaaw.chat.stats_output')}</dt>
-																		<dd class="tabular-nums">
-																			{t('myaaw.chat.stats_tokens', {
-																				count: formatCount(statsOutputTokens)
-																			})}
-																		</dd>
-																	</div>
-																</dl>
-															{/if}
-														</div>
+																	<Button
+																		size="xs"
+																		variant="ghost"
+																		class="shrink-0 text-[10px]"
+																		onclick={() => sendQueuedNow(item)}
+																		title={t('myaaw.chat.queue_send_now')}
+																	>
+																		<Send class="h-3 w-3" />
+																		{t('myaaw.chat.queue_send_now')}
+																		{#if index === 0 && !canSend}
+																			<kbd
+																				class="ml-0.5 hidden rounded border border-border/60 bg-background px-1 py-px font-sans text-[9px] font-normal text-muted-foreground sm:inline"
+																			>
+																				{queueKeyLabel}
+																			</kbd>
+																		{/if}
+																	</Button>
+																	<button
+																		type="button"
+																		class="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+																		onclick={() => editQueued(item)}
+																		aria-label={t('myaaw.chat.queue_edit')}
+																		title={t('myaaw.chat.queue_edit')}
+																	>
+																		<Pencil class="h-3 w-3" />
+																	</button>
+																	<button
+																		type="button"
+																		class="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+																		onclick={() => removeQueued(item.id)}
+																		aria-label={t('myaaw.chat.queue_remove')}
+																		title={t('myaaw.chat.queue_remove')}
+																	>
+																		<X class="h-3 w-3" />
+																	</button>
+																</li>
+															{/each}
+														</ul>
 													{/if}
 												</div>
 											{/if}
-										</div>
-									</div>
+											{#if pending.length > 0}
+												<div class="flex flex-wrap items-center gap-2.5 p-2.5">
+													{#each pending as image (image.id)}
+														<div class="relative">
+															<img
+																src={image.dataUrl}
+																alt={image.name}
+																class="h-16 w-16 rounded-lg border object-cover"
+															/>
+															<button
+																type="button"
+																class="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
+																onclick={() => removePending(image.id)}
+																aria-label={t('myaaw.chat.remove_image')}
+																title={t('myaaw.chat.remove_image')}
+															>
+																<X class="h-3 w-3" />
+															</button>
+														</div>
+													{/each}
+												</div>
+											{/if}
+											{#if pendingFiles.length > 0}
+												<div
+													class={cn(
+														'flex flex-wrap items-center gap-2 p-2.5',
+														pending.length > 0 && 'pt-0'
+													)}
+												>
+													{#each pendingFiles as file (file.id)}
+														<div
+															class="flex max-w-[16rem] items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5"
+														>
+															<FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
+															<span class="min-w-0 flex-1 truncate text-xs">{file.name}</span>
+															<span class="shrink-0 text-[10px] text-muted-foreground">
+																{formatBytes(file.size)}
+															</span>
+															<button
+																type="button"
+																class="shrink-0 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+																onclick={() => removePendingFile(file.id)}
+																aria-label={t('myaaw.chat.remove_image')}
+																title={t('myaaw.chat.remove_image')}
+															>
+																<X class="h-3 w-3" />
+															</button>
+														</div>
+													{/each}
+												</div>
+											{/if}
+											{#if dragOver}
+												<p class="px-3.5 py-2 text-[11px] font-medium text-foreground">
+													{t('myaaw.chat.drop_files')}
+												</p>
+											{/if}
+											{#if quotes.length > 0}
+												<div
+													class={cn(
+														'p-2.5',
+														(pending.length > 0 || pendingFiles.length > 0) && 'pt-0'
+													)}
+													data-ask-quotes
+												>
+													<AskQuoteList
+														{quotes}
+														onremove={removeAskQuote}
+														onclear={clearAskQuotes}
+														onlocate={(quote) => void locateAskQuote(quote)}
+													/>
+												</div>
+											{/if}
+										{/snippet}
+
+										{#snippet controls()}
+											<ChatComposerControls
+												bind:open={modelMenuOpen}
+												{isExternalRuntime}
+												{runtimeConfig}
+												{runtimeOptions}
+												{loadingRuntimeOptions}
+												{providerInfoLoaded}
+												{loadingModels}
+												{modelGroups}
+												{modelCapabilities}
+												{activeProvider}
+												{activeModel}
+												{thinkingLevels}
+												{approvalMode}
+												{switchingModel}
+												{switchingThinking}
+												{switchingApproval}
+												onEnsureRuntimeOptions={(force) => {
+													if (agent) void ensureRuntimeOptions(agent, force);
+												}}
+												onSelectRuntimeModel={(model, level) =>
+													void selectRuntimeModel(model, level)}
+												onSelectRuntimePermission={(mode) => void switchRuntimePermission(mode)}
+												onSelectRuntimeSessionMode={(mode) => void switchRuntimeSessionMode(mode)}
+												onSelectModel={(provider, model, level) =>
+													void selectModel(provider, model, level)}
+												onSelectApproval={(mode) => void switchApproval(mode)}
+											/>
+										{/snippet}
+
+										{#snippet footer()}
+											<div
+												class={cn(
+													'order-4 mt-2 flex flex-nowrap items-center justify-center gap-x-2 px-3 text-[10px] leading-tight text-muted-foreground',
+													// Focus mode keeps the composer bare: no session counters.
+													focusMode && 'hidden'
+												)}
+											>
+												<div class="relative">
+													<button
+														type="button"
+														class={cn(
+															'flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none',
+															openStats && 'text-foreground'
+														)}
+														onclick={(event) => {
+															event.stopPropagation();
+															openStats = !openStats;
+															openUsage = false;
+														}}
+														aria-expanded={openStats}
+													>
+														<Gauge class="h-3 w-3 shrink-0" />
+														<span class="whitespace-nowrap">
+															{turnLabel(statsTurns)} · {stepsLabel(statsSteps)}
+															{#if statsTokPerSec > 0}
+																· {t('myaaw.chat.stats_tok_per_sec', { count: statsTokPerSec })}
+															{/if}
+														</span>
+													</button>
+													{#if openStats && sessionStats}
+														<div
+															class="absolute bottom-full left-0 z-30 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover sm:left-1/2 sm:-translate-x-1/2"
+															onclick={(event) => event.stopPropagation()}
+															role="presentation"
+														>
+															<div class="flex items-center gap-2 font-medium">
+																<Gauge class="h-3.5 w-3.5" />
+																{t('myaaw.chat.stats_session_title')}
+															</div>
+															<div class="my-2 h-px bg-border"></div>
+															<dl class="space-y-1.5">
+																<div class="flex justify-between gap-3">
+																	<dt>{t('myaaw.chat.stats_llm_time')}</dt>
+																	<dd class="tabular-nums">{formatSeconds(statsLlmMs)}</dd>
+																</div>
+																<div class="flex justify-between gap-3">
+																	<dt>{t('myaaw.chat.stats_tool_time')}</dt>
+																	<dd class="tabular-nums">{formatSeconds(statsToolMs)}</dd>
+																</div>
+																<div class="flex justify-between gap-3">
+																	<dt>{t('myaaw.chat.stats_ttft')}</dt>
+																	<dd class="tabular-nums">{formatSeconds(statsTtftMs)}</dd>
+																</div>
+																<div class="flex justify-between gap-3">
+																	<dt>{t('myaaw.chat.stats_tps')}</dt>
+																	<dd class="tabular-nums">
+																		{t('myaaw.chat.stats_tok_per_sec', { count: statsTokPerSec })}
+																	</dd>
+																</div>
+															</dl>
+														</div>
+													{/if}
+												</div>
+
+												{#if statsTokenText || statsCacheText || contextKnown}
+													<div class="relative min-w-0">
+														<button
+															type="button"
+															class={cn(
+																'flex items-center gap-1 rounded-md px-1 py-0.5 font-mono italic transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none',
+																openUsage && 'text-foreground'
+															)}
+															onclick={(event) => {
+																event.stopPropagation();
+																openUsage = !openUsage;
+																openStats = false;
+															}}
+															aria-expanded={openUsage}
+														>
+															{#if contextKnown}
+																<span
+																	class="inline-flex items-center gap-1"
+																	title={t('myaaw.chat.context_used', {
+																		percent: contextPercent
+																	})}
+																>
+																	<svg
+																		viewBox="0 0 36 36"
+																		class="h-3.5 w-3.5 shrink-0 -rotate-90"
+																		aria-hidden="true"
+																	>
+																		<circle
+																			cx="18"
+																			cy="18"
+																			r="15"
+																			fill="none"
+																			class="stroke-muted"
+																			stroke-width="4"
+																		/>
+																		<circle
+																			cx="18"
+																			cy="18"
+																			r="15"
+																			fill="none"
+																			class={contextStrokeClass(contextPercent)}
+																			stroke-width="4"
+																			stroke-linecap="round"
+																			stroke-dasharray={contextDash}
+																		/>
+																	</svg>
+																	<span class="tabular-nums">{contextPercent}%</span>
+																</span>
+																<span aria-hidden="true">·</span>
+															{/if}
+															<Database class="h-3 w-3 shrink-0" />
+															{#if statsTokenText}
+																<span class="whitespace-nowrap">{statsTokenText}</span>
+															{/if}
+															{#if statsCacheText}
+																<span class="hidden whitespace-nowrap sm:inline"
+																	>· {statsCacheText}</span
+																>
+															{/if}
+														</button>
+														{#if openUsage && (sessionStats || onlineContext)}
+															<div
+																class="absolute right-0 bottom-full z-30 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover sm:right-auto sm:left-1/2 sm:-translate-x-1/2"
+																onclick={(event) => event.stopPropagation()}
+																role="presentation"
+															>
+																{#if onlineContext}
+																	<div class="space-y-1.5">
+																		<div
+																			class="flex items-center justify-between gap-3 font-medium"
+																		>
+																			<span>
+																				{contextKnown
+																					? t('myaaw.chat.context_used', {
+																							percent: contextPercent
+																						})
+																					: t('myaaw.chat.context_unknown')}
+																			</span>
+																			<span class="tabular-nums">{contextTokenText}</span>
+																		</div>
+																		{#if contextPartsTotal > 0}
+																			<div class="flex h-1.5 overflow-hidden rounded-full bg-muted">
+																				<div
+																					class="bg-primary/40"
+																					style={`width: ${(contextSystem / contextPartsTotal) * 100}%`}
+																				></div>
+																				<div
+																					class="bg-primary/70"
+																					style={`width: ${(contextTool / contextPartsTotal) * 100}%`}
+																				></div>
+																				<div
+																					class="bg-primary"
+																					style={`width: ${(contextMessage / contextPartsTotal) * 100}%`}
+																				></div>
+																			</div>
+																		{/if}
+																		<dl class="space-y-1.5">
+																			<div class="flex justify-between gap-3">
+																				<dt class="text-muted-foreground">
+																					{t('myaaw.chat.context_system')}
+																				</dt>
+																				<dd class="tabular-nums">~{formatTokens(contextSystem)}</dd>
+																			</div>
+																			<div class="flex justify-between gap-3">
+																				<dt class="text-muted-foreground">
+																					{t('myaaw.chat.context_tools')}
+																				</dt>
+																				<dd class="tabular-nums">~{formatTokens(contextTool)}</dd>
+																			</div>
+																			<div class="flex justify-between gap-3">
+																				<dt class="text-muted-foreground">
+																					{t('myaaw.chat.context_messages')}
+																				</dt>
+																				<dd class="tabular-nums">
+																					~{formatTokens(contextMessage)}
+																				</dd>
+																			</div>
+																		</dl>
+																	</div>
+																{/if}
+																{#if sessionStats}
+																	{#if onlineContext}<div class="my-2 h-px bg-border"></div>{/if}
+																	<div class="flex items-center justify-between gap-3 font-medium">
+																		<span class="flex items-center gap-2">
+																			<Database class="h-3.5 w-3.5" />
+																			{t('myaaw.chat.stats_usage_title')}
+																		</span>
+																		<span class="tabular-nums">
+																			{t('myaaw.chat.stats_tokens', {
+																				count: formatCount(statsTokens)
+																			})}
+																		</span>
+																	</div>
+																	<div class="my-2 h-px bg-border"></div>
+																	<dl class="space-y-1.5">
+																		<div class="flex justify-between gap-3">
+																			<dt>{t('myaaw.chat.stats_cache_hit_label')}</dt>
+																			<dd class="tabular-nums">{statsCacheRate}%</dd>
+																		</div>
+																		<div class="flex justify-between gap-3">
+																			<dt>{t('myaaw.chat.stats_uncached_input')}</dt>
+																			<dd class="tabular-nums">
+																				{t('myaaw.chat.stats_tokens', {
+																					count: formatCount(statsUncachedTokens)
+																				})}
+																			</dd>
+																		</div>
+																		<div class="flex justify-between gap-3">
+																			<dt>{t('myaaw.chat.stats_cached_input')}</dt>
+																			<dd class="tabular-nums">
+																				{t('myaaw.chat.stats_tokens', {
+																					count: formatCount(statsCachedTokens)
+																				})}
+																			</dd>
+																		</div>
+																		<div class="flex justify-between gap-3">
+																			<dt>{t('myaaw.chat.stats_output')}</dt>
+																			<dd class="tabular-nums">
+																				{t('myaaw.chat.stats_tokens', {
+																					count: formatCount(statsOutputTokens)
+																				})}
+																			</dd>
+																		</div>
+																	</dl>
+																{/if}
+															</div>
+														{/if}
+													</div>
+												{/if}
+											</div>
+										{/snippet}
+									</ChatComposer>
 								</div>
 							</div>
 						</div>

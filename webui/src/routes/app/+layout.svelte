@@ -739,6 +739,7 @@
 		botsMode &&
 			(isAgentMoreRoute(page.url.pathname) ||
 				isActive('/app/artifacts') ||
+				isActive('/app/context') ||
 				isActive('/app/schedule') ||
 				isActive('/app/plugins') ||
 				(isActive('/app/new') && Boolean(page.url.searchParams.get('agent')?.trim())))
@@ -860,7 +861,11 @@
 			<aside
 				class={[
 					'relative flex min-w-0 flex-1 flex-col border-r md:flex-none md:transition-[width] md:duration-200',
-					compactSidebar ? 'md:w-14' : isCockpit || botsMode ? 'md:w-72' : 'md:w-60'
+					compactSidebar
+						? 'md:w-14'
+						: (isCockpit && shellMode !== 'studio') || botsMode || classicMode
+							? 'md:w-72'
+							: 'md:w-60'
 				]}
 			>
 				<!-- Each shell owns its sidebar; the drawer frame above stays shared. -->
@@ -894,7 +899,9 @@
 						onClose={() => (drawerOpen = false)}
 					/>
 				{/if}
-				{#if !showAppNavRail}
+				<!-- Without the app rail (always the case in focus mode), the cockpit
+				     footer is just "Keluar Cockpit"; the account menu lives in the app. -->
+				{#if !showAppNavRail && !isCockpit}
 					<SidebarAccount compact={compactSidebar} />
 				{/if}
 			</aside>

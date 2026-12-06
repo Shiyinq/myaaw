@@ -80,7 +80,9 @@
 	const workspaceItems = $derived(
 		agentWorkspaceLinks.filter(
 			(link) =>
-				!link.extra || includeWorkspaceLinks || (includeUtilityLinks && link.extra === 'utility')
+				!link.extra ||
+				includeWorkspaceLinks ||
+				(includeUtilityLinks && (link.extra === 'utility' || ('botMenu' in link && link.botMenu)))
 		)
 	);
 

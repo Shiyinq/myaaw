@@ -430,6 +430,55 @@ func (h *Handler) ProbeRuntimeOptions(c fiber.Ctx) error {
 	return c.JSON(opts)
 }
 
+// GetAntigravityUsage returns account-wide quota limits reported by `agy usage --json`.
+// Successful responses are cached for 2 minutes unless ?refresh=true is supplied.
+// @Summary      Get Antigravity CLI quota usage
+// @Tags         Runtimes
+// @Produce      json
+// @Security     BearerAuth
+// @Param        refresh query boolean false "Bypass the 2-minute cache and re-query agy usage"
+// @Success      200 {object} agentruntime.AntigravityUsage
+// @Failure      401 {object} common.ErrorResponse
+// @Router       /runtimes/antigravity/usage [get]
+func (h *Handler) GetAntigravityUsage(c fiber.Ctx) error {
+	refreshRaw := strings.ToLower(strings.TrimSpace(c.Query("refresh")))
+	refresh := refreshRaw == "1" || refreshRaw == "true" || refreshRaw == "yes"
+	cmd := "agy"
+	if h.runtimes != nil {
+		if def, ok := h.runtimes.RawDefaults("antigravity"); ok {
+			if custom := strings.TrimSpace(def.Command); custom != "" {
+				cmd = custom
+			}
+		}
+	}
+	return c.JSON(agentruntime.FetchAntigravityUsageCached(c.Context(), cmd, refresh))
+}
+
+// GetCodexUsage returns account-wide quota limits reported by `codex app-server`
+// (`account/rateLimits/read`). Successful responses are cached for 2 minutes
+// unless ?refresh=true is supplied.
+// @Summary      Get OpenAI Codex CLI quota usage
+// @Tags         Runtimes
+// @Produce      json
+// @Security     BearerAuth
+// @Param        refresh query boolean false "Bypass the 2-minute cache and re-query codex app-server"
+// @Success      200 {object} agentruntime.CodexUsage
+// @Failure      401 {object} common.ErrorResponse
+// @Router       /runtimes/codex/usage [get]
+func (h *Handler) GetCodexUsage(c fiber.Ctx) error {
+	refreshRaw := strings.ToLower(strings.TrimSpace(c.Query("refresh")))
+	refresh := refreshRaw == "1" || refreshRaw == "true" || refreshRaw == "yes"
+	cmd := "codex"
+	if h.runtimes != nil {
+		if def, ok := h.runtimes.RawDefaults("codex"); ok {
+			if custom := strings.TrimSpace(def.Command); custom != "" {
+				cmd = custom
+			}
+		}
+	}
+	return c.JSON(agentruntime.FetchCodexUsageCached(c.Context(), cmd, refresh))
+}
+
 func runtimeManageError(c fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, service.ErrRuntimeManagementDisabled):

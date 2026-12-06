@@ -234,7 +234,7 @@
 		<div class="grid gap-6 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
 			<div class="min-w-0">
 				<p data-ws-head class="ws-label flex items-center gap-2 text-muted-foreground">
-					<span class="text-primary">02</span>
+					<span class="text-primary">03</span>
 					<span class="text-border">/</span>
 					<span>{t('landing.workspace.eyebrow')}</span>
 				</p>

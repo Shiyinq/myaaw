@@ -1,19 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { Brain, Cable, KeyRound, ShieldCheck, Terminal } from 'lucide-svelte';
-	import { mode } from 'mode-watcher';
+	import { currentMascotColor } from '$lib/theme';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
-	import RunPreview from '$lib/components/landing/RunPreview.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { isReducedMotion, loadGsap, motionButton, motionCard } from '$lib/landing/motion';
 	import { RUNTIME_PRESETS, type RuntimeCategory } from '$lib/landing/sections';
 
 	const { t } = useTranslation();
-	const dark = $derived(mode.current === 'dark');
 
 	const CATEGORIES: readonly RuntimeCategory[] = ['native', 'vendor', 'oss', 'custom'];
-	const LOOP_NOTES = ['note_1', 'note_2', 'note_3'] as const;
 
 	let rootEl: HTMLElement | null = $state(null);
 	let activeCategory = $state<RuntimeCategory | null>(null);
@@ -93,20 +90,6 @@
 						once: true
 					}
 				});
-
-				gsap.from('[data-rt-loop]', {
-					y: 18,
-					opacity: 0,
-					duration: 0.58,
-					stagger: 0.09,
-					ease: 'power3.out',
-					clearProps: 'transform,opacity',
-					scrollTrigger: {
-						trigger: '[data-rt-loop-wrap]',
-						start: 'top 84%',
-						once: true
-					}
-				});
 			}, rootEl);
 		});
 
@@ -181,7 +164,7 @@
 							<span
 								class="mt-0.5 grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs"
 							>
-								<Bloub mood="attentif" size={26} tight color={dark ? 'orange' : 'encre'} />
+								<Bloub mood="attentif" size={26} tight color={currentMascotColor()} />
 							</span>
 						{:else}
 							<RuntimeBadge
@@ -309,48 +292,6 @@
 		>
 			<ShieldCheck class="mt-0.5 size-4 shrink-0 text-primary" />
 			<p class="min-w-0">{t('landing.runtimes.telemetry_note')}</p>
-		</div>
-
-		<!-- The Loop & Observability Trajectory Split -->
-		<div
-			data-rt-loop-wrap
-			class="mt-12 grid gap-8 border-t border-border/60 pt-10 lg:grid-cols-[0.95fr_1.05fr] lg:items-start lg:gap-10"
-		>
-			<div class="min-w-0">
-				<p data-rt-loop class="rt-label text-muted-foreground">{t('landing.loop.index')}</p>
-				<h3
-					data-rt-loop
-					class="mt-2.5 text-xl leading-snug font-bold tracking-tight text-foreground sm:text-2xl"
-				>
-					{t('landing.loop.title')}
-				</h3>
-				<p data-rt-loop class="mt-2.5 text-sm leading-relaxed text-muted-foreground">
-					{t('landing.loop.body')}
-				</p>
-
-				<div class="mt-6 space-y-4">
-					{#each LOOP_NOTES as note, idx (note)}
-						<div
-							data-rt-loop
-							class="flex gap-3.5 border-t border-border/50 pt-4 first:border-t-0 first:pt-0"
-						>
-							<span class="rt-mono mt-0.5 shrink-0 text-xs text-primary">0{idx + 1}</span>
-							<div class="min-w-0">
-								<h4 class="text-sm font-semibold text-foreground">
-									{t(`landing.loop.${note}_title`)}
-								</h4>
-								<p class="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-[13px]">
-									{t(`landing.loop.${note}_body`)}
-								</p>
-							</div>
-						</div>
-					{/each}
-				</div>
-			</div>
-
-			<div data-rt-loop class="min-w-0">
-				<RunPreview />
-			</div>
 		</div>
 	</div>
 </section>

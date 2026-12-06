@@ -78,6 +78,8 @@ Start with the [main README](../README.md) for installation and a feature overvi
 | :--- | :--- |
 | [Security](webui/security.md) | Threat model, loopback, transport, tokens, CORS, terminal, and tunnel vs SSH. |
 | [Remote Connection](webui/remote-connection.md) | Server URL, Tailscale/Cloudflare/ngrok/SSH, and the direct (Option A) connection. |
+| [Myaaw Mascot Design Brief](mascot/mascot-brief.md) | The twelve cats, their seated and waving profile pictures, and the full-body and head-only movement library. |
+| [Myaaw Mascot History](mascot/history.md) | The original portrait, the raised-paw logo, and the evolution of the current mascot family. |
 
 ## Channels
 

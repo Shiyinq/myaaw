@@ -22,10 +22,36 @@ import {
 	Terminal,
 	Type
 } from 'lucide-svelte';
-import { resetMode, setMode, setTheme } from 'mode-watcher';
+import { resetMode, setMode, setTheme, theme as activeTheme } from 'mode-watcher';
 import { queueSettingsPatch } from '$lib/stores/settingsSync.svelte';
 
+import { BLOUB_COLORS, BLOUB_DEFAULT_COLOR, type BloubColor } from '$lib/bloub';
+import mascotPalette from '$lib/mascot-palette.json';
+
+/** The active appearance's mascot, using the same coat keys as the artwork. */
+export function currentMascotColor(): BloubColor {
+	const id = activeTheme.current;
+	return (
+		BLOUB_COLORS.find((color) => mascotPalette[color].name.toLowerCase() === id) ??
+		BLOUB_DEFAULT_COLOR
+	);
+}
+
 export type ThemeMode = 'light' | 'dark' | 'system';
+
+type MascotThemeId =
+	| 'myaaw'
+	| 'brumek'
+	| 'ruzai'
+	| 'jingko'
+	| 'ambril'
+	| 'lumutri'
+	| 'toskir'
+	| 'nilaru'
+	| 'ulvio'
+	| 'rosumi'
+	| 'kelun'
+	| 'kremilu';
 
 /**
  * A named theme is a `data-theme` value layered on top of a fixed mode. The
@@ -36,7 +62,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
  * and only `terminal` needs a variant, because it re-reads the transcript.
  */
 export type ThemeId =
-	| 'siamese'
+	| MascotThemeId
 	| 'canvas'
 	| 'obsidian'
 	| 'phosphor'
@@ -82,20 +108,80 @@ export interface AppearanceOption {
 	swatch: ThemeSwatch;
 }
 
-export const APPEARANCE: AppearanceOption[] = [
-	{
-		id: 'siamese',
-		labelKey: 'myaaw.settings.theme_siamese',
-		mode: 'light',
-		theme: 'siamese',
-		aliases: ['siamese', 'siam', 'kucing siam', 'seal point', 'blue eyes', 'mata biru'],
+function mascotTheme(
+	id: MascotThemeId,
+	mode: 'light' | 'dark',
+	swatch: ThemeSwatch,
+	aliases: string[]
+): AppearanceOption {
+	return {
+		id,
+		theme: id,
+		labelKey: `myaaw.settings.theme_${id}`,
+		mode,
+		swatch,
 		icon: PawPrint,
-		swatch: {
-			bg: 'oklch(0.96 0.013 82)',
-			card: 'oklch(0.985 0.008 82)',
-			accent: 'oklch(0.34 0.03 55)'
-		}
-	},
+		aliases: [id, ...aliases]
+	};
+}
+
+export const APPEARANCE: AppearanceOption[] = [
+	mascotTheme('myaaw', 'dark', { bg: '#171d30', card: '#242c45', accent: '#edc76b' }, [
+		'midnight ink',
+		'biru tinta',
+		'gold eyes',
+		'mata emas'
+	]),
+	mascotTheme('brumek', 'light', { bg: '#f2e4d8', card: '#fff5e9', accent: '#784929' }, [
+		'chestnut',
+		'cokelat',
+		'brown'
+	]),
+	mascotTheme('ruzai', 'dark', { bg: '#2f1b24', card: '#432530', accent: '#f09891' }, [
+		'brick red',
+		'merah bata'
+	]),
+	mascotTheme('jingko', 'light', { bg: '#fceddd', card: '#fff8eb', accent: '#98451e' }, [
+		'persimmon',
+		'jingga',
+		'orange'
+	]),
+	mascotTheme('ambril', 'light', { bg: '#f8efce', card: '#fff8e6', accent: '#835614' }, [
+		'amber',
+		'kuning madu'
+	]),
+	mascotTheme('lumutri', 'dark', { bg: '#172820', card: '#22392b', accent: '#9bcd91' }, [
+		'moss green',
+		'hijau lumut'
+	]),
+	mascotTheme('toskir', 'light', { bg: '#def1ec', card: '#f4fbf7', accent: '#176662' }, [
+		'turquoise',
+		'toska'
+	]),
+	mascotTheme('nilaru', 'dark', { bg: '#15263c', card: '#203653', accent: '#96c3ef' }, [
+		'indigo blue',
+		'biru nila'
+	]),
+	mascotTheme('ulvio', 'dark', { bg: '#241d32', card: '#342844', accent: '#c9a9e6' }, [
+		'violet',
+		'ungu'
+	]),
+	mascotTheme('rosumi', 'light', { bg: '#f6e4ec', card: '#fff5f8', accent: '#89415f' }, [
+		'rose',
+		'merah muda',
+		'pink'
+	]),
+	mascotTheme('kelun', 'dark', { bg: '#222831', card: '#313943', accent: '#bbc9d8' }, [
+		'slate gray',
+		'abu-abu',
+		'gray'
+	]),
+	mascotTheme(
+		'kremilu',
+		'light',
+		{ bg: 'oklch(0.96 0.013 82)', card: 'oklch(0.985 0.008 82)', accent: 'oklch(0.34 0.03 55)' },
+		['cream', 'krem', 'wheat', 'gandum']
+	),
 	{
 		id: 'canvas',
 		labelKey: 'myaaw.settings.theme_canvas',
@@ -377,7 +463,9 @@ export function applyAppearance(option: AppearanceOption): void {
  * the server. Named themes enforce the mode they were designed for.
  */
 export function applyRemoteAppearance(mode: string, themeId: string): void {
-	const named = APPEARANCE.find((option) => option.theme !== '' && option.theme === themeId);
+	// Older control planes can still return the previous house theme ID.
+	const id = themeId === 'siamese' ? 'kremilu' : themeId;
+	const named = THEMES.find((option) => option.theme === id);
 	if (named) {
 		setTheme(named.theme);
 		if (named.mode === 'system') resetMode();

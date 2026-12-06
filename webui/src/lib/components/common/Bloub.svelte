@@ -2,24 +2,25 @@
 	import { untrack, type Snippet } from 'svelte';
 	import {
 		BLOUB_DEFAULT_COLOR,
-		CYCLE_FALLBACK,
-		cycleSrc,
-		moodSrc,
+		mascotSrc,
+		type MascotFraming,
 		type BloubColor,
 		type BloubCycle,
 		type BloubMood
 	} from '$lib/bloub';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { preferences } from '$lib/stores/preferences.svelte';
 	import { cn } from '$lib/utils';
 
 	interface Props {
-		/** Static emotion. Ignored when `cycle` is set and motion is allowed. */
+		/** Expression to display when no cycle is selected. */
 		mood?: BloubMood;
-		/** Looping GIF. Freezes to `mood`/`CYCLE_FALLBACK` under reduced motion. */
+		/** Motion sequence. Reduced motion uses a still from the same pose. */
 		cycle?: BloubCycle;
 		/** Palette key. Agents carry their own; everything else stays ink. */
 		color?: BloubColor;
 		size?: number;
+		framing?: MascotFraming;
 		/** Accessible text. Omit for decorative instances (the default). */
 		label?: string;
 		/** Rendered instead of the image if the asset fails to load. */
@@ -28,11 +29,7 @@
 		eager?: boolean;
 		onmouseenter?: (event: MouseEvent) => void;
 		onmouseleave?: (event: MouseEvent) => void;
-		/**
-		 * Pull the next element up over the art's transparent bottom padding (~24%
-		 * of an emotion SVG, ~30% of a cycle GIF). Use when the icon sits above
-		 * text; leave off for inline icons such as the sidebar brand or toasts.
-		 */
+		/** Trim the small transparent foot margin above a caption. */
 		tight?: boolean;
 		/** Cross-fade when the source changes instead of cutting straight to it. */
 		fade?: boolean;
@@ -44,6 +41,7 @@
 		cycle,
 		color = BLOUB_DEFAULT_COLOR,
 		size = 64,
+		framing = 'head',
 		label,
 		fallback,
 		eager = false,
@@ -54,20 +52,11 @@
 		class: className = ''
 	}: Props = $props();
 
-	const reduced = $derived(preferences.value.reduceMotion);
-	const usingCycle = $derived(Boolean(cycle) && !reduced);
-	// The cat fills ~54% of a GIF frame but ~68% of an emotion SVG, so switching
-	// from a cycle to a face would visibly change its size. Scale the GIF up to
-	// match; a transform leaves the layout box (and the `tight` offset) untouched.
-	const CYCLE_SCALE = 1.27;
-	const artScale = $derived(usingCycle ? CYCLE_SCALE : 1);
-	const src = $derived.by(() => {
-		// A cycle is motion; reduced motion gets the closest static emotion.
-		if (usingCycle && cycle) return cycleSrc(cycle, color);
-		return moodSrc(cycle ? CYCLE_FALLBACK[cycle] : mood, color);
-	});
-	const tightMargin = $derived(tight ? `${-Math.round(size * 0.24)}px` : undefined);
-	const isCycleSrc = (value: string) => value.endsWith('-cycle.gif');
+	const reduced = $derived(preferences.value.reduceMotion || prefersReducedMotion.current);
+	const src = $derived(mascotSrc(cycle ?? mood, color, framing, reduced));
+	const tightMargin = $derived(
+		tight && framing === 'full' ? `${-Math.floor(size * 0.06)}px` : undefined
+	);
 
 	// Track which source failed, so a new source retries without an effect (and
 	// without a one-frame fallback flash).
@@ -86,6 +75,14 @@
 	let lastSrc = untrack(() => src);
 	$effect(() => {
 		const next = src;
+		if (!fade || reduced) {
+			lastSrc = next;
+			layers = [next, ''];
+			top = 0;
+			reveal = true;
+			settled = true;
+			return;
+		}
 		if (next === lastSrc) return;
 		lastSrc = next;
 		untrack(() => {
@@ -125,19 +122,20 @@
 	>
 		{@render fallback?.()}
 	</span>
-{:else if fade}
+{:else if fade && !reduced}
 	<span
 		class={cn('relative inline-block shrink-0 select-none', className)}
 		style:width={`${size}px`}
 		style:height={`${size}px`}
 		style:margin-bottom={tightMargin}
-		role="presentation"
-		aria-hidden="true"
+		role={label ? 'img' : undefined}
+		aria-label={label}
+		aria-hidden={label ? undefined : 'true'}
 		{onmouseenter}
 		{onmouseleave}
 	>
 		{#each layers as layerSrc, index (index)}
-			{#if layerSrc}
+			{#if layerSrc && (index === top || !settled)}
 				<img
 					src={layerSrc}
 					width={size}
@@ -147,11 +145,10 @@
 					loading={eager ? 'eager' : 'lazy'}
 					decoding="async"
 					draggable="false"
-					class="absolute inset-0 h-full w-full object-contain"
+					class="absolute inset-0 h-full w-full object-contain dark:drop-shadow-[0_0_0.6px_#fff0cd]"
 					style:opacity={index === top ? (reveal ? 1 : 0) : settled ? 0 : 1}
 					style:z-index={index === top ? 1 : 0}
 					style:transition={`opacity ${index === top ? FADE_MS : 80}ms ease-out`}
-					style:transform={isCycleSrc(layerSrc) ? `scale(${CYCLE_SCALE})` : undefined}
 					onerror={() => (failedSrc = layerSrc)}
 				/>
 			{/if}
@@ -167,9 +164,8 @@
 		loading={eager ? 'eager' : 'lazy'}
 		decoding="async"
 		draggable="false"
-		class={cn('shrink-0 select-none', className)}
+		class={cn('shrink-0 select-none dark:drop-shadow-[0_0_0.6px_#fff0cd]', className)}
 		style:margin-bottom={tightMargin}
-		style:transform={artScale === 1 ? undefined : `scale(${artScale})`}
 		onerror={() => (failedSrc = src)}
 		{onmouseenter}
 		{onmouseleave}

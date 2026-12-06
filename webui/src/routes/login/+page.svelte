@@ -77,7 +77,7 @@
 					aria-label={t('common.home')}
 					class="mx-auto block w-fit rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<Bloub mood="attentif" size={72} tight class="block" />
+					<Bloub framing="full" mood="attentif" size={72} tight class="block" />
 				</a>
 				<CardTitle class="text-3xl font-bold tracking-tight">Myaaw</CardTitle>
 				<CardDescription>{t('myaaw.login.subtitle')}</CardDescription>

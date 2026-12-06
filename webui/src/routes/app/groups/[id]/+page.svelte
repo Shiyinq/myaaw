@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import GroupRightPanelSkeleton from '$lib/components/groups/GroupRightPanelSkeleton.svelte';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
@@ -7,7 +8,6 @@
 	import { fade } from 'svelte/transition';
 	import {
 		AlertTriangle,
-		ArrowDown,
 		AtSign,
 		Brain,
 		ChevronDown,
@@ -15,13 +15,10 @@
 		Download,
 		FileText,
 		Loader2,
-		Mic,
 		PanelRight,
-		Paperclip,
 		Play,
 		Quote,
 		Reply,
-		Send,
 		Square,
 		Users,
 		Wrench,
@@ -29,9 +26,11 @@
 	} from 'lucide-svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
 	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
+	import ChatComposer from '$lib/components/app/ChatComposer.svelte';
 	import LightBox from '$lib/components/app/LightBox.svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
+	import ScrollToBottomButton from '$lib/components/app/ScrollToBottomButton.svelte';
 	import ExtraMessages from '$lib/components/extra/ExtraMessages.svelte';
 	import InteractionBadge from '$lib/components/extra/InteractionBadge.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
@@ -46,7 +45,6 @@
 	import {
 		AttachWorkingDirDialog,
 		ChatRightActivityBar,
-		ProjectComposerControls,
 		ProjectSidebarPanel,
 		ProjectTabBar,
 		ProjectTerminalGroup,
@@ -570,6 +568,7 @@
 	let scroller = $state<HTMLDivElement | null>(null);
 	let transcript = $state<HTMLDivElement | null>(null);
 	let composer = $state<HTMLTextAreaElement | null>(null);
+	let composerMaximized = $state(false);
 	let stickToBottom = $state(true);
 	let unreadBelowCount = $state(0);
 
@@ -1320,9 +1319,9 @@
 	}
 
 	function resizeComposer() {
-		if (!composer) return;
+		if (!composer || composerMaximized) return;
 		composer.style.height = 'auto';
-		composer.style.height = `${Math.min(composer.scrollHeight, 200)}px`;
+		composer.style.height = `${Math.min(composer.scrollHeight, 160)}px`;
 	}
 
 	async function focusComposer() {
@@ -2343,7 +2342,10 @@
 				<div
 					bind:this={scroller}
 					onscroll={onScroll}
-					class="relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
+					class={cn(
+						'relative min-h-0 overflow-x-hidden overflow-y-auto',
+						composerMaximized ? 'hidden' : 'flex-1'
+					)}
 				>
 					<div
 						bind:this={transcript}
@@ -2382,18 +2384,14 @@
 							{#if messages.length === 0 && !activeTurn && group}
 								<!-- Empty state -->
 								<div class="my-auto flex flex-col items-center justify-center py-12 text-center">
-									<div class="flex items-center -space-x-2.5">
+									<div class="flex max-w-full flex-wrap justify-center">
 										{#each group.members.slice(0, 5) as member (member.name)}
-											<span
-												class="grid h-12 w-12 place-items-center rounded-full bg-muted/80 ring-2 ring-background"
-											>
-												<Bloub
-													mood="attentif"
-													size={36}
-													tight
-													color={colorOf(colorForAgent(member.name, member.agent_color))}
-												/>
-											</span>
+											<EmptyMascot
+												size={64}
+												color={colorOf(colorForAgent(member.name, member.agent_color))}
+											/>
+										{:else}
+											<EmptyMascot />
 										{/each}
 									</div>
 									<h2 class="mt-4 text-base font-semibold">{group.name}</h2>
@@ -2923,27 +2921,23 @@
 				</div>
 
 				<!-- Composer footer (no border-t divider, exact max-w-4xl & padding matching regular 1-on-1 chat) -->
-				<div class="shrink-0 px-2 py-2 sm:px-4 sm:py-3">
-					<div class="relative mx-auto w-full max-w-4xl space-y-2">
-						{#if !stickToBottom && messages.length > 0}
-							<button
-								type="button"
-								transition:fade={{ duration: 150 }}
-								onclick={() => scrollToBottom(true)}
-								title={t('myaaw.groups.scroll_bottom')}
-								aria-label={t('myaaw.groups.scroll_bottom')}
-								class="absolute right-1 -top-12 z-20 inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-2.5 text-muted-foreground shadow-md backdrop-blur-sm transition-colors hover:bg-muted hover:text-foreground"
-							>
-								{#if unreadBelowCount > 0}
-									<span
-										class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] leading-none font-semibold text-primary-foreground tabular-nums"
-									>
-										{unreadBelowCount > 99 ? '99+' : unreadBelowCount}
-									</span>
-								{/if}
-								<ArrowDown class="h-4 w-4" />
-							</button>
-						{/if}
+				<div
+					class={cn(
+						'px-2 pt-2 pb-2 sm:px-4 sm:pt-3 sm:pb-2',
+						composerMaximized ? 'flex min-h-0 flex-1 flex-col pt-3 sm:pt-4' : 'shrink-0'
+					)}
+				>
+					<div
+						class={cn(
+							'relative mx-auto w-full max-w-4xl space-y-2',
+							composerMaximized && 'flex min-h-0 flex-1 flex-col'
+						)}
+					>
+						<ScrollToBottomButton
+							visible={!stickToBottom && messages.length > 0 && !composerMaximized}
+							unreadCount={unreadBelowCount}
+							onclick={() => scrollToBottom(true)}
+						/>
 						<!-- Live run status / pause banner -->
 						{#if runState.running}
 							<div
@@ -3111,182 +3105,115 @@
 							</div>
 						{/if}
 
-						<!-- Rounded floating composer card (matching regular 1-on-1 chat) -->
-						<div
-							role="region"
-							aria-label={t('myaaw.groups.composer_placeholder')}
-							class={[
-								'rounded-2xl border bg-card shadow-sm transition-colors focus-within:border-ring/60 terminal:rounded-none frost-card',
-								dragOver ? 'border-ring ring-2 ring-ring/30' : ''
-							]}
-							ondragover={(event) => {
-								event.preventDefault();
-								dragOver = true;
-							}}
-							ondragleave={(event) => {
-								event.preventDefault();
-								dragOver = false;
-							}}
-							ondrop={(event) => {
-								event.preventDefault();
-								dragOver = false;
-								void addFiles(event.dataTransfer?.files);
-							}}
+						<!-- Shared floating composer (matching regular 1-on-1 chat, without model & approval) -->
+						<ChatComposer
+							bind:value={input}
+							bind:textarea={composer}
+							bind:fileInput
+							bind:maximized={composerMaximized}
+							bind:dragOver
+							placeholder={t('myaaw.groups.composer_placeholder')}
+							attachDisabled={pending.length >= MAX_IMAGES && pendingFiles.length >= MAX_FILES}
+							{canSend}
+							{sending}
+							{listening}
+							showProject={Boolean(workspaceAgent)}
+							workingDir={project.workingDir}
+							workingDirName={project.workingDirName}
+							hasGit={project.hasGit}
+							gitBranch={project.gitBranch}
+							terminalOpen={project.showingTerminal}
+							showTray={pending.length > 0 ||
+								pendingFiles.length > 0 ||
+								pendingQuotes.length > 0 ||
+								dragOver}
+							trayFullWidth={pendingQuotes.length > 0 || dragOver}
+							onProjectClick={handleComposerFolderClick}
+							onToggleTerminal={toggleProjectTerminal}
+							onFilesDrop={(files) => void addFiles(files)}
+							{onFileInput}
+							onInput={handleComposerInput}
+							onKeydown={handleComposerKeydown}
+							{onPaste}
+							onClick={updateMentionMenu}
+							onSend={() => void handleSend()}
+							onToggleSpeech={toggleSpeech}
 						>
-							{#if pending.length > 0}
-								<div class="flex flex-wrap gap-2 px-3 pt-3">
-									{#each pending as image (image.id)}
-										<div class="relative">
-											<img
-												src={image.dataUrl}
-												alt={image.name}
-												class="h-16 w-16 rounded-lg border object-cover"
-											/>
-											<button
-												type="button"
-												class="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
-												onclick={() => removePending(image.id)}
-												aria-label={t('myaaw.chat.remove_image')}
-												title={t('myaaw.chat.remove_image')}
-											>
-												<X class="h-3 w-3" />
-											</button>
-										</div>
-									{/each}
-								</div>
-							{/if}
+							{#snippet tray()}
+								{#if pending.length > 0}
+									<div class="flex flex-wrap items-center gap-2.5 p-2.5">
+										{#each pending as image (image.id)}
+											<div class="relative">
+												<img
+													src={image.dataUrl}
+													alt={image.name}
+													class="h-16 w-16 rounded-lg border object-cover"
+												/>
+												<button
+													type="button"
+													class="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
+													onclick={() => removePending(image.id)}
+													aria-label={t('myaaw.chat.remove_image')}
+													title={t('myaaw.chat.remove_image')}
+												>
+													<X class="h-3 w-3" />
+												</button>
+											</div>
+										{/each}
+									</div>
+								{/if}
 
-							{#if pendingFiles.length > 0}
-								<div class="flex flex-wrap gap-2 px-3 pt-3">
-									{#each pendingFiles as file (file.id)}
-										<div
-											class="flex max-w-[16rem] items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5"
-										>
-											<FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
-											<span class="min-w-0 flex-1 truncate text-xs">{file.name}</span>
-											<span class="shrink-0 text-[10px] text-muted-foreground">
-												{formatBytes(file.size)}
-											</span>
-											<button
-												type="button"
-												class="shrink-0 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
-												onclick={() => removePendingFile(file.id)}
-												aria-label={t('myaaw.chat.remove_image')}
-												title={t('myaaw.chat.remove_image')}
-											>
-												<X class="h-3 w-3" />
-											</button>
-										</div>
-									{/each}
-								</div>
-							{/if}
-
-							{#if dragOver}
-								<p class="px-4 pt-2 text-[11px] font-medium text-foreground">
-									{t('myaaw.chat.drop_files')}
-								</p>
-							{/if}
-
-							{#if pendingQuotes.length > 0}
-								<div class="px-3 pt-3" data-ask-quotes>
-									<AskQuoteList
-										quotes={pendingQuotes}
-										onremove={removeAskQuote}
-										onclear={clearAskQuotes}
-										onlocate={(quote) => void locateAskQuote(quote)}
-									/>
-								</div>
-							{/if}
-
-							<textarea
-								bind:this={composer}
-								bind:value={input}
-								oninput={handleComposerInput}
-								onkeydown={handleComposerKeydown}
-								onpaste={onPaste}
-								onclick={updateMentionMenu}
-								rows={1}
-								placeholder={t('myaaw.groups.composer_placeholder')}
-								class="max-h-40 min-h-11 w-full resize-none rounded-t-2xl bg-transparent px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground terminal:rounded-none sm:min-h-13 sm:px-4 sm:py-3"
-							></textarea>
-
-							<div
-								class="@container flex flex-wrap items-center justify-between gap-1 px-2 pb-1.5 sm:px-3 sm:pb-2"
-							>
-								<div class="flex min-w-0 items-center gap-1">
-									<input
-										bind:this={fileInput}
-										type="file"
-										accept="image/*,.txt,.md,.markdown,.csv,.tsv,.json,.xml,.yaml,.yml,.log,.rtf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp"
-										multiple
-										class="hidden"
-										onchange={onFileInput}
-									/>
-									<Button
-										type="button"
-										size="icon-sm"
-										variant="ghost"
-										class="shrink-0 rounded-full"
-										disabled={pending.length >= MAX_IMAGES && pendingFiles.length >= MAX_FILES}
-										onclick={() => fileInput?.click()}
-										aria-label={t('myaaw.chat.attach')}
-										aria-keyshortcuts="Control+Shift+F Meta+Shift+F"
-										title={`${t('myaaw.chat.attach')} (${formatShortcut('mod+shift+f')})`}
+								{#if pendingFiles.length > 0}
+									<div
+										class={cn(
+											'flex flex-wrap items-center gap-2 p-2.5',
+											pending.length > 0 && 'pt-0'
+										)}
 									>
-										<Paperclip class="h-4 w-4" />
-									</Button>
-									<Button
-										type="button"
-										size="icon-sm"
-										variant="ghost"
-										class={cn('shrink-0 rounded-full', listening && 'text-destructive')}
-										onclick={toggleSpeech}
-										aria-pressed={listening}
-										aria-label={listening
-											? t('myaaw.chat.speech_stop')
-											: t('myaaw.chat.speech_start')}
-										aria-keyshortcuts="Control+Shift+Space Meta+Shift+Space"
-										title={`${listening ? t('myaaw.chat.speech_stop') : t('myaaw.chat.speech_start')} (${formatShortcut('mod+shift+space')})`}
+										{#each pendingFiles as file (file.id)}
+											<div
+												class="flex max-w-[16rem] items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5"
+											>
+												<FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
+												<span class="min-w-0 flex-1 truncate text-xs">{file.name}</span>
+												<span class="shrink-0 text-[10px] text-muted-foreground">
+													{formatBytes(file.size)}
+												</span>
+												<button
+													type="button"
+													class="shrink-0 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+													onclick={() => removePendingFile(file.id)}
+													aria-label={t('myaaw.chat.remove_image')}
+													title={t('myaaw.chat.remove_image')}
+												>
+													<X class="h-3 w-3" />
+												</button>
+											</div>
+										{/each}
+									</div>
+								{/if}
+
+								{#if dragOver}
+									<p class="px-3.5 py-2 text-[11px] font-medium text-foreground">
+										{t('myaaw.chat.drop_files')}
+									</p>
+								{/if}
+
+								{#if pendingQuotes.length > 0}
+									<div
+										class={cn('p-2.5', (pending.length > 0 || pendingFiles.length > 0) && 'pt-0')}
+										data-ask-quotes
 									>
-										<Mic class={cn('h-4 w-4', listening && 'animate-pulse')} />
-									</Button>
-									{#if listening}
-										<span
-											class="hidden min-w-0 truncate text-[10px] text-muted-foreground sm:inline"
-										>
-											{t('myaaw.chat.speech_listening')}
-										</span>
-									{/if}
-									{#if workspaceAgent}
-										<ProjectComposerControls
-											workingDir={project.workingDir}
-											workingDirName={project.workingDirName}
-											hasGit={project.hasGit}
-											gitBranch={project.gitBranch}
-											terminalOpen={project.showingTerminal}
-											onFolderClick={handleComposerFolderClick}
-											onToggleTerminal={toggleProjectTerminal}
+										<AskQuoteList
+											quotes={pendingQuotes}
+											onremove={removeAskQuote}
+											onclear={clearAskQuotes}
+											onlocate={(quote) => void locateAskQuote(quote)}
 										/>
-									{/if}
-								</div>
-
-								<Button
-									type="button"
-									size="icon-sm"
-									class="shrink-0 rounded-full"
-									disabled={!canSend}
-									onclick={() => void handleSend()}
-									title={t('myaaw.chat.send')}
-									aria-label={t('myaaw.chat.send')}
-								>
-									{#if sending}
-										<Loader2 class="h-4 w-4 animate-spin" />
-									{:else}
-										<Send class="h-4 w-4" />
-									{/if}
-								</Button>
-							</div>
-						</div>
+									</div>
+								{/if}
+							{/snippet}
+						</ChatComposer>
 					</div>
 				</div>
 			</div>

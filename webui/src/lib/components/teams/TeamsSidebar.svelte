@@ -9,10 +9,17 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { toastStore } from '$lib/stores';
 	import { agentSelection } from '$lib/stores/selectedAgent.svelte';
+	import { preferences } from '$lib/stores/preferences.svelte';
 	import { TEAM_AGENT_DRAG_TYPE, teamsStore } from '$lib/stores/teams.svelte';
 
 	let { onClose }: { onClose: () => void } = $props();
 	const { t } = useTranslation();
+	// Same rule as the app layout: focus mode never shows the left app rail.
+	// When the rail is visible it already covers the agent pages, so the menu
+	// drops them like the bots list does.
+	const appRailVisible = $derived(
+		preferences.value.shellMode !== 'focus' && preferences.value.showAppNavRail
+	);
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
@@ -115,6 +122,7 @@
 							running={agent.running}
 							includeChatActions
 							includeServerControls
+							includeNavigation={!appRailVisible}
 							includeUtilityLinks
 							passAgentParam
 							onNavigate={onClose}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import {
@@ -879,7 +880,10 @@
 				{/if}
 			</div>
 		{:else}
-			<p class="mt-2 text-xs leading-relaxed text-muted-foreground">
+			<p
+				class="mt-2 flex flex-col items-center gap-2 text-center text-xs leading-relaxed text-muted-foreground"
+			>
+				<EmptyMascot size={64} />
 				{t('myaaw.teams.empty_selection_hint')}
 			</p>
 		{/if}

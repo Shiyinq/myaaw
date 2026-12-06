@@ -19,11 +19,12 @@
 		Square,
 		Users
 	} from 'lucide-svelte';
-	import { mode } from 'mode-watcher';
+	import { currentMascotColor } from '$lib/theme';
 	import type { BloubColor, BloubCycle, BloubMood } from '$lib/bloub';
 	import Bloub from '$lib/components/common/Bloub.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
+	import RunPreview from '$lib/components/landing/RunPreview.svelte';
 	import { groupAccent } from '$lib/components/groups/accent';
 	import {
 		mentionPillClass,
@@ -51,6 +52,7 @@
 
 	type GroupMode = 'autonomous' | 'all' | 'mention';
 	const GROUP_MODES: readonly GroupMode[] = ['autonomous', 'all', 'mention'];
+	const LOOP_NOTES = ['note_1', 'note_2', 'note_3'] as const;
 
 	let sectionEl: HTMLElement | null = $state(null);
 	let hoveredAgent = $state('');
@@ -59,11 +61,11 @@
 	let expandedThoughts = $state<Record<string, boolean>>({});
 	let expandedThoughtSteps = $state<Record<string, boolean>>({});
 
-	const GROUP_MENTION_TARGETS: MentionTarget[] = [
-		{ name: 'myaaw', color: 'encre' },
+	const mentionTargets: MentionTarget[] = $derived([
+		{ name: 'myaaw', color: currentMascotColor() },
 		{ name: 'myaadex', color: 'rouge' },
 		{ name: 'nightshift', color: 'rose' }
-	];
+	]);
 
 	interface DummyGroupMessage {
 		id: string;
@@ -89,7 +91,7 @@
 				{
 					id: 'all-myaaw',
 					sender: 'myaaw',
-					color: 'encre',
+					color: currentMascotColor(),
 					mood: 'heureux',
 					textKey: 'landing.fleet.group_demo.all_myaaw',
 					timeKey: 'landing.fleet.group_demo.time_1'
@@ -151,7 +153,7 @@
 			{
 				id: 'auto-myaaw',
 				sender: 'myaaw',
-				color: 'encre',
+				color: currentMascotColor(),
 				mood: 'heureux',
 				textKey: 'landing.fleet.group_demo.msg_myaaw',
 				timeKey: 'landing.fleet.group_demo.time_2'
@@ -201,7 +203,6 @@
 		return { mood: hovered ? 'heureux' : 'attentif' };
 	}
 
-	const dark = $derived(mode.current === 'dark');
 	const currentShellMode = $derived(
 		SHELL_MODES.find((item) => item.id === activeMode) ?? SHELL_MODES[0]
 	);
@@ -301,6 +302,20 @@
 						once: true
 					}
 				});
+
+				gsap.from('[data-fleet-loop]', {
+					y: 18,
+					opacity: 0,
+					duration: 0.58,
+					stagger: 0.09,
+					ease: 'power3.out',
+					clearProps: 'transform,opacity',
+					scrollTrigger: {
+						trigger: '[data-fleet-loop-wrap]',
+						start: 'top 84%',
+						once: true
+					}
+				});
 			}, sectionEl);
 		});
 
@@ -317,11 +332,11 @@
 	bind:this={sectionEl}
 	class="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28"
 >
-	<!-- Section 03 editorial header -->
+	<!-- Section 02 editorial header -->
 	<div class="mb-12">
 		<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
 			<div class="flex items-center gap-3">
-				<span class="landing-label text-primary">03</span>
+				<span class="landing-label text-primary">02</span>
 				<span class="landing-label text-muted-foreground">{t('landing.fleet.eyebrow')}</span>
 			</div>
 			<span
@@ -366,8 +381,8 @@
 			{@const running = isAgentRunning(agent)}
 			{@const streaming = isAgentStreaming(agent)}
 			{@const unreads = unreadState[agent.name] ?? 0}
-			{@const bloubColor = agent.color === 'encre' && dark ? 'orange' : agent.color}
-			{@const accent = groupAccent(agent.color)}
+			{@const bloubColor = agent.isDefault ? currentMascotColor() : agent.color}
+			{@const accent = groupAccent(bloubColor)}
 			{@const bloub = dummyBloubState(agent, isHovered)}
 			<article
 				data-fleet-card
@@ -598,7 +613,7 @@
 					<p>{t(`landing.fleet.group_modes.${groupMode}_desc`)}</p>
 					{#if groupMode === 'mention'}
 						<p class="text-[11px] text-muted-foreground">
-							{#each splitMentionSegments(t('landing.fleet.group_demo.mention_quiet_note'), GROUP_MENTION_TARGETS) as segment, idx (idx)}
+							{#each splitMentionSegments(t('landing.fleet.group_demo.mention_quiet_note'), mentionTargets) as segment, idx (idx)}
 								{#if segment.mention}
 									<span class={mentionPillClass(segment.mention.color, segment.mention.isAll)}
 										>{segment.text}</span
@@ -644,7 +659,7 @@
 							class="w-fit max-w-full rounded-2xl rounded-tr-sm bg-primary/10 px-3.5 py-2.5 text-xs leading-relaxed text-foreground ring-1 ring-primary/15 sm:text-sm"
 						>
 							<p class="whitespace-pre-wrap wrap-break-word">
-								{#each splitMentionSegments(t(GROUP_USER_TEXT_KEY), GROUP_MENTION_TARGETS) as segment, idx (idx)}
+								{#each splitMentionSegments(t(GROUP_USER_TEXT_KEY), mentionTargets) as segment, idx (idx)}
 									{#if segment.mention}
 										<span class={mentionPillClass(segment.mention.color, segment.mention.isAll)}
 											>{segment.text}</span
@@ -663,13 +678,12 @@
 					<!-- Left-aligned agent replies (matches real /app/groups/[id] chat UI) -->
 					{#each GROUP_MESSAGES as msg (msg.id)}
 						{@const accent = groupAccent(msg.color)}
-						{@const bloubColor = msg.color === 'encre' && dark ? 'orange' : msg.color}
 						{@const thoughtOpen = Boolean(expandedThoughts[msg.id])}
 						<div class="flex items-start gap-2.5">
 							<div
 								class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted/70 ring-1 ring-border/50"
 							>
-								<Bloub mood={msg.mood} size={24} tight color={bloubColor} />
+								<Bloub mood={msg.mood} size={24} tight color={msg.color} />
 							</div>
 
 							<div class="min-w-0 flex-1">
@@ -725,7 +739,7 @@
 									class="w-fit max-w-full rounded-2xl rounded-tl-sm border border-border/70 bg-card px-3.5 py-2.5 text-xs leading-relaxed text-foreground shadow-2xs sm:text-sm"
 								>
 									<p class="whitespace-pre-wrap wrap-break-word">
-										{#each splitMentionSegments(t(msg.textKey), GROUP_MENTION_TARGETS) as segment, idx (idx)}
+										{#each splitMentionSegments(t(msg.textKey), mentionTargets) as segment, idx (idx)}
 											{#if segment.mention}
 												<span class={mentionPillClass(segment.mention.color, segment.mention.isAll)}
 													>{segment.text}</span
@@ -963,7 +977,11 @@
 	<div class="mt-16 border-t border-border/60 pt-14">
 		<div class="mb-8 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
 			<div class="min-w-0">
-				<h3 class="text-2xl font-semibold tracking-tight text-foreground">
+				<div class="flex items-center gap-2 text-primary">
+					<Sparkles class="size-4 shrink-0" />
+					<span class="landing-label">{t('landing.capabilities.eyebrow')}</span>
+				</div>
+				<h3 class="mt-3 text-2xl font-semibold tracking-tight text-foreground">
 					{t('landing.capabilities.title')}
 				</h3>
 				<p class="mt-2 max-w-2xl text-sm text-muted-foreground">
@@ -1009,6 +1027,51 @@
 		<p class="mt-5 text-xs leading-relaxed text-muted-foreground">
 			{t('landing.capabilities.computer_note')}
 		</p>
+	</div>
+
+	<!-- How a run works: the loop & observability trajectory -->
+	<div
+		data-fleet-loop-wrap
+		class="mt-16 grid gap-8 border-t border-border/60 pt-14 lg:grid-cols-[0.95fr_1.05fr] lg:items-start lg:gap-10"
+	>
+		<div class="min-w-0">
+			<div data-fleet-loop class="flex items-center gap-2 text-primary">
+				<Brain class="size-4 shrink-0" />
+				<span class="landing-label">{t('landing.loop.index')}</span>
+			</div>
+			<h3
+				data-fleet-loop
+				class="mt-2.5 text-xl leading-snug font-bold tracking-tight text-foreground sm:text-2xl"
+			>
+				{t('landing.loop.title')}
+			</h3>
+			<p data-fleet-loop class="mt-2.5 text-sm leading-relaxed text-muted-foreground">
+				{t('landing.loop.body')}
+			</p>
+
+			<div class="mt-6 space-y-4">
+				{#each LOOP_NOTES as note, idx (note)}
+					<div
+						data-fleet-loop
+						class="flex gap-3.5 border-t border-border/50 pt-4 first:border-t-0 first:pt-0"
+					>
+						<span class="landing-mono mt-0.5 shrink-0 text-xs text-primary">0{idx + 1}</span>
+						<div class="min-w-0">
+							<h4 class="text-sm font-semibold text-foreground">
+								{t(`landing.loop.${note}_title`)}
+							</h4>
+							<p class="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-[13px]">
+								{t(`landing.loop.${note}_body`)}
+							</p>
+						</div>
+					</div>
+				{/each}
+			</div>
+		</div>
+
+		<div data-fleet-loop class="min-w-0">
+			<RunPreview />
+		</div>
 	</div>
 </section>
 

@@ -212,8 +212,8 @@ type SettingsPatch struct {
 func DefaultSettings() Settings {
 	return Settings{
 		Locale:          "en",
-		ThemeMode:       "system",
-		Theme:           "",
+		ThemeMode:       "dark",
+		Theme:           "myaaw",
 		Density:         "comfortable",
 		TextScale:       100,
 		ReduceMotion:    false,
@@ -356,6 +356,9 @@ func (s Settings) Normalize() Settings {
 	}
 
 	s.Theme = strings.TrimSpace(s.Theme)
+	if s.Theme == "siamese" {
+		s.Theme = "kremilu"
+	}
 	if len(s.Theme) > 64 {
 		s.Theme = ""
 	}

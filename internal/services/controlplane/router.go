@@ -112,6 +112,8 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 	app.Get("/capabilities", h.GetCapabilities)
 	app.Get("/runtimes", h.GetRuntimes)
 	app.Get("/runtimes/manage", h.GetManagedRuntimes)
+	app.Get("/runtimes/antigravity/usage", h.GetAntigravityUsage)
+	app.Get("/runtimes/codex/usage", h.GetCodexUsage)
 	app.Get("/runtimes/:id/manage", h.GetManagedRuntime)
 	app.Put("/runtimes/:id/defaults", h.SaveRuntimeDefaults)
 	app.Post("/runtimes/:id/install", h.InstallRuntime)

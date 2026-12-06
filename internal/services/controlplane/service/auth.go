@@ -296,7 +296,12 @@ func (s *AuthService) loadOrSeedSettings() error {
 	if err := json.Unmarshal([]byte(rawJSON), &patch); err != nil {
 		return fmt.Errorf("parse settings: %w", err)
 	}
-	s.creds.Settings = DefaultSettings().Apply(patch)
+	defaults := DefaultSettings()
+	// Older backups can store a plain mode without a named theme.
+	if patch.Theme == nil && patch.ThemeMode != nil {
+		defaults.Theme = ""
+	}
+	s.creds.Settings = defaults.Apply(patch)
 	return nil
 }
 

@@ -6,7 +6,14 @@ import { agentSelection } from '$lib/stores/selectedAgent.svelte';
 import { skillsStore } from '$lib/stores/skills.svelte';
 import { toolsStore } from '$lib/stores/tools.svelte';
 import { toastStore } from '$lib/stores/toast.svelte';
-import type { AgentConfig, SkillsResponse, ToolsView } from '$lib/types';
+import { loadRuntimeOptions } from '$lib/stores/runtimeOptions';
+import type { AgentConfig, RuntimeOptions, SkillsResponse, ToolsView } from '$lib/types';
+import {
+	formatRuntimeModelLabel,
+	formatRuntimeModelValue,
+	isExternalRuntimeType,
+	isToolAvailableForRuntime
+} from '$lib/utils/runtimeTools';
 
 export type TeamsNodeKind = 'user' | 'agent';
 
@@ -272,12 +279,45 @@ function countEnabledSkills(res: SkillsResponse | undefined): number {
 	return (res.skills ?? []).filter((item) => item.enabled).length;
 }
 
+function filterToolsForRuntime(
+	view: ToolsView | undefined,
+	external: boolean
+): ToolsView | undefined {
+	if (!view || !external) return view;
+	return {
+		...view,
+		builtin: (view.builtin ?? []).filter((item) => isToolAvailableForRuntime(item.name, true))
+	};
+}
+
+function isExternalRuntime(cfg: AgentConfig | undefined): boolean {
+	return Boolean(cfg?.runtime?.type && cfg.runtime.type !== 'myaaw');
+}
+
+/**
+ * External CLI runtimes often leave `runtime.model` empty (the CLI picks its own
+ * default). Mirror the DM chat composer: resolve the active model through
+ * GET /agents/:name/runtime/options (configured value first, then the live
+ * `models.current`) and prefer the option label.
+ */
+async function resolveExternalModelName(agent: string, cfg: AgentConfig): Promise<string> {
+	const configured = cfg.runtime?.model?.trim() || '';
+	let opts: RuntimeOptions | null = null;
+	try {
+		opts = await loadRuntimeOptions(agent);
+	} catch {
+		opts = null;
+	}
+	const value = configured || opts?.models.current?.trim() || '';
+	if (!value) return '';
+	return formatRuntimeModelLabel(value, opts?.models.options).replace(/^models\//, '');
+}
+
 function resolveModelName(cfg: AgentConfig | undefined): string {
 	if (!cfg) return '';
-	const isExternal = Boolean(cfg.runtime?.type && cfg.runtime.type !== 'myaaw');
-	if (isExternal) {
+	if (isExternalRuntime(cfg)) {
 		const raw = cfg.runtime?.model?.trim() || '';
-		return raw.replace(/^models\//, '');
+		return formatRuntimeModelValue(raw).replace(/^models\//, '');
 	}
 	const list = cfg.providers ?? [];
 	const active = list.find((p) => p.name === cfg.default_provider) ?? list[0];
@@ -309,12 +349,22 @@ async function ensureAgentCapabilities(agent: string, force = false): Promise<vo
 			skillsStore.fetchList(agent),
 			configApi.get(agent)
 		]);
-		const tools = toolsRes.status === 'fulfilled' ? toolsRes.value : existing?.tools;
+		const rawTools = toolsRes.status === 'fulfilled' ? toolsRes.value : existing?.tools;
 		const skills = skillsRes.status === 'fulfilled' ? skillsRes.value : existing?.skills;
-		const model =
+		// External CLI runtimes only receive Myaaw ecosystem tools through
+		// `myaaw mcp-bridge`; core coding tools are handled natively by the CLI.
+		// Mirror the Plugins page so counts and lists match what the agent gets.
+		const external =
 			configRes.status === 'fulfilled'
-				? resolveModelName(configRes.value)
-				: (existing?.model ?? '');
+				? isExternalRuntime(configRes.value)
+				: isExternalRuntimeType(agentSelection.agents.find((a) => a.name === agent)?.runtime_type);
+		const tools = filterToolsForRuntime(rawTools, external);
+		let model = existing?.model ?? '';
+		if (configRes.status === 'fulfilled') {
+			model = isExternalRuntime(configRes.value)
+				? await resolveExternalModelName(agent, configRes.value)
+				: resolveModelName(configRes.value);
+		}
 		const failedAll =
 			toolsRes.status === 'rejected' &&
 			skillsRes.status === 'rejected' &&

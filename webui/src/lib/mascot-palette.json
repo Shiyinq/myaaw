@@ -1,0 +1,74 @@
+{
+	"encre": {
+		"name": "Myaaw",
+		"coat": "#28314d",
+		"crown": "#535c81",
+		"shadow": "#182138"
+	},
+	"brun": {
+		"name": "Brumek",
+		"coat": "#956646",
+		"crown": "#c29770",
+		"shadow": "#593d31"
+	},
+	"rouge": {
+		"name": "Ruzai",
+		"coat": "#c44a50",
+		"crown": "#e78477",
+		"shadow": "#7b3346"
+	},
+	"orange": {
+		"name": "Jingko",
+		"coat": "#dc7838",
+		"crown": "#f2ab62",
+		"shadow": "#8b4932"
+	},
+	"ambre": {
+		"name": "Ambril",
+		"coat": "#d4a030",
+		"crown": "#f5cd65",
+		"shadow": "#8b622e"
+	},
+	"vert": {
+		"name": "Lumutri",
+		"coat": "#488955",
+		"crown": "#84b571",
+		"shadow": "#305b41"
+	},
+	"turquoise": {
+		"name": "Toskir",
+		"coat": "#349c9b",
+		"crown": "#7ccac0",
+		"shadow": "#276363"
+	},
+	"bleu": {
+		"name": "Nilaru",
+		"coat": "#447db9",
+		"crown": "#85b1dc",
+		"shadow": "#344e7a"
+	},
+	"violet": {
+		"name": "Ulvio",
+		"coat": "#8969ae",
+		"crown": "#ba9ed3",
+		"shadow": "#584374"
+	},
+	"rose": {
+		"name": "Rosumi",
+		"coat": "#c46d94",
+		"crown": "#e9aac1",
+		"shadow": "#864b6e"
+	},
+	"gris": {
+		"name": "Kelun",
+		"coat": "#828c98",
+		"crown": "#b4bec8",
+		"shadow": "#535d6d"
+	},
+	"creme": {
+		"name": "Kremilu",
+		"coat": "#e5caa0",
+		"crown": "#f4dfbd",
+		"shadow": "#a18064"
+	}
+}

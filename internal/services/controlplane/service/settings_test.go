@@ -10,6 +10,31 @@ import (
 func intPtr(v int) *int           { return &v }
 func floatPtr(v float64) *float64 { return &v }
 
+func TestLoadSavedAppearance(t *testing.T) {
+	auth, err := NewAuthServiceAt(filepath.Join(t.TempDir(), "controlplane.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer auth.Close()
+
+	for _, tc := range []struct{ saved, theme, mode string }{
+		{`{"locale":"id"}`, "myaaw", "dark"},
+		{`{"theme":"siamese","theme_mode":"light"}`, "kremilu", "light"},
+		{`{"theme":"","theme_mode":"system"}`, "", "system"},
+		{`{"theme_mode":"light"}`, "", "light"},
+	} {
+		if _, err := auth.db.DB().Exec("UPDATE settings SET data_json = ? WHERE id = 1", tc.saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := auth.loadOrSeedSettings(); err != nil {
+			t.Fatal(err)
+		}
+		if got := auth.Settings(); got.Theme != tc.theme || got.ThemeMode != tc.mode {
+			t.Errorf("loading %s gave %q (%s), want %q (%s)", tc.saved, got.Theme, got.ThemeMode, tc.theme, tc.mode)
+		}
+	}
+}
+
 func TestAuthServiceSeedsDefaultSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "controlplane.db")
 	auth, err := NewAuthServiceAt(path)
@@ -32,8 +57,11 @@ func TestAuthServiceSeedsDefaultSettings(t *testing.T) {
 	if err := json.Unmarshal([]byte(rawJSON), &stored); err != nil {
 		t.Fatalf("unmarshal settings: %v", err)
 	}
-	if stored["shell_mode"] != "bots" || stored["locale"] != "en" || stored["theme_mode"] != "system" || stored["show_connection_badge"] != false {
+	if stored["shell_mode"] != "bots" || stored["locale"] != "en" || stored["show_connection_badge"] != false {
 		t.Fatalf("unexpected persisted settings defaults: %#v", stored)
+	}
+	if stored["theme"] != "myaaw" || stored["theme_mode"] != "dark" {
+		t.Fatalf("unexpected default appearance: %v (%v)", stored["theme"], stored["theme_mode"])
 	}
 }
 
