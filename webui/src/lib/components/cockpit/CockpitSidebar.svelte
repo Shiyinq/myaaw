@@ -12,7 +12,7 @@
 		ShieldAlert
 	} from 'lucide-svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import KanbanProjectsList from '$lib/components/kanban/KanbanProjectsList.svelte';
 	import KanbanSidebar from '$lib/components/kanban/KanbanSidebar.svelte';
@@ -271,7 +271,7 @@
 					]}
 				>
 					<span class="relative grid size-7 shrink-0 place-items-center">
-						<Bloub mood="attentif" size={28} color={agent.color} />
+						<Myaaw mood="attentif" size={28} color={agent.color} />
 						<RuntimeBadge
 							runtimeType={agent.runtimeType}
 							runtimePreset={agent.runtimePreset}
@@ -368,7 +368,7 @@
 							]}
 						>
 							<span class="relative grid size-7 shrink-0 place-items-center">
-								<Bloub mood="attentif" size={28} color={agent.color} />
+								<Myaaw mood="attentif" size={28} color={agent.color} />
 								<RuntimeBadge
 									runtimeType={agent.runtimeType}
 									runtimePreset={agent.runtimePreset}
@@ -450,7 +450,7 @@
 						}}
 					>
 						<span class="relative inline-flex items-center justify-center">
-							<Bloub mood="attentif" size={26} tight color={colorOf(agent.agent_color)} />
+							<Myaaw mood="attentif" size={26} tight color={colorOf(agent.agent_color)} />
 							<RuntimeBadge
 								runtimeType={agent.runtime_type}
 								runtimePreset={agent.runtime_preset}

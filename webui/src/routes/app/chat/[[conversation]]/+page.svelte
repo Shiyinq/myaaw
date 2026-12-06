@@ -85,7 +85,7 @@
 	import SpeakButton from '$lib/components/common/SpeakButton.svelte';
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
 	import Logo from '$lib/components/common/Logo.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { colorOf, mascotSrc, type BloubCycle, type BloubMood } from '$lib/bloub';
 	import { Button } from '$lib/components/ui/button';
@@ -4822,7 +4822,7 @@
 									: t('myaaw.chat.history_show')}
 								title={historyOpen ? t('myaaw.chat.history_hide') : t('myaaw.chat.history_show')}
 							>
-								<Bloub
+								<Myaaw
 									framing="full"
 									mood={markMood}
 									cycle={markCycle}
@@ -4838,7 +4838,7 @@
 									{#snippet fallback()}
 										<Logo class="h-16 w-16 text-primary" />
 									{/snippet}
-								</Bloub>
+								</Myaaw>
 								<span
 									class="mt-1 rounded-full border bg-card/90 px-2.5 py-0.5 text-xs font-semibold shadow-sm backdrop-blur"
 								>
@@ -4894,7 +4894,7 @@
 									<ChatMessagesSkeleton label={t('myaaw.chat.loading')} />
 								{:else if items.length === 0}
 									<div class="flex flex-col items-center">
-										<Bloub
+										<Myaaw
 											framing="full"
 											mood={hovering ? hoverMood : 'neutre'}
 											cycle={hovering ? undefined : 'idle2'}
@@ -4949,7 +4949,7 @@
 												>
 													{#if group.running}
 														{#if preferences.value.showRunMascot}
-															<Bloub mood={groupMood(group)} size={18} color={markColor} />
+															<Myaaw mood={groupMood(group)} size={18} color={markColor} />
 														{/if}
 													{:else}
 														<Clock class="h-3.5 w-3.5 shrink-0" />
@@ -5009,7 +5009,7 @@
 																	aria-expanded={phaseOpen}
 																>
 																	{#if phaseGroup.running && preferences.value.showRunMascot}
-																		<Bloub
+																		<Myaaw
 																			mood={groupMood(phaseGroup)}
 																			size={18}
 																			color={markColor}
@@ -5421,7 +5421,7 @@
 									<!-- The first token can take a while; show that the run started. -->
 									<div class="flex items-center gap-2 px-1 py-1 text-xs text-muted-foreground">
 										{#if focusMode && preferences.value.showRunMascot}
-											<Bloub mood={bloubMood} size={20} color={markColor} />
+											<Myaaw mood={bloubMood} size={20} color={markColor} />
 										{:else}
 											<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
 										{/if}

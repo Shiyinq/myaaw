@@ -66,7 +66,7 @@
 	import FocusTabBar from '$lib/components/focus/FocusTabBar.svelte';
 	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
 	import MiniRail from '$lib/components/app/MiniRail.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import ShortcutHelp from '$lib/components/app/ShortcutHelp.svelte';
 	import KeyboardHints from '$lib/components/app/KeyboardHints.svelte';
@@ -917,7 +917,7 @@
 				onclick={() => (drawerOpen = true)}
 				aria-label={t('myaaw.sidebar.open')}
 			>
-				<Bloub mood="attentif" size={28} eager color={agentSelection.color} />
+				<Myaaw mood="attentif" size={28} eager color={agentSelection.color} />
 			</Button>
 		{/if}
 		<header
@@ -940,7 +940,7 @@
 				     chat screen already floats its own mark. -->
 				{#if focusMode}
 					{#if !isChat}
-						<Bloub
+						<Myaaw
 							mood="attentif"
 							size={32}
 							eager
@@ -958,7 +958,7 @@
 						aria-label={t('myaaw.sidebar.open')}
 						aria-keyshortcuts="Control+\\ Meta+\\"
 					>
-						<Bloub mood="attentif" size={32} eager color={agentSelection.color} />
+						<Myaaw mood="attentif" size={32} eager color={agentSelection.color} />
 					</Button>
 				{/if}
 				<div

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Clock, Layers, MessagesSquare, Puzzle } from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import { agentSelection } from '$lib/stores';
 	import AccountMenu from '$lib/components/app/AccountMenu.svelte';
 	import FocusMoreMenu from '$lib/components/focus/FocusMoreMenu.svelte';
@@ -39,7 +39,7 @@
 			title={t('myaaw.focus.rail_brand')}
 			aria-label={t('myaaw.focus.rail_brand')}
 		>
-			<Bloub
+			<Myaaw
 				mood="attentif"
 				cycle={agentSelection.current && !agentSelection.current.running ? 'sleep' : undefined}
 				size={40}

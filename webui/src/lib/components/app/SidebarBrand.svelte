@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { PanelLeft, X } from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import { agentSelection, sidebar } from '$lib/stores';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 
@@ -36,7 +36,7 @@
 				: 'translate-x-0 scale-100'}"
 			data-brand-logo
 		>
-			<Bloub mood="attentif" size={48} color={agentSelection.color} />
+			<Myaaw mood="attentif" size={48} color={agentSelection.color} />
 		</div>
 		<div
 			class={[

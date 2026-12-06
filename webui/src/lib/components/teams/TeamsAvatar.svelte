@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { UserRound } from 'lucide-svelte';
 	import { colorOf, type BloubCycle, type BloubMood } from '$lib/bloub';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import type { AgentWorkStatus } from './activity';
 	import type { TeamsNode } from '$lib/stores/teams.svelte';
@@ -42,7 +42,7 @@
 			<UserRound style={`width:${iconSize}px;height:${iconSize}px;`} />
 		</span>
 	{:else}
-		<Bloub
+		<Myaaw
 			mood={mascotMotion.mood}
 			cycle={mascotMotion.cycle}
 			{size}

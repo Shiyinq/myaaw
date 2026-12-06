@@ -25,7 +25,7 @@
 		Users,
 		X
 	} from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
 	import TopBarButton from '$lib/components/app/TopBarButton.svelte';
@@ -545,7 +545,7 @@
 										accent.softBg
 									]}
 								>
-									<Bloub
+									<Myaaw
 										mood={isStreaming(bot.name) ? 'attentif' : 'heureux'}
 										cycle={isStreaming(bot.name) ? 'loading' : undefined}
 										size={34}
@@ -567,7 +567,7 @@
 						<div
 							class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-muted/70 ring-1 ring-border/50"
 						>
-							<Bloub mood="somnolent" size={38} eager tight />
+							<Myaaw mood="somnolent" size={38} eager tight />
 						</div>
 					{/if}
 
@@ -1024,7 +1024,7 @@
 									accent.ring
 								]}
 							>
-								<Bloub
+								<Myaaw
 									mood={approvals > 0 ? 'surpris' : unreads > 0 ? 'excite' : 'attentif'}
 									size={44}
 									tight
@@ -1041,7 +1041,7 @@
 												groupAccent(member.agent_color).softBg
 											]}
 										>
-											<Bloub mood="attentif" size={24} tight color={colorOf(member.agent_color)} />
+											<Myaaw mood="attentif" size={24} tight color={colorOf(member.agent_color)} />
 										</span>
 									{/each}
 									{#if grp.members.length > 3}
@@ -1138,7 +1138,7 @@
 										groupAccent(member.agent_color).softBg
 									]}
 								>
-									<Bloub mood="attentif" size={22} tight color={colorOf(member.agent_color)} />
+									<Myaaw mood="attentif" size={22} tight color={colorOf(member.agent_color)} />
 								</span>
 							{/each}
 							{#if grp.members.length > 3}
@@ -1228,7 +1228,7 @@
 							groupAccent(member.agent_color).softBg
 						]}
 					>
-						<Bloub mood="attentif" size={22} tight color={colorOf(member.agent_color)} />
+						<Myaaw mood="attentif" size={22} tight color={colorOf(member.agent_color)} />
 					</span>
 				{/each}
 			{:else}
@@ -1326,7 +1326,7 @@
 							accent.ring
 						]}
 					>
-						<Bloub
+						<Myaaw
 							mood={bloub.mood}
 							cycle={bloub.cycle}
 							size={44}
@@ -1520,7 +1520,7 @@
 					accent.ring
 				]}
 			>
-				<Bloub
+				<Myaaw
 					mood={bloub.mood}
 					cycle={bloub.cycle}
 					size={32}

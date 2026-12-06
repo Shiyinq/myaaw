@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { Brain, Cable, KeyRound, ShieldCheck, Terminal } from 'lucide-svelte';
 	import { currentMascotColor } from '$lib/theme';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { isReducedMotion, loadGsap, motionButton, motionCard } from '$lib/landing/motion';
@@ -164,7 +164,7 @@
 							<span
 								class="mt-0.5 grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs"
 							>
-								<Bloub mood="attentif" size={26} tight color={currentMascotColor()} />
+								<Myaaw mood="attentif" size={26} tight color={currentMascotColor()} />
 							</span>
 						{:else}
 							<RuntimeBadge

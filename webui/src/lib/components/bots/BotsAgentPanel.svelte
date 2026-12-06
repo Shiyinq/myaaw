@@ -30,7 +30,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import ConversationList from '$lib/components/app/ConversationList.svelte';
 	import { ProjectHistoryList } from '$lib/components/workspace';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import { resolveAgentActivity } from '$lib/components/teams/activity';
 	import { colorOf, type BloubCycle, type BloubMood } from '$lib/bloub';
 	import { contextStore } from '$lib/stores/context.svelte';
@@ -315,7 +315,7 @@
 			<X class="h-4 w-4" />
 		</Button>
 
-		<Bloub
+		<Myaaw
 			mood={heroMotion.mood}
 			cycle={heroMotion.cycle}
 			size={64}
@@ -326,7 +326,7 @@
 			{#snippet fallback()}
 				{initial}
 			{/snippet}
-		</Bloub>
+		</Myaaw>
 		<p class="max-w-full truncate text-sm font-semibold">{agent}</p>
 		{#if statusAgent !== agent}
 			<AgentPanelSkeleton section="status" />

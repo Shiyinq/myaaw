@@ -18,7 +18,7 @@
 	import FocusHome from '$lib/components/focus/FocusHome.svelte';
 	import BotsHome from '$lib/components/bots/BotsHome.svelte';
 	import EmptyState from '$lib/components/common/EmptyState.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import { colorOf } from '$lib/bloub';
 	import BackupsPanel from '$lib/components/backup/BackupsPanel.svelte';
 	import { Badge } from '$lib/components/ui/badge';
@@ -333,7 +333,7 @@
 									onclick={() => openChat(agent.name)}
 									title={t('myaaw.home.open_chat')}
 								>
-									<Bloub
+									<Myaaw
 										mood="attentif"
 										cycle={agent.running ? undefined : 'sleep'}
 										size={40}

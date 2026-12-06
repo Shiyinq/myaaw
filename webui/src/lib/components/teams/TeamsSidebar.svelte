@@ -2,7 +2,7 @@
 	import { GripVertical, MoreHorizontal } from 'lucide-svelte';
 	import AgentMoreMenuItems from '$lib/components/app/AgentMoreMenuItems.svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import { resolveAgentActivity } from './activity';
 	import { colorOf } from '$lib/bloub';
@@ -57,7 +57,7 @@
 					}}
 				>
 					<span class="relative shrink-0">
-						<Bloub mood="attentif" size={28} color={colorOf(agent.agent_color)} />
+						<Myaaw mood="attentif" size={28} color={colorOf(agent.agent_color)} />
 						<RuntimeBadge
 							runtimeType={agent.runtime_type}
 							runtimePreset={agent.runtime_preset}

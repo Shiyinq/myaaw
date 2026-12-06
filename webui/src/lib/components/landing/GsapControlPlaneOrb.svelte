@@ -13,7 +13,7 @@
 		Users
 	} from 'lucide-svelte';
 	import type { BloubMood } from '$lib/bloub';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import { locale } from '$lib/i18n';
 	import { createReducedMotionState, loadGsap, motionButton, motionPop } from '$lib/landing/motion';
 	import { landingScroll } from '$lib/landing/smoothScroll.svelte';
@@ -624,7 +624,7 @@
 								<span
 									class="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/12 text-primary"
 								>
-									<Bloub mood={coreMood} color={currentMascotColor()} size={20} tight />
+									<Myaaw mood={coreMood} color={currentMascotColor()} size={20} tight />
 								</span>
 							{/if}
 							<span class="truncate text-sm font-semibold text-foreground">{readoutTitle}</span>
@@ -923,7 +923,7 @@
 							selectedId === 'core' && 'ring-primary/65 ring-2'
 						)}
 					>
-						<Bloub mood={coreMood} color={currentMascotColor()} size={54} fade eager tight />
+						<Myaaw mood={coreMood} color={currentMascotColor()} size={54} fade eager tight />
 						<span
 							class="text-muted-foreground font-mono text-[9px] font-semibold tracking-wider uppercase"
 						>

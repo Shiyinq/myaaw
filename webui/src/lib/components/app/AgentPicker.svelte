@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { ChevronDown } from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { colorOf } from '$lib/bloub';
 	import { agentSelection } from '$lib/stores';
@@ -47,7 +47,7 @@
 		<AgentPickerSkeleton {compact} />
 	{:else}
 		<div class="flex items-center gap-2 md:hidden">
-			<Bloub mood="attentif" size={26} color={currentColor} class="shrink-0" />
+			<Myaaw mood="attentif" size={26} color={currentColor} class="shrink-0" />
 			<select
 				value={agentSelection.selected}
 				onchange={(event) => select(event.currentTarget.value)}
@@ -79,7 +79,7 @@
 						]}
 						aria-label={t('myaaw.agent.label')}
 					>
-						<Bloub mood="attentif" size={22} color={currentColor} class="shrink-0" />
+						<Myaaw mood="attentif" size={22} color={currentColor} class="shrink-0" />
 						<span
 							class="min-w-0 flex-1 truncate transition-all duration-200 {compact
 								? 'max-w-0 opacity-0 delay-0'
@@ -98,7 +98,7 @@
 			<DropdownMenu.Content align="start" class="w-56">
 				{#each agentSelection.agents as agent (agent.name)}
 					<DropdownMenu.Item onclick={() => select(agent.name)} class="gap-2">
-						<Bloub mood="attentif" size={22} color={colorOf(agent.agent_color)} class="shrink-0" />
+						<Myaaw mood="attentif" size={22} color={colorOf(agent.agent_color)} class="shrink-0" />
 						<span class="truncate">{agent.name}</span>
 						{#if agent.default}
 							<span class="ml-auto shrink-0 text-[10px] text-muted-foreground">

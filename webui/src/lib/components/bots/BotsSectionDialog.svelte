@@ -5,7 +5,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import { groupAccent } from '$lib/components/groups/accent';
 	import { colorOf } from '$lib/bloub';
@@ -279,7 +279,7 @@
 												<span
 													class="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted/60 ring-1 ring-border/40"
 												>
-													<Bloub
+													<Myaaw
 														mood="attentif"
 														size={26}
 														tight

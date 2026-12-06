@@ -31,7 +31,7 @@
 	} from 'lucide-svelte';
 	import AgentMoreMenuItems from '$lib/components/app/AgentMoreMenuItems.svelte';
 	import BotsSectionDialog from '$lib/components/bots/BotsSectionDialog.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import MascotProfile from '$lib/components/common/MascotProfile.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
@@ -1029,13 +1029,13 @@
 				class="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-muted/60 ring-1 ring-border/40"
 			>
 				{#if !bot.running}
-					<Bloub mood="attentif" cycle="sleep" size={30} color={colorOf(bot.agent_color)} />
+					<Myaaw mood="attentif" cycle="sleep" size={30} color={colorOf(bot.agent_color)} />
 				{:else if approvals > 0}
-					<Bloub mood="attentif" cycle="notification" size={30} color={colorOf(bot.agent_color)} />
+					<Myaaw mood="attentif" cycle="notification" size={30} color={colorOf(bot.agent_color)} />
 				{:else if streaming}
-					<Bloub mood="typing" size={30} color={colorOf(bot.agent_color)} />
+					<Myaaw mood="typing" size={30} color={colorOf(bot.agent_color)} />
 				{:else}
-					<Bloub mood="attentif" cycle="idle" size={30} color={colorOf(bot.agent_color)} />
+					<Myaaw mood="attentif" cycle="idle" size={30} color={colorOf(bot.agent_color)} />
 				{/if}
 				<RuntimeBadge runtimeType={bot.runtime_type} runtimePreset={bot.runtime_preset} />
 				{#if busy}
@@ -1449,13 +1449,13 @@
 			{/if}
 			<span class="relative inline-flex items-center justify-center">
 				{#if !bot.running}
-					<Bloub mood="attentif" cycle="sleep" size={28} color={colorOf(bot.agent_color)} />
+					<Myaaw mood="attentif" cycle="sleep" size={28} color={colorOf(bot.agent_color)} />
 				{:else if approvals > 0}
-					<Bloub mood="attentif" cycle="notification" size={28} color={colorOf(bot.agent_color)} />
+					<Myaaw mood="attentif" cycle="notification" size={28} color={colorOf(bot.agent_color)} />
 				{:else if streaming}
-					<Bloub mood="typing" size={28} color={colorOf(bot.agent_color)} />
+					<Myaaw mood="typing" size={28} color={colorOf(bot.agent_color)} />
 				{:else}
-					<Bloub mood="attentif" cycle="idle" size={28} color={colorOf(bot.agent_color)} />
+					<Myaaw mood="attentif" cycle="idle" size={28} color={colorOf(bot.agent_color)} />
 				{/if}
 				<RuntimeBadge
 					runtimeType={bot.runtime_type}
