@@ -15,6 +15,9 @@ node scripts/mascot/export.mjs
 # Only Myaaw's browser tab, Apple touch, and app icons
 node scripts/mascot/export.mjs --brand
 
+# Crop the raised-paw and sitting paintings into profile pictures for all twelve cats
+node scripts/mascot/export.mjs --profiles
+
 # Every movement and the portrait for Nilaru, the blue cat
 node scripts/mascot/export.mjs bleu
 
@@ -46,6 +49,7 @@ The expressive reactions use the keys `cry`, `angry`, `wow`, and `love`. Run `no
 | iOS Home Screen | `webui/static/apple-touch-icon.png` (180 px, opaque) |
 | Installed PWA | `webui/static/logo-192x192.png` and `logo-512x512.png` for ordinary icons. The `logo-maskable-192x192.png` and `logo-maskable-512x512.png` variants leave room around the ears and paw for launcher masks. [Web app manifest](../../webui/static/manifest.webmanifest) |
 | Family sheet with character names | `docs/images/mascot/myaaw-family.png` |
+| Painted profile pictures | 512 × 512 transparent PNGs in one folder. Seated portraits use the base filename (e.g. `myaaw.png`), and waving portraits add `-waved` (e.g. `myaaw-waved.png`). [Profile pictures](../../docs/images/mascot/profile/) |
 | Static profile used in the bot list | `webui/static/myaaw-mascot/<color>/profile.svg` |
 | Bundled main portrait for the logo fallback | `webui/src/lib/images/myaaw-profile.svg` (generated with the `encre` portrait) |
 | Static poses for reduced motion | `still.svg#<movement>` in the full-body or head-only GIF directory |

@@ -24,14 +24,16 @@ import {
 const output = fileURLToPath(
   new URL("../../webui/static/myaaw-mascot/", import.meta.url),
 );
-const gallery = fileURLToPath(
-  new URL("../../docs/images/mascot/myaaw-family.png", import.meta.url),
+const paintings = fileURLToPath(
+  new URL("../../docs/images/mascot/", import.meta.url),
 );
 const [colorKey, motionKey] = process.argv.slice(2);
 const brandOnly = colorKey === "--brand" && !motionKey;
+const profilesOnly = colorKey === "--profiles" && !motionKey;
 const selected = cats.filter(([key]) => !colorKey || key === colorKey);
 if (
   !brandOnly &&
+  !profilesOnly &&
   (!selected.length || (motionKey && !Object.hasOwn(motions, motionKey)))
 ) {
   throw new Error("Unknown mascot color or motion.");
@@ -114,7 +116,47 @@ function familySheet() {
 		<text x="33" y="47" font-family="Arial" font-size="34" font-weight="bold" fill="#322d36">The Myaaw Family</text>${cells}`;
   const source = join(temp, "family.svg");
   writeFileSync(source, svg(width, height, `0 0 ${width} ${height}`, page));
-  execFileSync("magick", [source, "-depth", "8", "-strip", gallery]);
+  execFileSync("magick", [
+    source,
+    "-depth",
+    "8",
+    "-strip",
+    join(paintings, "myaaw-family.png"),
+  ]);
+}
+
+function exportPaintedProfiles() {
+  const profileDir = join(paintings, "profile");
+  mkdirSync(profileDir, { recursive: true });
+  // Frame the face on the 1254px master canvas, extending above the ear to
+  // leave headroom when the square portrait is displayed in a circular mask.
+  for (const [pose, frame, suffix] of [
+    ["", "840x840+378-138", "-waved"],
+    ["sitting", "820x820+365-135", ""],
+  ]) {
+    const sourceDir = join(paintings, pose);
+    for (const [key, name] of cats) {
+      const stem = key === "encre" ? "myaaw" : `myaaw-${name.toLowerCase()}`;
+      execFileSync("magick", [
+        join(sourceDir, `${stem}.png`),
+        "-resize",
+        "1254x1254",
+        "-background",
+        "none",
+        "-gravity",
+        "NorthWest",
+        "-extent",
+        frame,
+        "+repage",
+        "-resize",
+        "512x512",
+        "-depth",
+        "8",
+        "-strip",
+        `PNG32:${join(profileDir, `${stem}${suffix}.png`)}`,
+      ]);
+    }
+  }
 }
 
 function exportBrand() {
@@ -160,6 +202,7 @@ function exportBrand() {
 }
 
 try {
+  if (profilesOnly || !colorKey) exportPaintedProfiles();
   if (brandOnly || !colorKey) exportBrand();
   for (const cat of selected) {
     const dir = join(output, cat[0]);

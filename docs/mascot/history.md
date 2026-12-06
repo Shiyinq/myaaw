@@ -31,3 +31,5 @@ The dashboard stopped shipping the Bloub animation collection and the archived s
 The full-body thinking animation gained a bent foreleg that rests under the chin. In the typing animation, both paws now reach a level keyboard. A ringing bell marks notifications, and three floating Zs mark sleep, in both the full-body and head-only GIFs. [Movement library](mascot-brief.md#movement-library)
 
 All twelve cats gained a seated pose with both front paws on the ground. Each coat has a full-size painting, two animated framings, and a standalone full-body SVG of the resting pose. [Seated paintings](../images/mascot/sitting/) · [Myaaw’s seated SVG](../../webui/static/myaaw-mascot/encre/still-sitting.svg)
+
+The painted portraits pair each cat’s seated and waving poses in a single folder. The seated crop keeps the character’s base filename. Its waving companion adds `-waved` before the extension. [Myaaw seated](../images/mascot/profile/myaaw.png) · [Myaaw waving](../images/mascot/profile/myaaw-waved.png)

@@ -156,6 +156,8 @@ Open the two GIFs side by side to check the gesture. Full-body GIFs go in `webui
 
 > Myaaw is my project’s mascot. The original PNG illustration and its color variants were generated with OpenAI ImageGen under my art direction.
 
+Each cat has two painted profile pictures cropped from the original illustrations. The square, transparent 512 × 512 portraits leave room for a circular crop around the ears, whiskers, and raised paw. Both poses share one folder. The seated portrait uses the base filename, such as `myaaw-nilaru.png`, and the waving portrait adds `-waved`, as in `myaaw-nilaru-waved.png`. Run `node scripts/mascot/export.mjs --profiles` to rebuild the collection. [Profile pictures](../images/mascot/profile/)
+
 For each color edition, use the original transparent PNG as the reference and change the coat, crown, and shadow to the character's palette. Preserve the pose, golden eyes, cream markings, folded ear, tail notch, and paper texture. The family table links the raised-paw paintings. Each cat also has a seated painting with both forepaws resting together, saved under the same filename in the sitting collection. [Sitting paintings](../images/mascot/sitting/)
 
 <details>
