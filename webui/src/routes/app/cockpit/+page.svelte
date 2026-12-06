@@ -174,10 +174,10 @@
 	});
 </script>
 
-<div class="mx-auto w-full max-w-6xl space-y-6 pb-8">
+<div class="@container mx-auto w-full max-w-6xl space-y-6 pb-8">
 	<!-- Hero banner -->
-	<section class="relative overflow-hidden rounded-2xl border bg-card p-5 shadow-xs sm:p-6">
-		<div class="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+	<section class="relative overflow-hidden rounded-2xl border bg-card p-5 shadow-xs @lg:p-6">
+		<div class="flex flex-col gap-5 @2xl:flex-row @2xl:items-center @2xl:justify-between">
 			<div class="flex min-w-0 items-center gap-4">
 				<span
 					class="grid size-14 shrink-0 place-items-center rounded-2xl bg-muted/60 ring-1 ring-border/50"
@@ -185,7 +185,7 @@
 					<Bloub mood="attentif" size={44} color={agentSelection.color} />
 				</span>
 				<div class="min-w-0">
-					<h2 class="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+					<h2 class="text-xl font-semibold tracking-tight text-foreground @lg:text-2xl">
 						{t('myaaw.cockpit.hero_title')}
 					</h2>
 					<p class="mt-1 text-sm text-muted-foreground">
@@ -194,7 +194,7 @@
 				</div>
 			</div>
 
-			<div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+			<div class="flex flex-wrap items-center gap-2 @2xl:shrink-0">
 				<a
 					href="/app/cockpit/teams"
 					class="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3.5 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-muted"
@@ -213,7 +213,7 @@
 		</div>
 
 		<!-- Live KPI metrics -->
-		<div class="mt-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+		<div class="mt-5 grid gap-2.5 @xs:grid-cols-2 @2xl:grid-cols-4">
 			<div class="rounded-xl border bg-muted/25 px-3.5 py-3">
 				<p class="text-[11px] font-medium text-muted-foreground">
 					{t('myaaw.cockpit.stat_agents')}
@@ -371,9 +371,9 @@
 	{/if}
 
 	<!-- Main 2-column grid -->
-	<div class="grid gap-5 lg:grid-cols-12">
+	<div class="grid gap-5 @4xl:grid-cols-12">
 		<!-- Left column: Kanban projects & active work -->
-		<div class="min-w-0 space-y-5 lg:col-span-7">
+		<div class="min-w-0 space-y-5 @4xl:col-span-7">
 			<!-- Kanban projects -->
 			<section class="rounded-2xl border bg-card p-5 shadow-xs">
 				<div class="flex items-center justify-between gap-2">
@@ -525,7 +525,7 @@
 		</div>
 
 		<!-- Right column: Teams delegation summary + Registered agents -->
-		<div class="min-w-0 space-y-5 lg:col-span-5">
+		<div class="min-w-0 space-y-5 @4xl:col-span-5">
 			<!-- Delegation map preview -->
 			<section class="rounded-2xl border bg-card p-5 shadow-xs">
 				<div class="flex items-center justify-between gap-2">
