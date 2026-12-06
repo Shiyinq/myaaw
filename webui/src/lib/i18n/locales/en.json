@@ -167,6 +167,20 @@
 				"resets_soon": "Resets soon",
 				"disabled": "Paused (weekly limit reached)",
 				"ring_legend": "Outer: 5h · Inner: Weekly"
+			},
+			"codex_usage": {
+				"title": "Codex Usage",
+				"refresh": "Refresh Codex usage",
+				"plan_source": "{plan} plan",
+				"weekly_limit": "Weekly limit",
+				"five_hour_limit": "5h limit",
+				"percent_left": "{pct}% left",
+				"resets_in": "Resets in {time}",
+				"resets_soon": "Resets soon",
+				"credits": "Credits",
+				"credits_unlimited": "Unlimited",
+				"credits_balance": "{balance} credits",
+				"ring_legend_dual": "Outer: {outer} · Inner: {inner}"
 			}
 		},
 		"cockpit": {

@@ -167,6 +167,20 @@
 				"resets_soon": "Segera reset",
 				"disabled": "Dijeda (batas mingguan tercapai)",
 				"ring_legend": "Luar: 5 jam · Dalam: Mingguan"
+			},
+			"codex_usage": {
+				"title": "Penggunaan Codex",
+				"refresh": "Muat ulang penggunaan Codex",
+				"plan_source": "Paket {plan}",
+				"weekly_limit": "Batas mingguan",
+				"five_hour_limit": "Batas 5 jam",
+				"percent_left": "Sisa {pct}%",
+				"resets_in": "Reset dalam {time}",
+				"resets_soon": "Segera reset",
+				"credits": "Kredit",
+				"credits_unlimited": "Tak terbatas",
+				"credits_balance": "{balance} kredit",
+				"ring_legend_dual": "Luar: {outer} · Dalam: {inner}"
 			}
 		},
 		"cockpit": {

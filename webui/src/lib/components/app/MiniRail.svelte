@@ -16,6 +16,7 @@
 	} from 'lucide-svelte';
 	import AboutDialog from '$lib/components/app/AboutDialog.svelte';
 	import AntigravityUsageRail from '$lib/components/app/AntigravityUsageRail.svelte';
+	import CodexUsageRail from '$lib/components/app/CodexUsageRail.svelte';
 	import {
 		agentWorkspaceLinks,
 		agentConfigureMenu,
@@ -210,6 +211,7 @@
 	</div>
 
 	<div class="mt-auto flex shrink-0 flex-col items-center gap-1.5">
+		<CodexUsageRail />
 		<AntigravityUsageRail />
 
 		<button

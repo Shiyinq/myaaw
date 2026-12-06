@@ -12,6 +12,7 @@
 	} from 'lucide-svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import AntigravityUsageRail from '$lib/components/app/AntigravityUsageRail.svelte';
+	import CodexUsageRail from '$lib/components/app/CodexUsageRail.svelte';
 	import ModelIcon from '$lib/components/common/ModelIcon.svelte';
 	import { capabilityFor, type ModelGroup } from '$lib/stores/modelCatalog';
 	import type {
@@ -288,6 +289,8 @@
 			variant="composer"
 			activeModel={`${runtimeConfig?.model || runtimeOptions?.models.current || ''} ${activeExternalModelLabel}`}
 		/>
+	{:else if runtimeConfig?.preset === 'codex'}
+		<CodexUsageRail variant="composer" />
 	{/if}
 	<DropdownMenu.Root
 		bind:open

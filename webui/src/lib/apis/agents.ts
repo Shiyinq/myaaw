@@ -6,6 +6,7 @@ import type {
 	AntigravityUsage,
 	BotsSummaryResponse,
 	CapabilitiesView,
+	CodexUsage,
 	ManagedRuntimesResponse,
 	ManagedRuntimeView,
 	OKResponse,
@@ -109,5 +110,8 @@ export const agents = {
 	antigravityUsage: (refresh = false) =>
 		client<AntigravityUsage>(
 			refresh ? '/runtimes/antigravity/usage?refresh=1' : '/runtimes/antigravity/usage'
-		)
+		),
+	// Account-wide quota usage reported by `codex app-server` account/rateLimits/read (cached 2 minutes server-side).
+	codexUsage: (refresh = false) =>
+		client<CodexUsage>(refresh ? '/runtimes/codex/usage?refresh=1' : '/runtimes/codex/usage')
 };
