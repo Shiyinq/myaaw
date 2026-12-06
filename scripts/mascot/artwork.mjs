@@ -826,21 +826,19 @@ function closedPaw(x, y, angle, scale = 1) {
 	);
 }
 
-function huggingPaws(cat, t) {
+function huggingPaws(coat, t) {
 	// Both elbows bend across the chest. Rotate each complete limb at its own
 	// shoulder so the cream tip stays attached when the cat squeezes the hug.
-	const foreleg = (fur, highlight = '') =>
+	const foreleg =
 		path(
 			'M-4 -3 C-11 -3 -12 10 -9 18 C-7 27 1 29 9 24 Q22 17 34 3 L28 -5 Q16 3 5 10 Q5 -1 -4 -3Z',
-			fur,
+			coat,
 			contour
 		) +
-		highlight +
 		closedPaw(32, -1, -32, 0.91);
 	const squeeze = ripple(t);
-	const elbow = path('M-5 2 Q-10 8 -6 18 Q-3 25 4 23 Q-2 20 -3 14 Q-4 9 -2 4Z', cat[3]);
-	const far = group(`translate(72 83) rotate(${8 - 7 * squeeze})`, foreleg(cat[2], elbow));
-	const near = group(`translate(111 88) scale(-1 1) rotate(${5 - 6 * squeeze})`, foreleg(cat[3]));
+	const far = group(`translate(72 83) rotate(${8 - 7 * squeeze})`, foreleg);
+	const near = group(`translate(111 88) scale(-1 1) rotate(${5 - 6 * squeeze})`, foreleg);
 	return far + near;
 }
 
@@ -1131,7 +1129,7 @@ export function drawing(cat, pose) {
 		);
 		const sitting = tail + body + back + leg + hindFeet + face;
 		if (p.love !== undefined)
-			return sitting + huggingPaws(cat, p.love) + group('translate(4 6)', floatingHearts(p.love));
+			return sitting + huggingPaws(coat, p.love) + group('translate(4 6)', floatingHearts(p.love));
 		return sitting + catchingFirefly(cat, p);
 	}
 	if (p.wash !== undefined) return seated + face + washPaw(cat, p.wash);
