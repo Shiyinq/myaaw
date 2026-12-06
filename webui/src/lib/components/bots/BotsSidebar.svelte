@@ -136,10 +136,10 @@
 	): { count: number; overflow: number } {
 		if (total <= 0) return { count: 0, overflow: 0 };
 		const w = slotWidths[sectionId] ?? 80;
-		if (20 + (total - 1) * 14 + 12 <= w) {
+		if (20 + (total - 1) * 14 + 10 <= w) {
 			return { count: total, overflow: 0 };
 		}
-		const count = Math.max(0, Math.min(total - 1, Math.floor((w - 32) / 14)));
+		const count = Math.max(0, Math.min(total - 1, Math.floor((w - 28) / 14)));
 		return { count, overflow: total - count };
 	}
 
@@ -1737,10 +1737,6 @@
 							>
 								{unreadBadgeTotal > 99 ? '99+' : unreadBadgeTotal}
 							</span>
-						{:else}
-							<span class="px-1 text-[10px] font-medium text-muted-foreground tabular-nums">
-								{unreadBadgeTotal}
-							</span>
 						{/if}
 					</div>
 					{#if !unreadCollapsed}
@@ -1828,9 +1824,6 @@
 								<span aria-hidden="true" class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary"
 								></span>
 							{/if}
-							<span class="px-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
-								{sec.items.length}
-							</span>
 
 							{#if !isFiltering}
 								<DropdownMenu.Root
