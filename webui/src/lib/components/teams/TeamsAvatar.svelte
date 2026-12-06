@@ -57,8 +57,8 @@
 			/>
 			<span
 				class={[
-					'absolute -right-0.5 bottom-0 z-10 rounded-full ring-card',
-					size >= 48 ? 'size-3 ring-2' : size <= 24 ? 'size-1.5 ring-[1.5px]' : 'size-2 ring-2',
+					'absolute right-[4%] bottom-[8%] z-10 rounded-full ring-card',
+					size >= 48 ? 'size-3 ring-2' : size <= 24 ? 'size-1.5 ring-[1.5px]' : 'size-2 ring-[1.5px]',
 					agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
 				]}
 			></span>
