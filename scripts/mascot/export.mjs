@@ -118,21 +118,25 @@ function exportBrand() {
   const icon = brandIcon(cat);
   const staticDir = join(output, "..");
   const source = join(output, "favicon.svg");
+  const maskableSource = join(temp, "maskable.svg");
   mkdirSync(output, { recursive: true });
   writeFileSync(source, icon);
   writeFileSync(join(staticDir, "favicon.svg"), icon);
-  for (const [name, pixels] of [
+  writeFileSync(maskableSource, brandIcon(cat, { maskable: true }));
+  for (const [name, pixels, artwork = source] of [
     ["favicon.png", 128],
     ["apple-touch-icon.png", 180],
     ["logo-192x192.png", 192],
     ["logo-512x512.png", 512],
+    ["logo-maskable-192x192.png", 192, maskableSource],
+    ["logo-maskable-512x512.png", 512, maskableSource],
     ["logo.png", 512],
   ]) {
     const background = name === "apple-touch-icon.png" ? "#fff4df" : "none";
     execFileSync("magick", [
       "-background",
       background,
-      source,
+      artwork,
       "-resize",
       `${pixels}x${pixels}`,
       "-depth",

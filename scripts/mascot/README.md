@@ -37,14 +37,17 @@ The expressive reactions use the keys `cry`, `angry`, `wow`, and `love`. Run `no
 
 | Output | Location from the repository root |
 | --- | --- |
-| Browser tab | `webui/static/myaaw-mascot/favicon.svg` and `webui/static/favicon.ico` (16, 32, and 48 px) |
-| App icons and conventional image URLs | `webui/static/apple-touch-icon.png`, `logo-192x192.png`, `logo-512x512.png`, `logo.png`, `favicon.png`, and `favicon.svg` |
+| Browser tab | `webui/static/favicon.svg` (scalable), `favicon.png` (128 px), and `favicon.ico` (16, 32, and 48 px) |
+| iOS Home Screen | `webui/static/apple-touch-icon.png` (180 px, opaque) |
+| Installed PWA | `webui/static/logo-192x192.png` and `logo-512x512.png` for ordinary icons. The `logo-maskable-192x192.png` and `logo-maskable-512x512.png` variants leave room around the ears and paw for launcher masks. [Web app manifest](../../webui/static/manifest.webmanifest) |
 | Family sheet with character names | `docs/images/mascot/myaaw-family.png` |
 | Static profile used in the bot list | `webui/static/myaaw-mascot/<color>/profile.svg` |
 | Bundled main portrait for the logo fallback | `webui/src/lib/images/myaaw-profile.svg` (generated with the `encre` portrait) |
 | Static poses for reduced motion | `still.svg#<movement>` in the full-body or head-only GIF directory |
 | Transparent full-body GIF | `webui/static/myaaw-mascot/<color>/<movement>.gif` |
 | Transparent head-only GIF | `webui/static/myaaw-mascot/<color>/head/<movement>.gif` |
+
+The page advertises the 48 px ICO frame as a fallback and declares the scalable SVG last. The ICO also includes 16 px and 32 px frames for clients that request `/favicon.ico` directly. Each maskable PNG has an opaque background and keeps the portrait inside the central safe circle. [HTML icon selection](https://html.spec.whatwg.org/multipage/links.html#rel-icon) · [Manifest icon masks](https://www.w3.org/TR/appmanifest/#icon-masks)
 
 For example, compare the two typing compositions side by side. Both run at 10 frames per second on a 160 × 160 canvas. [Full-body typing](../../webui/static/myaaw-mascot/encre/typing.gif) · [Head-only typing](../../webui/static/myaaw-mascot/encre/head/typing.gif)
 

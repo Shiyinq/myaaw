@@ -589,10 +589,12 @@ export function portrait(cat) {
 	return svg(96, 96, '32 -8 112 98', portraitDrawing(cat));
 }
 
-export function brandIcon(cat) {
-	const tile = '<rect width="512" height="512" rx="100" fill="#fff4df"/>';
+export function brandIcon(cat, { maskable = false } = {}) {
+	const tile = `<rect width="512" height="512" rx="${maskable ? 0 : 100}" fill="#fff4df"/>`;
 	const face = group(`scale(${512 / 112})`, group('translate(-33 14)', portraitDrawing(cat)));
-	return svg(512, 512, '0 0 512 512', tile + face);
+	// Center the smaller portrait inside the circular safe zone for launcher masks.
+	const portrait = maskable ? group('translate(64 64) scale(0.75)', face) : face;
+	return svg(512, 512, '0 0 512 512', tile + portrait);
 }
 
 function thoughtBubble(t) {
