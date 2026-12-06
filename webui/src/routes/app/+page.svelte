@@ -333,7 +333,14 @@
 									onclick={() => openChat(agent.name)}
 									title={t('myaaw.home.open_chat')}
 								>
-									<Bloub mood="attentif" size={40} tight color={colorOf(agent.agent_color)} />
+									<Bloub
+										mood="attentif"
+										cycle={agent.running ? undefined : 'sleep'}
+										size={40}
+										tight
+										fade
+										color={colorOf(agent.agent_color)}
+									/>
 									<span class="mt-1 w-full truncate text-sm font-semibold">{agent.name}</span>
 									<span class="flex flex-wrap items-center justify-center gap-1">
 										{#if agent.default}

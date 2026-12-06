@@ -27,7 +27,8 @@
 	import ConversationList from '$lib/components/app/ConversationList.svelte';
 	import { ProjectHistoryList } from '$lib/components/workspace';
 	import Bloub from '$lib/components/common/Bloub.svelte';
-	import { colorOf } from '$lib/bloub';
+	import { resolveAgentActivity } from '$lib/components/teams/activity';
+	import { colorOf, type BloubCycle, type BloubMood } from '$lib/bloub';
 	import { contextStore } from '$lib/stores/context.svelte';
 	import { serverStore } from '$lib/stores/server.svelte';
 	import { agentSelection, toastStore } from '$lib/stores';
@@ -87,6 +88,7 @@
 
 	let status = $state<Status>('unknown');
 	let statusAgent = $state('');
+	let controlGuardUntil = 0;
 	let contextAgent = $state('');
 	let contextError = $state('');
 	let contextRequest = 0;
@@ -124,6 +126,17 @@
 	const agentColor = $derived(
 		colorOf(agentSelection.agents.find((entry) => entry.name === agent)?.agent_color)
 	);
+	const heroMotion = $derived.by<{ mood: BloubMood; cycle?: BloubCycle }>(() => {
+		if (statusAgent === agent && status !== 'connected') {
+			return { mood: 'attentif', cycle: 'sleep' };
+		}
+		if (agent) {
+			const activity = resolveAgentActivity(agent);
+			if (activity.status === 'approval') return { mood: 'attentif', cycle: 'notification' };
+			if (activity.status === 'working') return { mood: 'typing' };
+		}
+		return { mood: 'attentif', cycle: 'idle' };
+	});
 
 	const statusLabel = $derived(
 		status === 'connected'
@@ -156,7 +169,17 @@
 		}
 		try {
 			const result = await serverStore.fetchStatus(name);
-			if (agent === name) status = result.running ? 'connected' : 'stopped';
+			if (agent === name) {
+				const nextStatus: Status = result.running ? 'connected' : 'stopped';
+				// Avoid flipping back to stale state while a Start/Stop transition settles.
+				if ((controlling || Date.now() < controlGuardUntil) && nextStatus !== status) {
+					return;
+				}
+				status = nextStatus;
+				if (known?.running !== result.running) {
+					agentSelection.setRunning(name, result.running);
+				}
+			}
 		} catch {
 			if (agent === name && statusAgent !== name) status = 'unknown';
 		} finally {
@@ -169,10 +192,16 @@
 		const name = agent;
 		if (!name || controlling) return;
 		controlling = true;
+		const running = action !== 'stop';
+		controlGuardUntil = Date.now() + 3500;
+		agentSelection.setRunning(name, running);
+		status = running ? 'connected' : 'stopped';
 		try {
 			if (action === 'start') await serverStore.start(name);
 			else if (action === 'stop') await serverStore.stop(name);
 			else await serverStore.restart(name);
+			controlGuardUntil = Date.now() + 2500;
+			agentSelection.setRunning(name, running);
 			const doneKey =
 				action === 'start'
 					? 'myaaw.server.start_done'
@@ -182,8 +211,9 @@
 			toastStore.success(t(doneKey));
 			status = action === 'stop' ? 'stopped' : 'connected';
 			// The process needs a moment before the port answers.
-			setTimeout(() => void refreshStatus(name), 1500);
+			setTimeout(() => void refreshStatus(name), 2600);
 		} catch (err) {
+			controlGuardUntil = 0;
 			toastStore.error(getErrorMessage(err));
 			void refreshStatus(name);
 		} finally {
@@ -194,9 +224,9 @@
 	$effect(() => {
 		const name = agent;
 		if (!name) return;
-		// Seed from the already-loaded roster and only fall back to a skeleton when
-		// the panel describes an agent the dashboard does not know yet.
-		const known = agentSelection.agents.find((entry) => entry.name === name);
+		// Seed from the already-loaded roster (untracked so optimistic running
+		// updates do not re-trigger an immediate status poll mid-transition).
+		const known = untrack(() => agentSelection.agents.find((entry) => entry.name === name));
 		if (known) {
 			status = known.running ? 'connected' : 'stopped';
 			statusAgent = name;
@@ -281,7 +311,8 @@
 		</Button>
 
 		<Bloub
-			mood="attentif"
+			mood={heroMotion.mood}
+			cycle={heroMotion.cycle}
 			size={64}
 			tight
 			color={agentColor}

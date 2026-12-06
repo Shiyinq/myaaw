@@ -31,7 +31,8 @@
 	import ConversationList from '$lib/components/app/ConversationList.svelte';
 	import { ProjectHistoryList } from '$lib/components/workspace';
 	import Bloub from '$lib/components/common/Bloub.svelte';
-	import { colorOf } from '$lib/bloub';
+	import { resolveAgentActivity } from '$lib/components/teams/activity';
+	import { colorOf, type BloubCycle, type BloubMood } from '$lib/bloub';
 	import { contextStore } from '$lib/stores/context.svelte';
 	import { cronStore } from '$lib/stores/cron.svelte';
 	import { serverStore } from '$lib/stores/server.svelte';
@@ -127,6 +128,17 @@
 	const agentColor = $derived(
 		colorOf(agentSelection.agents.find((entry) => entry.name === agent)?.agent_color)
 	);
+	const heroMotion = $derived.by<{ mood: BloubMood; cycle?: BloubCycle }>(() => {
+		if (statusAgent === agent && status !== 'connected') {
+			return { mood: 'attentif', cycle: 'sleep' };
+		}
+		if (agent) {
+			const activity = resolveAgentActivity(agent);
+			if (activity.status === 'approval') return { mood: 'attentif', cycle: 'notification' };
+			if (activity.status === 'working') return { mood: 'typing' };
+		}
+		return { mood: 'attentif', cycle: 'idle' };
+	});
 
 	// Reload status, context, and schedules whenever the selected bot changes.
 	$effect(() => {
@@ -304,7 +316,8 @@
 		</Button>
 
 		<Bloub
-			mood="attentif"
+			mood={heroMotion.mood}
+			cycle={heroMotion.cycle}
 			size={64}
 			tight
 			color={agentColor}

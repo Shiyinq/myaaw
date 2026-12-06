@@ -39,7 +39,13 @@
 			title={t('myaaw.focus.rail_brand')}
 			aria-label={t('myaaw.focus.rail_brand')}
 		>
-			<Bloub mood="attentif" size={40} color={agentSelection.color} />
+			<Bloub
+				mood="attentif"
+				cycle={agentSelection.current && !agentSelection.current.running ? 'sleep' : undefined}
+				size={40}
+				fade
+				color={agentSelection.color}
+			/>
 		</a>
 	{/if}
 

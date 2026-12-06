@@ -190,10 +190,10 @@
 		bot: AgentInfo,
 		hovered: boolean
 	): { mood: BloubMood; cycle?: BloubCycle } {
-		if (isStreaming(bot.name)) return { mood: 'attentif', cycle: 'loading' };
-		if (approvalCount(bot.name) > 0) return { mood: 'surpris' };
+		if (approvalCount(bot.name) > 0) return { mood: 'attentif', cycle: 'notification' };
+		if (isStreaming(bot.name)) return { mood: 'typing' };
 		if (unreadCount(bot.name) > 0) return { mood: 'excite' };
-		if (!bot.running) return { mood: 'somnolent' };
+		if (!bot.running) return { mood: 'attentif', cycle: 'sleep' };
 		return { mood: hovered ? 'heureux' : 'attentif' };
 	}
 

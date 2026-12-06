@@ -2595,7 +2595,13 @@
 										<div
 											class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-muted/70 ring-1 ring-border/50"
 										>
-											<Bloub mood="attentif" size={26} tight color={colorOf(agentColor)} />
+											<Bloub
+												mood="attentif"
+												cycle="idle"
+												size={26}
+												tight
+												color={colorOf(agentColor)}
+											/>
 										</div>
 
 										<div class="min-w-0 flex-1">
@@ -2779,11 +2785,20 @@
 							{#if activeTurn}
 								{@const liveAccent = groupAccent(activeTurn.agentColor)}
 								{@const visibleLiveTimeline = stepsOf(activeTurn.timeline)}
+								{@const liveNeedsApproval = groupApprovals.some(
+									(a) => a.agent === activeTurn?.agent
+								)}
 								<div class="flex items-start gap-2.5" in:fade={{ duration: 120 }}>
 									<div
 										class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-muted/70 ring-1 ring-primary/40"
 									>
-										<Bloub mood="attentif" size={26} tight color={colorOf(activeTurn.agentColor)} />
+										<Bloub
+											mood={liveNeedsApproval ? 'attentif' : 'typing'}
+											cycle={liveNeedsApproval ? 'notification' : undefined}
+											size={26}
+											tight
+											color={colorOf(activeTurn.agentColor)}
+										/>
 									</div>
 
 									<div class="min-w-0 flex-1">

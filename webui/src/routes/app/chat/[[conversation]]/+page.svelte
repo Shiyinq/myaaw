@@ -2435,7 +2435,7 @@
 
 	// Cycles the chat can switch to. The notification GIF is otherwise fetched
 	// cold on the first finished run, which makes it pop in late.
-	const CHAT_CYCLES: BloubCycle[] = ['idle2', 'notification'];
+	const CHAT_CYCLES: BloubCycle[] = ['idle2', 'notification', 'sleep'];
 	const reduceMascotMotion = $derived(
 		preferences.value.reduceMotion || prefersReducedMotion.current
 	);
@@ -2513,11 +2513,26 @@
 
 	$effect(() => () => clearTimeout(hoverTimer));
 
+	const isAgentStopped = $derived(
+		agentSelection.current !== undefined && !agentSelection.current.running
+	);
 	const markMood: BloubMood = $derived(
-		completed ? 'neutre' : bloubStage === 'idle' && hovering ? hoverMood : bloubMood
+		isAgentStopped && !streaming
+			? 'neutre'
+			: completed
+				? 'neutre'
+				: bloubStage === 'idle' && hovering
+					? hoverMood
+					: bloubMood
 	);
 	const markCycle: BloubCycle | undefined = $derived(
-		completed ? 'notification' : bloubStage === 'idle' && hovering ? undefined : bloubCycle
+		isAgentStopped && !streaming
+			? 'sleep'
+			: completed
+				? 'notification'
+				: bloubStage === 'idle' && hovering
+					? undefined
+					: bloubCycle
 	);
 
 	function isGroupOpen(group: StepGroup) {

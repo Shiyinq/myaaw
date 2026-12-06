@@ -779,7 +779,7 @@
 				{/if}
 
 				<div class="flex min-w-0 items-center gap-2.5 px-3 pt-2.5 pb-1.5">
-					<TeamsAvatar {node} size={34} />
+					<TeamsAvatar {node} size={34} status={activity?.status} />
 					<div class="min-w-0 flex-1">
 						<div class="flex items-center gap-1.5">
 							<button
