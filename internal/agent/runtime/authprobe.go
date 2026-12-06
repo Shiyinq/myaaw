@@ -81,8 +81,14 @@ func InvalidateAuthStatusCache(presetID string) {
 	}
 	authStatusCacheMu.Unlock()
 	InvalidateRuntimeOptionsCache(id)
-	if id == "" || id == "antigravity" {
+	switch id {
+	case "":
 		InvalidateAntigravityUsageCache()
+		InvalidateCodexUsageCache()
+	case "antigravity":
+		InvalidateAntigravityUsageCache()
+	case "codex":
+		InvalidateCodexUsageCache()
 	}
 }
 
