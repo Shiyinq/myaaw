@@ -4,6 +4,8 @@
 
 Myaaw is patient, curious, and a little mischievous when idle. An ear turns first when a message arrives. At rest, the cat sometimes peeks over a paw. When a run fails, the paws come down and the eyes stay open. The interface gives the error details and available actions.
 
+The [mascot history](history.md) traces the raised-paw logo, the Bloub animations, and the twelve cats used today.
+
 ## The Myaaw Family
 
 ![The twelve cats in the Myaaw family, each with a different coat color, a folded ear, and a raised cream paw.](../images/mascot/myaaw-family.png)
@@ -149,7 +151,9 @@ Open the two GIFs side by side to check the gesture. Full-body GIFs go in `webui
 
 ## Source artwork and export
 
-The original painting and its color editions were made with ImageGen. For each edition, use the original transparent PNG as the reference and change the coat, crown, and shadow to the character's palette. Preserve the pose, golden eyes, cream markings, folded ear, tail notch, and paper texture. The family table links each full-resolution painting.
+> Myaaw is my project’s mascot. The original PNG illustration and its color variants were generated with OpenAI ImageGen under my art direction.
+
+For each color edition, use the original transparent PNG as the reference and change the coat, crown, and shadow to the character's palette. Preserve the pose, golden eyes, cream markings, folded ear, tail notch, and paper texture. The family table links each full-resolution painting.
 
 <details>
 <summary>ImageGen prompt for the painted concept</summary>

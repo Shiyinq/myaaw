@@ -618,12 +618,9 @@ myaaw cron add --name "Meeting Remind" --at "30m" --message "Meeting in 30 mins"
 
 ## 🐱 Mascot
 
-The **Bloub** mascot — the monochrome cat, its expressions and its cycles — was
-drawn with [bloub](https://github.com/jeremy-prt/bloub), a study of the visual
-behaviour of the x.ai bot avatar (MIT, © Jérémy Perret). The cat shape is our own;
-the animation approach follows that project. Myaaw is not affiliated with, endorsed
-by or connected to x.ai, and “Grok” and “x.ai” belong to their owners. The MIT
-licence of this repository covers the code, not the mascot artwork.
+**Myaaw** is the ink-blue cat with a folded ear and a raised cream paw. Eleven other cats share that silhouette, each with its own coat. [Meet the family](docs/mascot/mascot-brief.md) · [Mascot history and Bloub credits](docs/mascot/history.md)
+
+The MIT licence of this repository covers the code, not the mascot artwork.
 
 ## 📚 Documentation
 
