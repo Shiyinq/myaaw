@@ -39,12 +39,16 @@ if (
 const temp = mkdtempSync(join(tmpdir(), "myaaw-frames-"));
 const size = 160;
 
+function stillPose(motion) {
+  return motion.at(motion.loop ? 0.25 : 1);
+}
+
 // Each named SVG view frames one static pose. Reduced-motion users can switch
 // expressions without fetching a GIF or a new image for every state.
 function stillSheet(cat, compose) {
   const poses = Object.entries(motions).map(([key, motion], index) => {
     const x = index * size;
-    const pose = motion.at(motion.loop ? 0.25 : 1);
+    const pose = stillPose(motion);
     return `<view id="${key}" viewBox="${x} 0 ${size} ${size}"/><g transform="translate(${x} 0)">${compose(cat, pose)}</g>`;
   });
   return svg(size, size, `0 0 ${size} ${size}`, poses.join(""));
@@ -177,6 +181,17 @@ try {
     writeFileSync(join(headDir, "still.svg"), stillSheet(cat, headDrawing));
     for (const [key, motion] of Object.entries(motions)) {
       if (motionKey && motionKey !== key) continue;
+      if (key === "sitting") {
+        writeFileSync(
+          join(dir, "still-sitting.svg"),
+          svg(
+            size,
+            size,
+            `0 0 ${size} ${size}`,
+            drawing(cat, stillPose(motion)),
+          ),
+        );
+      }
       animate(cat, dir, key, motion, drawing);
       animate(cat, headDir, key, motion, headDrawing);
     }

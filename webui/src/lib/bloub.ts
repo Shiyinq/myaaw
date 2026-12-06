@@ -35,7 +35,15 @@ export const BLOUB_MOODS = [
 
 export type BloubMood = (typeof BLOUB_MOODS)[number];
 
-export const BLOUB_CYCLES = ['idle', 'idle2', 'loading', 'notification', 'sleep', 'wink'] as const;
+export const BLOUB_CYCLES = [
+	'idle',
+	'idle2',
+	'sitting',
+	'loading',
+	'notification',
+	'sleep',
+	'wink'
+] as const;
 
 export type BloubCycle = (typeof BLOUB_CYCLES)[number];
 

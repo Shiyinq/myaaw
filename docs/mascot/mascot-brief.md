@@ -41,7 +41,7 @@ Check the folded ear and the gap beside the raised paw in silhouette. At bot-lis
 
 ## Framing and motion
 
-Every cat has **37 movements in two framings**. Both are transparent 160 × 160 GIFs. The full-body version uses posture, paws, and tail. The head-only version enlarges the face and carries the action through the eyes, ears, and tilt of the head. The static profile has its own composition for 15–34 px bot and group avatars.
+Every cat has **38 movements in two framings**. Both are transparent 160 × 160 GIFs. The full-body version uses posture, paws, and tail. The head-only version enlarges the face and carries the action through the eyes, ears, and tilt of the head. The static profile has its own composition for 15–34 px bot and group avatars.
 
 | Activity | Full body | Head only |
 | --- | --- | --- |
@@ -70,6 +70,7 @@ A one-shot ends on its final pose. A loop continues until the interface changes 
 | Movement | Playback | Myaaw GIFs |
 | --- | --- | --- |
 | Rest and breathe | Loop | [Full body](../../webui/static/myaaw-mascot/encre/neutre.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/neutre.gif) |
+| Sit with both front paws planted | Loop | [Full body](../../webui/static/myaaw-mascot/encre/sitting.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/sitting.gif) · [Full-body still](../../webui/static/myaaw-mascot/encre/still-sitting.svg) |
 | Blink at rest | Loop | [Full body](../../webui/static/myaaw-mascot/encre/idle.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/idle.gif) |
 | Look around | Loop | [Full body](../../webui/static/myaaw-mascot/encre/idle2.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/idle2.gif) |
 | Listen to an incoming message | Once | [Full body](../../webui/static/myaaw-mascot/encre/attentif.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/attentif.gif) |
@@ -155,7 +156,7 @@ Open the two GIFs side by side to check the gesture. Full-body GIFs go in `webui
 
 > Myaaw is my project’s mascot. The original PNG illustration and its color variants were generated with OpenAI ImageGen under my art direction.
 
-For each color edition, use the original transparent PNG as the reference and change the coat, crown, and shadow to the character's palette. Preserve the pose, golden eyes, cream markings, folded ear, tail notch, and paper texture. The family table links each full-resolution painting.
+For each color edition, use the original transparent PNG as the reference and change the coat, crown, and shadow to the character's palette. Preserve the pose, golden eyes, cream markings, folded ear, tail notch, and paper texture. The family table links the raised-paw paintings. Each cat also has a seated painting with both forepaws resting together, saved under the same filename in the sitting collection. [Sitting paintings](../images/mascot/sitting/)
 
 <details>
 <summary>ImageGen prompt for the painted concept</summary>

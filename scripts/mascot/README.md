@@ -1,6 +1,6 @@
 # Myaaw mascot exporter
 
-This directory contains the editable source for the Myaaw family sheet, static bot portraits, and animated GIFs. The exporter runs locally with Node.js 22.12 or later and ImageMagick 7. The `magick` executable must be on your path. ImageMagick uses Arial for the names on the family sheet. The twelve full-body paintings are separate ImageGen illustrations in `docs/images/mascot/`. Myaaw uses `myaaw.png` and each color edition uses `myaaw-<name>.png`. [Design brief and previews](../../docs/mascot/mascot-brief.md)
+This directory contains the editable source for the Myaaw family sheet, static bot portraits, and animated GIFs. The exporter runs locally with Node.js 22.12 or later and ImageMagick 7. The `magick` executable must be on your path. ImageMagick uses Arial for the names on the family sheet. The full-body paintings are separate ImageGen illustrations. Raised-paw originals live in `docs/images/mascot/`. The `sitting/` subdirectory holds the seated pose with both forepaws on the ground. Each collection uses `myaaw.png` for Myaaw and `myaaw-<name>.png` for other coats. [Design brief and previews](../../docs/mascot/mascot-brief.md)
 
 ## Run an export
 
@@ -24,6 +24,9 @@ node scripts/mascot/export.mjs encre typing
 # Myaaw finding a missing bracket with a magnifying glass
 node scripts/mascot/export.mjs encre debug
 
+# Both GIF framings and the standalone full-body sitting SVG for Ambril
+node scripts/mascot/export.mjs ambre sitting
+
 # Both versions of Myaaw catching a firefly
 node scripts/mascot/export.mjs encre firefly
 
@@ -46,6 +49,7 @@ The expressive reactions use the keys `cry`, `angry`, `wow`, and `love`. Run `no
 | Static profile used in the bot list | `webui/static/myaaw-mascot/<color>/profile.svg` |
 | Bundled main portrait for the logo fallback | `webui/src/lib/images/myaaw-profile.svg` (generated with the `encre` portrait) |
 | Static poses for reduced motion | `still.svg#<movement>` in the full-body or head-only GIF directory |
+| Standalone full-body sitting pose | `webui/static/myaaw-mascot/<color>/still-sitting.svg` |
 | Transparent full-body GIF | `webui/static/myaaw-mascot/<color>/<movement>.gif` |
 | Transparent head-only GIF | `webui/static/myaaw-mascot/<color>/head/<movement>.gif` |
 

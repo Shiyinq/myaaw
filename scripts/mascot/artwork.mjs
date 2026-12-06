@@ -410,6 +410,17 @@ export const motions = {
 			ear: 6 * wave(t),
 			tail: 5 * wave(t)
 		})
+	},
+	sitting: {
+		loop: true,
+		seconds: 3.6,
+		at: (t) => ({
+			sitting: true,
+			breath: 1.4 * ripple(t),
+			eye: blink(t),
+			head: -1.5 * ripple(t),
+			tail: 2 * wave(t)
+		})
 	}
 };
 
@@ -1067,6 +1078,19 @@ export function drawing(cat, pose) {
 		contour
 	);
 	const face = group(`translate(0 ${p.chin - p.breath}) rotate(${p.head} 96 70)`, head(cat, p));
+	if (p.sitting) {
+		const forelegs = line(
+			'M80 102 Q85 118 83 137 M99 101 Q95 118 98 139 M114 99 Q110 119 113 138',
+			shadow,
+			1.8
+		);
+		const restingPaws = path(
+			'M59 142 Q60 135 68 134 Q76 133 80 140 L79 144 Q70 147 59 144Z M81 142 Q81 135 87 134 Q94 132 98 140 L97 145 Q87 147 81 145Z M98 142 Q99 135 105 134 Q112 133 115 141 L114 145 Q105 147 98 145Z M115 141 Q117 135 122 135 Q127 136 126 142 Q124 145 115 144Z',
+			ivory,
+			contour
+		);
+		return tail + body + back + leg + forelegs + restingPaws + face;
+	}
 	const seated = (p.page === undefined ? tail : '') + body + back + leg + chest + toes;
 	if (p.thought !== undefined) {
 		// The elbow is below the wrist in this pose. Give the bent foreleg its
