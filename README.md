@@ -3,7 +3,6 @@
 <div align="center">
   <img src="docs/images/mascot/myaaw.png" alt="Myaaw, the ink-blue cat with a raised cream paw" width="200" />
 
-  [![Go Report Card](https://goreportcard.com/badge/github.com/Shiyinq/myaaw)](https://goreportcard.com/report/github.com/Shiyinq/myaaw)
   [![Code license: MIT](https://img.shields.io/badge/Code-MIT-yellow.svg)](LICENSE)
   [![Go Version](https://img.shields.io/github/go-mod/go-version/Shiyinq/myaaw)](https://github.com/Shiyinq/myaaw)
   [![GitHub stars](https://img.shields.io/github/stars/Shiyinq/myaaw?style=social)](https://github.com/Shiyinq/myaaw/stargazers)
