@@ -56,6 +56,7 @@
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
 	import ScrollToBottomButton from '$lib/components/app/ScrollToBottomButton.svelte';
+	import ModelIcon from '$lib/components/common/ModelIcon.svelte';
 	import ExtraMessages from '$lib/components/extra/ExtraMessages.svelte';
 	import InteractionBadge from '$lib/components/extra/InteractionBadge.svelte';
 	import LightBox from '$lib/components/app/LightBox.svelte';
@@ -5980,7 +5981,14 @@
 																{#if switchingModel || switchingThinking || (loadingRuntimeOptions && !runtimeOptions)}
 																	<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
 																{:else}
-																	<Cpu class="h-3.5 w-3.5 shrink-0" />
+																	<ModelIcon
+																		model={runtimeConfig?.model ||
+																			runtimeOptions?.models.current ||
+																			activeExternalModelLabel}
+																		runtimePreset={runtimeConfig?.preset}
+																		runtimeType={runtimeConfig?.type}
+																		class="h-3.5 w-3.5"
+																	/>
 																{/if}
 																<span
 																	class="hidden truncate text-foreground/90 sm:inline sm:max-w-32 @[34rem]:max-w-44"
@@ -5999,7 +6007,9 @@
 														{/snippet}
 													</DropdownMenu.Trigger>
 													<DropdownMenu.Content align="end" side="top" class="w-76">
-														<div class="max-h-72 overflow-y-auto">
+														<div
+															class="max-h-72 overflow-x-hidden overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+														>
 															<div class="flex items-center justify-between gap-2 px-2 py-1.5">
 																<span
 																	class="truncate text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"
@@ -6035,11 +6045,11 @@
 																	class="items-start gap-2 py-1.5"
 																	onclick={() => void switchRuntimeModel('')}
 																>
-																	<Check
-																		class={cn(
-																			'mt-0.5 h-3.5 w-3.5 shrink-0',
-																			!runtimeConfig?.model ? 'opacity-100' : 'opacity-0'
-																		)}
+																	<ModelIcon
+																		model={runtimeOptions?.models.current || ''}
+																		runtimePreset={runtimeConfig?.preset}
+																		runtimeType={runtimeConfig?.type}
+																		class="mt-0.5 h-3.5 w-3.5"
 																	/>
 																	<span class="min-w-0 flex-1">
 																		<span class="block text-xs font-medium"
@@ -6056,6 +6066,12 @@
 																			</span>
 																		{/if}
 																	</span>
+																	<Check
+																		class={cn(
+																			'mt-0.5 h-3.5 w-3.5 shrink-0',
+																			!runtimeConfig?.model ? 'opacity-100' : 'opacity-0'
+																		)}
+																	/>
 																</DropdownMenu.Item>
 																{#if externalModelGroups.length > 0}
 																	<DropdownMenu.Separator />
@@ -6075,13 +6091,12 @@
 																					class="items-start gap-2 py-1.5"
 																					onclick={() => void switchRuntimeModel(item.value)}
 																				>
-																					<Check
-																						class={cn(
-																							'mt-0.5 h-3.5 w-3.5 shrink-0',
-																							runtimeConfig?.model === item.value
-																								? 'opacity-100'
-																								: 'opacity-0'
-																						)}
+																					<ModelIcon
+																						model={`${item.value} ${item.label}`}
+																						provider={grp.group}
+																						runtimePreset={runtimeConfig?.preset}
+																						runtimeType={runtimeConfig?.type}
+																						class="mt-0.5 h-3.5 w-3.5"
 																					/>
 																					<span class="min-w-0 flex-1">
 																						<span class="flex items-center gap-1.5">
@@ -6124,6 +6139,14 @@
 																							</span>
 																						{/if}
 																					</span>
+																					<Check
+																						class={cn(
+																							'mt-0.5 h-3.5 w-3.5 shrink-0',
+																							runtimeConfig?.model === item.value
+																								? 'opacity-100'
+																								: 'opacity-0'
+																						)}
+																					/>
 																				</DropdownMenu.Item>
 																			{/each}
 																		</DropdownMenu.Group>
@@ -6201,9 +6224,17 @@
 																	{#if switchingApproval}
 																		<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
 																	{:else if activeExternalPermission === 'auto'}
-																		<ShieldOff class="h-3.5 w-3.5 shrink-0" />
+																		<ShieldOff
+																			class="h-3.5 w-3.5 shrink-0 text-red-500 dark:text-red-400"
+																		/>
+																	{:else if activeExternalPermission === 'read_only'}
+																		<ShieldCheck
+																			class="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400"
+																		/>
 																	{:else}
-																		<ShieldCheck class="h-3.5 w-3.5 shrink-0" />
+																		<ShieldCheck
+																			class="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+																		/>
 																	{/if}
 																	<span
 																		class="hidden whitespace-nowrap text-foreground/90 @[28rem]:inline"
@@ -6229,9 +6260,17 @@
 																		onclick={() => void switchRuntimePermission(item.value)}
 																	>
 																		{#if item.value === 'auto'}
-																			<ShieldOff class="mt-0.5 h-4 w-4 shrink-0" />
+																			<ShieldOff
+																				class="mt-0.5 h-4 w-4 shrink-0 text-red-500 dark:text-red-400"
+																			/>
+																		{:else if item.value === 'read_only'}
+																			<ShieldCheck
+																				class="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
+																			/>
 																		{:else}
-																			<ShieldCheck class="mt-0.5 h-4 w-4 shrink-0" />
+																			<ShieldCheck
+																				class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+																			/>
 																		{/if}
 																		<span class="min-w-0 flex-1">
 																			<span class="block">{runtimeApprovalLabel(item)}</span>
@@ -6332,7 +6371,11 @@
 																{#if switchingModel || switchingThinking}
 																	<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
 																{:else}
-																	<Cpu class="h-3.5 w-3.5 shrink-0" />
+																	<ModelIcon
+																		model={activeModel}
+																		provider={activeProvider}
+																		class="h-3.5 w-3.5"
+																	/>
 																{/if}
 																<span
 																	class="hidden truncate text-foreground/90 sm:inline sm:max-w-32 @[34rem]:max-w-44"
@@ -6353,7 +6396,9 @@
 														{/snippet}
 													</DropdownMenu.Trigger>
 													<DropdownMenu.Content align="end" side="top" class="w-72">
-														<div class="max-h-72 overflow-y-auto">
+														<div
+															class="max-h-72 overflow-x-hidden overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+														>
 															{#if (!providerInfoLoaded || loadingModels) && !modelGroups}
 																<div
 																	class="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground"
@@ -6388,13 +6433,10 @@
 																				class="items-start gap-2 py-1.5"
 																				onclick={() => void switchModel(group.name, model)}
 																			>
-																				<Check
-																					class={cn(
-																						'mt-0.5 h-3.5 w-3.5 shrink-0',
-																						group.name === activeProvider && model === activeModel
-																							? 'opacity-100'
-																							: 'opacity-0'
-																					)}
+																				<ModelIcon
+																					{model}
+																					provider={group.name}
+																					class="mt-0.5 h-3.5 w-3.5"
 																				/>
 																				<span class="min-w-0 flex-1">
 																					<span class="flex items-center gap-1.5">
@@ -6430,6 +6472,14 @@
 																						</span>
 																					{/if}
 																				</span>
+																				<Check
+																					class={cn(
+																						'mt-0.5 h-3.5 w-3.5 shrink-0',
+																						group.name === activeProvider && model === activeModel
+																							? 'opacity-100'
+																							: 'opacity-0'
+																					)}
+																				/>
 																			</DropdownMenu.Item>
 																		{/each}
 																		{#if group.models.length === 0}
@@ -6514,9 +6564,13 @@
 																{#if switchingApproval}
 																	<Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
 																{:else if approvalMode === 'off'}
-																	<ShieldOff class="h-3.5 w-3.5 shrink-0" />
+																	<ShieldOff
+																		class="h-3.5 w-3.5 shrink-0 text-red-500 dark:text-red-400"
+																	/>
 																{:else}
-																	<ShieldCheck class="h-3.5 w-3.5 shrink-0" />
+																	<ShieldCheck
+																		class="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+																	/>
 																{/if}
 																<span
 																	class="hidden whitespace-nowrap text-foreground/90 @[28rem]:inline"
@@ -6536,7 +6590,9 @@
 															class="items-start gap-2"
 															onclick={() => void switchApproval('off')}
 														>
-															<ShieldOff class="mt-0.5 h-4 w-4 shrink-0" />
+															<ShieldOff
+																class="mt-0.5 h-4 w-4 shrink-0 text-red-500 dark:text-red-400"
+															/>
 															<span class="min-w-0 flex-1">
 																<span class="block">
 																	{t('myaaw.chat.approval_full_access')}
@@ -6558,7 +6614,9 @@
 															class="items-start gap-2"
 															onclick={() => void switchApproval('manual')}
 														>
-															<ShieldCheck class="mt-0.5 h-4 w-4 shrink-0" />
+															<ShieldCheck
+																class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+															/>
 															<span class="min-w-0 flex-1">
 																<span class="block">
 																	{t('myaaw.chat.approval_manual')}
