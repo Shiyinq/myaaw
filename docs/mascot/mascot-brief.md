@@ -71,8 +71,8 @@ A one-shot ends on its final pose. A loop continues until the interface changes 
 | --- | --- | --- |
 | Rest and breathe | Loop | [Full body](../../webui/static/myaaw-mascot/encre/neutre.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/neutre.gif) |
 | Sit with both front paws planted | Loop | [Full body](../../webui/static/myaaw-mascot/encre/sitting.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/sitting.gif) · [Full-body still](../../webui/static/myaaw-mascot/encre/still-sitting.svg) |
-| Blink at rest | Loop | [Full body](../../webui/static/myaaw-mascot/encre/idle.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/idle.gif) |
-| Look around | Loop | [Full body](../../webui/static/myaaw-mascot/encre/idle2.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/idle2.gif) |
+| Blink at rest with a paw beside the cheek | Loop | [Full body](../../webui/static/myaaw-mascot/encre/idle.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/idle.gif) |
+| Look around while holding the same raised-paw pose | Loop | [Full body](../../webui/static/myaaw-mascot/encre/idle2.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/idle2.gif) |
 | Listen to an incoming message | Once | [Full body](../../webui/static/myaaw-mascot/encre/attentif.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/attentif.gif) |
 | Tilt toward something interesting | Once | [Full body](../../webui/static/myaaw-mascot/encre/curieux.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/curieux.gif) |
 | Think with a three-dot bubble | Loop | [Full body](../../webui/static/myaaw-mascot/encre/thinking.gif) · [Head only](../../webui/static/myaaw-mascot/encre/head/thinking.gif) |

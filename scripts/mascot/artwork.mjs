@@ -38,18 +38,17 @@ export const motions = {
 	idle: {
 		loop: true,
 		seconds: 3,
-		at: (t) => ({ breath: ripple(t), eye: blink(t), pawX: 105, pawY: 102 })
+		at: (t) => ({ raisedPaw: true, breath: ripple(t), eye: blink(t) })
 	},
 	idle2: {
 		loop: true,
 		seconds: 3,
 		at: (t) => ({
+			raisedPaw: true,
 			ear: 9 * ripple(t),
 			gaze: 1.4 * wave(t),
 			head: 3 * wave(t),
-			tail: 3 * wave(t),
-			pawX: 105,
-			pawY: 102
+			tail: 3 * wave(t)
 		})
 	},
 	loading: {
@@ -1056,8 +1055,11 @@ export function drawing(cat, pose) {
 			contour
 		) + path('M11 77 Q24 72 30 79 Q22 77 17 82Z', crown)
 	);
+	const chestEdge = p.raisedPaw
+		? 'L104 143 Q100 129 105 115 Q111 105 113 96 Q117 81 110 69 L105 65Z'
+		: 'Q108 148 121 139 Q130 130 121 115 Q116 107 113 96 Q119 76 105 65Z';
 	const body = path(
-		'M76 61 Q67 72 57 80 Q41 92 42 113 Q33 135 51 143 Q64 148 92 143 Q108 148 121 139 Q130 130 121 115 Q116 107 113 96 Q119 76 105 65Z',
+		'M76 61 Q67 72 57 80 Q41 92 42 113 Q33 135 51 143 Q64 148 92 143 ' + chestEdge,
 		coat,
 		contour
 	);
@@ -1090,6 +1092,24 @@ export function drawing(cat, pose) {
 			contour
 		);
 		return tail + body + back + leg + forelegs + restingPaws + face;
+	}
+	if (p.raisedPaw) {
+		// Draw the far limbs first so the chest hides the root of the lifted foreleg.
+		const farHaunch = path(
+			'M100 102 Q114 100 121 115 Q133 136 120 141 Q111 145 98 140Z',
+			shadow,
+			contour
+		);
+		const liftedForeleg = path(
+			'M100 112 Q114 105 118 85 L120 77 L130 79 C128 93 126 102 121 106 C117 111 110 113 104 120Z',
+			coat,
+			contour
+		);
+		const plantedForeleg = line('M79 106 Q85 112 89 136', shadow, 1.8);
+		const raisedPalm = paw({ ...p, pawX: 125, pawY: 73, palm: 8 });
+		return (
+			tail + farHaunch + liftedForeleg + body + back + leg + plantedForeleg + toes + face + raisedPalm
+		);
 	}
 	const seated = (p.page === undefined ? tail : '') + body + back + leg + chest + toes;
 	if (p.thought !== undefined) {
