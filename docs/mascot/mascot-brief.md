@@ -33,7 +33,7 @@ Each cat has a one-word name and a distinct coat. The avatar picker pairs that n
 | --- | --- |
 | Folded ear | Seen from the front, the ear on the viewer's left folds outward. Draw a single contour from the forehead to its tip. Let the crown color run across the fold, with a small warm triangle showing the underside. The opposite ear stands upright. Keep the fold on the same side when the gaze changes. |
 | Eyes | Use gold almond-shaped eyes and elongated dark pupils in the portraits and GIFs. Use the eyelids, brows, and direction of gaze to change the expression. Both framings use the same eye drawing. |
-| Cream paw | Raise the paw on the viewer's right to cheek height. Keep a sliver of background between paw and cheek. The palm shows three toes and one central pad in the full-body drawing. |
+| Cream paw | Raise the paw on the viewer's right to cheek height. Keep a sliver of background between paw and cheek. The open palm shows three toes and one warm brown pad in both the full-body drawing and the SVG profile. |
 | Bookmark tail | Curve a thick tail away from the haunch. Flatten its tip and cut one shallow V into the end. In illustrations with a page or panel, the tip can mark the place where the conversation paused. |
 | Body and coat | Give the seated cat wide haunches and narrow shoulders. Shift the weight toward the planted foreleg when the other paw rises. Carry the lighter saddle color from the back into the crown. Keep the cream muzzle and toes across every coat color. |
 

@@ -576,22 +576,22 @@ function head(cat, p, small = false) {
 	);
 }
 
-function paw(p, small = false) {
-	const pads = small ? '' : path('M-3 2 Q-3 -2 0 -2 Q4 -2 4 2 Q4 4 0 4 Q-3 4 -3 2Z', '#68584d');
+function paw(p) {
+	const pad = path('M-3 2 Q-3 -2 0 -2 Q4 -2 4 2 Q4 4 0 4 Q-3 4 -3 2Z', '#68584d');
 	return group(
 		`translate(${p.pawX} ${p.pawY}) rotate(${p.palm})`,
 		path(
 			'M-5 9 Q-5 5 -8 1 Q-11 -7 -7 -8 Q-5 -9 -3 -6 Q-3 -13 1 -12 Q4 -12 4 -7 Q8 -11 10 -7 Q12 -3 8 2 L5 10Z',
 			ivory,
 			contour
-		) + pads
+		) + pad
 	);
 }
 
 function portraitDrawing(cat) {
 	const p = { ...base, pawX: 130, pawY: 65, palm: 9 };
 	// Wider cheek/eye shapes and fewer marks keep the 15 px group view legible.
-	return head(cat, p, true) + paw(p, true);
+	return head(cat, p, true) + paw(p);
 }
 
 export function portrait(cat) {
