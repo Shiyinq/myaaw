@@ -2171,7 +2171,7 @@
 			"missing_badge": "Missing",
 			"filter_files": "Filter files…",
 			"no_matches": "No matching files.",
-			"open_terminal": "Toggle project terminal",
+			"open_terminal": "Open Terminal",
 			"open_file": "Open file",
 			"file_saved": "File saved.",
 			"binary_preview_unavailable": "Binary files cannot be previewed inline.",

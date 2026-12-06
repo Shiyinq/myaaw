@@ -24,6 +24,19 @@ const pageTitles: Record<string, PageTitle> = {
 	'/offline': { titleKey: 'offline.title', descriptionKey: 'offline.description' },
 	'/app': { titleKey: 'myaaw.nav.fleet', descriptionKey: 'myaaw.fleet.subtitle' },
 	'/app/dashboard': { titleKey: 'myaaw.nav.dashboard', descriptionKey: 'myaaw.home.subtitle' },
+	'/app/cockpit': {
+		titleKey: 'myaaw.cockpit.hero_title',
+		descriptionKey: 'myaaw.cockpit.subtitle'
+	},
+	'/app/cockpit/teams': { titleKey: 'myaaw.nav.teams', descriptionKey: 'myaaw.cockpit.subtitle' },
+	'/app/cockpit/kanban': {
+		titleKey: 'myaaw.cockpit.kanban',
+		descriptionKey: 'myaaw.cockpit.kanban_subtitle'
+	},
+	'/app/cockpit/chat': {
+		titleKey: 'myaaw.cockpit.main_agents',
+		descriptionKey: 'myaaw.chat.subtitle'
+	},
 	'/app/chat': { titleKey: 'myaaw.nav.chat', descriptionKey: 'myaaw.chat.subtitle' },
 	'/app/context': { titleKey: 'myaaw.nav.context', descriptionKey: 'myaaw.context.subtitle' },
 	'/app/skills': { titleKey: 'myaaw.nav.skills', descriptionKey: 'myaaw.skills.subtitle' },
@@ -59,10 +72,13 @@ export function pageTitleFor(pathname: string): PageTitle | null {
 	if (direct) return direct;
 
 	// A conversation, a created resource and other sub-pages keep the title of
-	// the section they live under.
+	// the deepest section they live under.
 	const segments = pathname.split('/').filter(Boolean);
-	if (segments.length < 2) return null;
-	return pageTitles[`/${segments[0]}/${segments[1]}`] ?? null;
+	for (let len = segments.length - 1; len >= 2; len--) {
+		const match = pageTitles[`/${segments.slice(0, len).join('/')}`];
+		if (match) return match;
+	}
+	return null;
 }
 
 /** The document title for a path, translated for the current locale. */

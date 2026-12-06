@@ -334,6 +334,12 @@
 	});
 </script>
 
+<svelte:head>
+	{#if activeProject?.name}
+		<title>Myaaw | {activeProject.name}</title>
+	{/if}
+</svelte:head>
+
 <div class="relative flex h-full min-h-0 flex-col overflow-hidden bg-background">
 	{#if activeProject}
 		<!-- Active Project Board Toolbar (borderless, matching Myaaw's top header) -->
