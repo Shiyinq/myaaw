@@ -129,7 +129,7 @@ All three activities loop. Their reduced-motion stills retain the firefly, raise
 - **Small and large placements.** Use the head composition when space is tight, and the full body when the paws or tail help explain the action. Compare the darkest and lightest coats on both light and dark backgrounds. Keep a consistent visual baseline when switching states.
 - **Accessibility.** Use a still image when reduced motion is enabled. Mark the mascot as decorative next to a status or agent name. When it represents a status alone, give that status an accessible name. The offline screen can use a sleeping still.
 
-The landing page header and footer use Myaaw’s ink-blue portrait. The browser tab and installed app icons place the same face on a cream tile to keep the ears and eyes visible on light and dark backgrounds.
+The landing page header and footer show the cat from the selected family theme. Other themes use Myaaw’s ink-blue portrait. The browser tab and installed app icons show Myaaw on a cream tile to keep the ears and eyes visible on light and dark backgrounds.
 
 The sidebar, Bots Lounge, Cockpit, agent panels, and group rosters use the selected coat in a head portrait or head animation. The splash and empty states use full-body GIFs. Chat shows the thought bubble while reasoning and the laptop while writing. Reduced motion selects a still of the same movement and framing, using either the dashboard preference or the operating system setting. The root README uses the original painted concept. [Asset selection](../../webui/src/lib/bloub.ts) · [Display component](../../webui/src/lib/components/common/Bloub.svelte) · [Project README](../../README.md)
 
