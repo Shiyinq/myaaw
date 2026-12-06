@@ -4,7 +4,7 @@
 
 Myaaw is patient, curious, and a little mischievous when idle. An ear turns first when a message arrives. At rest, the cat sometimes peeks over a paw. When a run fails, the paws come down and the eyes stay open. The interface gives the error details and available actions.
 
-The [mascot history](history.md) traces the raised-paw logo, the Bloub animations, and the twelve cats used today.
+The Myaaw name and all twelve character designs, including the paintings, portraits, icons, and animated GIFs, are excluded from the software’s MIT license. The [name and mascot policy](brand-policy.md) explains how you can use the artwork. The [mascot history](history.md) traces the raised-paw logo, the Bloub animations, and the twelve cats used today.
 
 ## The Myaaw Family
 

@@ -4,7 +4,7 @@
   <img src="docs/images/mascot/myaaw.png" alt="Myaaw, the ink-blue cat with a raised cream paw" width="200" />
 
   [![Go Report Card](https://goreportcard.com/badge/github.com/Shiyinq/myaaw)](https://goreportcard.com/report/github.com/Shiyinq/myaaw)
-  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+  [![Code license: MIT](https://img.shields.io/badge/Code-MIT-yellow.svg)](LICENSE)
   [![Go Version](https://img.shields.io/github/go-mod/go-version/Shiyinq/myaaw)](https://github.com/Shiyinq/myaaw)
   [![GitHub stars](https://img.shields.io/github/stars/Shiyinq/myaaw?style=social)](https://github.com/Shiyinq/myaaw/stargazers)
 
@@ -620,7 +620,7 @@ myaaw cron add --name "Meeting Remind" --at "30m" --message "Meeting in 30 mins"
 
 **Myaaw** is the ink-blue cat with a folded ear and a raised cream paw. Eleven other cats share that silhouette, each with its own coat. [Meet the family](docs/mascot/mascot-brief.md) · [Mascot history and Bloub credits](docs/mascot/history.md)
 
-The MIT licence of this repository covers the code, not the mascot artwork.
+The project's software code is MIT-licensed. The Myaaw name, logo, and twelve mascot characters are excluded from that license. See the [MIT License for the code](LICENSE) and the [Myaaw name and mascot policy](docs/mascot/brand-policy.md).
 
 ## 📚 Documentation
 

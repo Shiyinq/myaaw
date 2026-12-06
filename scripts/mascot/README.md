@@ -4,6 +4,8 @@ This directory contains the editable source for the Myaaw family sheet, static b
 
 ## Run an export
 
+The exporter code is MIT-licensed. The Myaaw character drawings, including the shapes in `artwork.mjs` and the images the exporter produces from them, are covered by the [name and mascot policy](../../docs/mascot/brand-policy.md). You can reuse the exporter with your own drawings under the [MIT License](../../LICENSE).
+
 Run these commands from the repository root. The exporter writes directly into the project and replaces the files selected by the command.
 
 ```sh
