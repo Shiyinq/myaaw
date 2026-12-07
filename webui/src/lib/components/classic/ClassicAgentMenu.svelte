@@ -6,6 +6,8 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 
 	interface Props {
+		/** Full-width compact rail button (matches sibling rail icon targets). */
+		compact?: boolean;
 		/** Called after picking a destination so the mobile drawer closes. */
 		onNavigate?: () => void;
 		/** Alignment of the dropdown content. */
@@ -13,7 +15,7 @@
 		align?: 'start' | 'center' | 'end';
 	}
 
-	let { onNavigate, side = 'bottom', align = 'start' }: Props = $props();
+	let { compact = false, onNavigate, side = 'bottom', align = 'start' }: Props = $props();
 
 	const { t } = useTranslation();
 
@@ -31,7 +33,10 @@
 				type="button"
 				title={t('myaaw.bots.actions')}
 				aria-label={t('myaaw.bots.actions')}
-				class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+				class={[
+					'flex shrink-0 items-center justify-center rounded-md border text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60',
+					compact ? 'h-10 w-full' : 'h-9 w-9'
+				]}
 			>
 				{#if busy}
 					<Loader2 class="h-4 w-4 animate-spin" />

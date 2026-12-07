@@ -227,7 +227,7 @@
 				aria-current={active ? 'page' : undefined}
 				class={[
 					'flex items-center rounded-md text-sm transition-colors',
-					contentCompact ? 'relative h-9 justify-center' : 'gap-2 px-2.5 py-1.5',
+					contentCompact ? 'relative h-10 w-full justify-center' : 'gap-2 px-2.5 py-1.5',
 					active
 						? 'bg-accent font-medium text-accent-foreground'
 						: 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -272,7 +272,7 @@
 					aria-label={agent.name}
 					aria-current={active ? 'page' : undefined}
 					class={[
-						'relative flex h-9 w-full items-center justify-center rounded-md text-left text-sm transition-colors',
+						'relative flex h-10 w-full items-center justify-center rounded-md text-left text-sm transition-colors',
 						active
 							? 'bg-accent font-medium text-accent-foreground'
 							: unread > 0 || pendingApprovals > 0
@@ -444,7 +444,7 @@
 							: `${agent.name} · ${t('myaaw.teams.agent_hint')}`}
 						aria-label={agent.name}
 						class={[
-							'mx-auto flex size-10 items-center justify-center rounded-xl transition-colors hover:bg-muted',
+							'flex h-10 w-full items-center justify-center rounded-xl transition-colors hover:bg-muted',
 							added ? 'bg-accent/60' : 'cursor-grab'
 						]}
 						ondragstart={(event) => {
@@ -497,7 +497,7 @@
 						title={project.name}
 						aria-label={project.name}
 						class={[
-							'relative mx-auto flex size-9 items-center justify-center rounded-lg transition-colors',
+							'relative flex h-10 w-full items-center justify-center rounded-lg transition-colors',
 							active ? 'bg-accent' : 'hover:bg-muted'
 						]}
 					>
@@ -532,7 +532,7 @@
 			aria-label={t('myaaw.cockpit.open_app')}
 			class={[
 				'flex items-center rounded-lg border border-border/70 bg-background text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-muted',
-				contentCompact ? 'h-9 justify-center' : 'gap-2 px-3 py-2'
+				contentCompact ? 'h-10 w-full justify-center' : 'gap-2 px-3 py-2'
 			]}
 		>
 			<DoorOpen class="size-4 shrink-0 text-muted-foreground" />

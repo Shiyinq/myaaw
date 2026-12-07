@@ -473,6 +473,94 @@ export interface InstallMethod {
 	command: string;
 }
 
+export type DesktopPlatformId = 'macos' | 'windows' | 'linux';
+export type DesktopDownloadId = 'macos' | 'windows_setup' | 'windows_portable' | 'linux';
+
+export interface DesktopDownload {
+	id: DesktopDownloadId;
+	platform: DesktopPlatformId;
+	primary?: boolean;
+	filename: string;
+	url: string;
+	buttonLabelKey: string;
+	menuTitleKey: string;
+	menuSubKey: string;
+	ext: string;
+}
+
+const LATEST_DOWNLOAD_BASE = `${RELEASES_URL}/latest/download`;
+
+export const DESKTOP_DOWNLOADS: readonly DesktopDownload[] = [
+	{
+		id: 'macos',
+		platform: 'macos',
+		primary: true,
+		filename: 'Myaaw-darwin-arm64.dmg',
+		url: `${LATEST_DOWNLOAD_BASE}/Myaaw-darwin-arm64.dmg`,
+		buttonLabelKey: 'landing.desktop_download.for_macos',
+		menuTitleKey: 'landing.desktop_download.macos_title',
+		menuSubKey: 'landing.desktop_download.macos_sub',
+		ext: '.dmg'
+	},
+	{
+		id: 'windows_setup',
+		platform: 'windows',
+		primary: true,
+		filename: 'Myaaw-windows-amd64-setup.exe',
+		url: `${LATEST_DOWNLOAD_BASE}/Myaaw-windows-amd64-setup.exe`,
+		buttonLabelKey: 'landing.desktop_download.for_windows',
+		menuTitleKey: 'landing.desktop_download.windows_setup_title',
+		menuSubKey: 'landing.desktop_download.windows_setup_sub',
+		ext: 'setup.exe'
+	},
+	{
+		id: 'windows_portable',
+		platform: 'windows',
+		filename: 'Myaaw-windows-amd64.exe',
+		url: `${LATEST_DOWNLOAD_BASE}/Myaaw-windows-amd64.exe`,
+		buttonLabelKey: 'landing.desktop_download.for_windows',
+		menuTitleKey: 'landing.desktop_download.windows_portable_title',
+		menuSubKey: 'landing.desktop_download.windows_portable_sub',
+		ext: '.exe'
+	},
+	{
+		id: 'linux',
+		platform: 'linux',
+		primary: true,
+		filename: 'Myaaw-linux-amd64.deb',
+		url: `${LATEST_DOWNLOAD_BASE}/Myaaw-linux-amd64.deb`,
+		buttonLabelKey: 'landing.desktop_download.for_linux',
+		menuTitleKey: 'landing.desktop_download.linux_title',
+		menuSubKey: 'landing.desktop_download.linux_sub',
+		ext: '.deb'
+	}
+];
+
+export function detectVisitorOS(): DesktopPlatformId {
+	if (typeof navigator === 'undefined') return 'macos';
+	const uaDataPlatform = (navigator as Navigator & { userAgentData?: { platform?: string } })
+		.userAgentData?.platform;
+	const raw =
+		`${uaDataPlatform ?? ''} ${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`.toLowerCase();
+	if (raw.includes('win')) return 'windows';
+	if (raw.includes('mac') || raw.includes('darwin')) return 'macos';
+	if (
+		raw.includes('linux') ||
+		raw.includes('x11') ||
+		raw.includes('ubuntu') ||
+		raw.includes('debian')
+	) {
+		return 'linux';
+	}
+	return 'macos';
+}
+
+export function primaryDesktopDownload(platform: DesktopPlatformId): DesktopDownload {
+	return (
+		DESKTOP_DOWNLOADS.find((d) => d.platform === platform && d.primary) ?? DESKTOP_DOWNLOADS[0]
+	);
+}
+
 export const INSTALL_METHODS: readonly InstallMethod[] = [
 	{
 		id: 'cli',

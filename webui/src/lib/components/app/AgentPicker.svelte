@@ -74,23 +74,23 @@
 						class={[
 							'hidden items-center rounded-md text-left text-sm text-foreground transition-colors hover:bg-muted focus-visible:ring-1 focus-visible:ring-ring/50 md:flex',
 							compact
-								? 'h-8 w-10 justify-start pl-2.5 pr-0'
+								? 'h-10 w-full justify-center gap-0 px-0'
 								: 'h-9 w-full gap-3 border border-input bg-transparent pl-1.25 pr-3 focus-visible:border-ring'
 						]}
 						aria-label={t('myaaw.agent.label')}
 					>
-						<Myaaw mood="attentif" size={22} color={currentColor} class="shrink-0" />
+						<Myaaw mood="attentif" size={compact ? 26 : 22} color={currentColor} class="shrink-0" />
 						<span
-							class="min-w-0 flex-1 truncate transition-all duration-200 {compact
-								? 'max-w-0 opacity-0 delay-0'
-								: 'max-w-full opacity-100 delay-200'}"
+							class="min-w-0 truncate transition-all duration-200 {compact
+								? 'w-0 max-w-0 overflow-hidden opacity-0 delay-0'
+								: 'max-w-full flex-1 opacity-100 delay-200'}"
 						>
 							{current?.name ?? t('myaaw.agent.none')}
 						</span>
 						<ChevronDown
-							class="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-all duration-200 {compact
-								? 'max-w-0 opacity-0 delay-0'
-								: 'max-w-4 opacity-100 delay-200'}"
+							class="h-3.5 shrink-0 text-muted-foreground transition-all duration-200 {compact
+								? 'w-0 max-w-0 overflow-hidden opacity-0 delay-0'
+								: 'w-3.5 max-w-4 opacity-100 delay-200'}"
 						/>
 					</button>
 				{/snippet}

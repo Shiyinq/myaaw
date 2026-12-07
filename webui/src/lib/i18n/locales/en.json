@@ -721,7 +721,7 @@
 			"runtime_manage_link_label": "Settings → External Runtimes",
 			"runtime_global_key_saved": "Saved in Global Runtime Settings — leave empty to inherit",
 			"runtime_public_cli_error": "Personal CLI logins cannot use public bot mode. Switch Access to Private or use an API key.",
-			"runtime_preset_myaaw_desc": "Myaaw's native ReAct loop paired with an OpenAI-compatible, Gemini, or ChatGPT provider.",
+			"runtime_preset_myaaw_desc": "Myaaw's built-in Agent paired with an OpenAI-compatible, Gemini, or ChatGPT provider.",
 			"runtime_preset_antigravity_desc": "Runs the official Antigravity CLI over Agent Client Protocol (agy acp).",
 			"runtime_preset_antigravity_tos": "Uses your unmodified local agy binary via ACP. Use private mode for personal CLI logins, or GEMINI_API_KEY for public/unattended workloads.",
 			"runtime_preset_claude_code_desc": "Runs the official Claude Code CLI over bidirectional stream-json with bridged approvals.",
@@ -2361,7 +2361,7 @@
 			"thinking_body": "Adjust how deeply an agent thinks right from the message box, see how full your current conversation is at a glance, and review past runs whenever you want.",
 			"telemetry_note": "Usage tracking is turned off by default for external tools. Sign-ins stay directly between you and each provider—Myaaw never saves third-party login tokens.",
 			"presets": {
-				"myaaw": "Myaaw's native ReAct loop paired with an OpenAI-compatible, Gemini, or ChatGPT provider.",
+				"myaaw": "Myaaw's built-in Agent paired with an OpenAI-compatible, Gemini, or ChatGPT provider.",
 				"claude_code": "Runs the official Claude Code CLI over bidirectional stream-json with bridged approvals.",
 				"codex": "Runs the official Codex CLI via codex app-server JSON-RPC with bridged approvals.",
 				"antigravity": "Runs the official Antigravity CLI over Agent Client Protocol (agy acp).",
@@ -2645,10 +2645,10 @@
 					"meta": "cards · forms · channels"
 				},
 				"web": {
-					"title": "Web dashboard",
-					"tag": "Ready to use",
-					"body": "Four layouts, built-in Git and split terminals, group rooms, file gallery, offline app support, and saved remote connections.",
-					"meta": "Tailscale · Cloudflare · ngrok · SSH"
+					"title": "Desktop & Web app",
+					"tag": "macOS · Win · Linux · PWA",
+					"body": "Native desktop app and Node-free PWA with four layouts, built-in Git and split terminals, group rooms, file gallery, and saved remote connections.",
+					"meta": "desktop · PWA · remote servers"
 				},
 				"cli": {
 					"title": "Terminal",
@@ -2713,45 +2713,69 @@
 			"backup_body": "Save and restore your agents and settings as a single backup file, with an option to leave out private keys before sharing.",
 			"computer_note": "Optional desktop control is currently available on macOS and requires your explicit system permissions."
 		},
+		"desktop_download": {
+			"for_macos": "Download for macOS",
+			"for_windows": "Download for Windows",
+			"for_linux": "Download for Linux",
+			"choose_os": "Choose desktop installer",
+			"menu_heading": "Myaaw Desktop Client",
+			"menu_note": "Connects locally to Myaaw CLI (macOS/Linux) or to any remote host. Windows connects remotely or via WSL2.",
+			"detected": "Your OS",
+			"macos_title": "macOS (Apple Silicon)",
+			"macos_sub": "Local CLI or remote · .dmg installer",
+			"windows_setup_title": "Windows (x64 Installer)",
+			"windows_setup_sub": "Remote / WSL2 · Recommended setup.exe",
+			"windows_portable_title": "Windows (x64 Portable)",
+			"windows_portable_sub": "Remote / WSL2 · Standalone .exe",
+			"linux_title": "Linux (Ubuntu / Debian)",
+			"linux_sub": "Local CLI or remote · .deb package",
+			"all_releases": "All releases & checksums"
+		},
 		"closing": {
 			"index": "install",
 			"eyebrow": "get started",
 			"title": "Install once. Ready in minutes.",
 			"title_1": "Install once.",
 			"title_2": "Meet your first cat.",
-			"lead": "Start with the lightweight app, install it together with the web dashboard in one step, or set up the dashboard on its own to connect remotely.",
+			"lead": "Myaaw's core is a lightweight CLI (macOS & Linux) that runs your agents. Add the optional Web Dashboard or native Desktop App on macOS, Windows, or Linux—connect locally on macOS/Linux, or remotely from any OS.",
 			"body": "One command sets up Myaaw and walks you through first-time setup—or include the prebuilt web dashboard right away. No manual building required.",
 			"primary": "Open Myaaw",
 			"secondary": "Browse on GitHub",
 			"install_label": "install.sh",
-			"install_hint": "Ready-to-run downloads for Linux and macOS (Apple Silicon).",
+			"core_badge": "Core Engine · CLI",
+			"core_os_note": "macOS (Apple Silicon) & Linux x64",
+			"client_badge": "Optional Client · Desktop App",
+			"client_title": "Connect locally or remotely",
+			"client_body": "Connects directly to your local Myaaw CLI on macOS & Linux, or to any remote Myaaw host. On Windows, connect to a remote server or a local CLI in WSL2.",
+			"install_hint": "Desktop installers for macOS, Windows & Linux, plus CLI binaries.",
 			"copy": "Copy command",
 			"copied": "Copied",
-			"releases": "View latest releases.",
-			"guide": "Setup guide",
+			"releases": "All releases",
+			"desktop_guide": "Desktop App guide",
+			"guide": "WebUI setup guide",
 			"methods": {
 				"cli": {
-					"label": "Core App",
-					"desc": "Installs Myaaw and starts a quick guided setup for the built-in engine or your coding tools."
+					"label": "Core CLI",
+					"desc": "Main engine (macOS & Linux): installs the myaaw CLI and starts guided setup for your first agent."
 				},
 				"stack": {
-					"label": "App + Web Dashboard",
-					"desc": "Installs Myaaw together with the ready-to-use web dashboard in one command."
+					"label": "CLI + WebUI",
+					"desc": "Installs the core myaaw CLI together with the Node-free static WebUI dashboard in one command."
 				},
 				"webui": {
-					"label": "Dashboard Only",
-					"desc": "Installs just the web dashboard—great for guided browser setup or connecting to another machine."
+					"label": "WebUI Only",
+					"desc": "Installs only the web dashboard client—connect locally on macOS/Linux or to a remote Myaaw host."
 				}
 			},
 			"steps": {
-				"install_title": "Install & set up",
-				"install_body": "Run the install command and follow the short guided setup to pick your AI account or coding engine.",
-				"stack_title": "Start everything",
-				"stack_body": "Run myaaw start to launch your agents and web dashboard together in one step.",
-				"dashboard_title": "Open the dashboard",
-				"dashboard_body": "Already have the core app? Run myaaw webui install && myaaw webui open to grab the ready-made dashboard—no manual build needed.",
-				"remote_title": "Access from anywhere",
-				"remote_body": "Stays private on your computer by default. Whenever you need remote access, save a connection over Tailscale, Cloudflare Tunnel, ngrok, or SSH.",
+				"install_title": "Install Core CLI",
+				"install_body": "Run install.sh on macOS or Linux to install the main myaaw CLI and configure your first agent.",
+				"stack_title": "Start your agents",
+				"stack_body": "Run myaaw start to bring your agents and local Control Plane (:16369) online.",
+				"dashboard_title": "Add WebUI or Desktop",
+				"dashboard_body": "Run myaaw webui install for the browser dashboard, or download the native Desktop App on macOS, Windows, or Linux.",
+				"remote_title": "Local or remote access",
+				"remote_body": "Connect locally on macOS & Linux, or point WebUI / Desktop (including Windows) at any remote Myaaw host over Tailscale, Cloudflare Tunnel, ngrok, or SSH.",
 				"agent_title": "Start your agent",
 				"agent_body": "Run myaaw start to bring your assistant online.",
 				"api_title": "Start local access",

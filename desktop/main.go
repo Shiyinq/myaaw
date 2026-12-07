@@ -64,10 +64,15 @@ func main() {
 
 	var mainWindow *application.WebviewWindow
 
+	iconBytes := appIcon
+	if runtime.GOOS == "darwin" {
+		iconBytes = appIconMacOS
+	}
+
 	app := application.New(application.Options{
 		Name:        "Myaaw",
 		Description: "Myaaw Desktop",
-		Icon:        appIcon,
+		Icon:        iconBytes,
 		Assets: application.AssetOptions{
 			Handler: handler,
 		},

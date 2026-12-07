@@ -1624,7 +1624,30 @@ html[data-desktop-macos='1']
 	padding-top: 2.375rem;
 }
 
+html[data-desktop-macos='1']
+	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
+	[data-desktop-sidebar]
+	[data-sidebar-expand] {
+	top: 3.375rem;
+}
+
 html[data-desktop-macos='1'] [data-desktop-header] {
 	padding-top: 0.75rem;
 	height: 4.25rem;
+}
+
+/*
+ * Hide visible scrollbars inside the left app sidebar (Bots, Studio, Classic,
+ * Cockpit, Focus — compact & expanded) while keeping vertical scrolling intact,
+ * matching MiniRail.
+ */
+[data-desktop-sidebar],
+[data-desktop-sidebar] * {
+	scrollbar-width: none;
+	-ms-overflow-style: none;
+}
+
+[data-desktop-sidebar]::-webkit-scrollbar,
+[data-desktop-sidebar] *::-webkit-scrollbar {
+	display: none;
 }

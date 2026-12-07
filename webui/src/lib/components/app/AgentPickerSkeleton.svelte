@@ -9,7 +9,10 @@
 <div
 	role="status"
 	aria-label={t('common.loading')}
-	class="skeleton-group-delayed flex h-9 items-center gap-3 rounded-md border border-input px-2"
+	class={[
+		'skeleton-group-delayed flex items-center rounded-md',
+		compact ? 'h-10 w-full justify-center px-0' : 'h-9 gap-3 border border-input px-2'
+	]}
 >
 	<div
 		aria-hidden="true"

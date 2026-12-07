@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { ArrowRight, ArrowUpRight, Terminal } from 'lucide-svelte';
+	import { ArrowUpRight, Download, Monitor, Terminal } from 'lucide-svelte';
 	import { currentMascotColor } from '$lib/theme';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import CopyButton from '$lib/components/common/CopyButton.svelte';
@@ -14,6 +14,7 @@
 		motionPulse
 	} from '$lib/landing/motion';
 	import {
+		DESKTOP_DOWNLOADS,
 		INSTALL_METHODS,
 		RELEASES_URL,
 		REPO_URL,
@@ -21,7 +22,6 @@
 		SETUP_STEPS,
 		type InstallMethodId
 	} from '$lib/landing/sections';
-	import { isAuthenticated } from '$lib/stores';
 
 	const { t } = useTranslation();
 
@@ -30,8 +30,6 @@
 	let copyWrapEl: HTMLDivElement | null = $state(null);
 	let activeMethod = $state<InstallMethodId>('cli');
 
-	const signedIn = $derived(isAuthenticated.value);
-	const signInHref = $derived(signedIn ? '/app' : '/login');
 	const currentMethod = $derived(
 		INSTALL_METHODS.find((m) => m.id === activeMethod) ?? INSTALL_METHODS[0]
 	);
@@ -189,134 +187,187 @@
 			</div>
 			<div data-closing-hairline class="mb-10 h-px w-full bg-border/60"></div>
 
-			<div class="grid gap-8 lg:grid-cols-12 lg:items-end">
-				<div class="min-w-0 lg:col-span-7">
-					<button
-						type="button"
-						bind:this={bloubWrapEl}
-						onclick={pulseBloub}
-						onmouseenter={pulseBloub}
-						aria-label="Myaaw"
-						class="mb-4 inline-flex cursor-pointer items-center justify-center rounded-2xl border border-border/60 bg-muted/40 p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-					>
-						<Myaaw cycle="wink" color={currentMascotColor()} size={68} />
-					</button>
-
-					<h2
-						data-closing-intro
-						class="text-3xl font-semibold tracking-tight text-foreground sm:text-5xl"
-					>
-						<span class="block">{t('landing.closing.title_1')}</span>
-						<span class="block text-muted-foreground">{t('landing.closing.title_2')}</span>
-					</h2>
-					<p
-						data-closing-intro
-						class="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base"
-					>
-						{t('landing.closing.lead')}
-					</p>
-				</div>
-
-				<div
-					data-closing-intro
-					class="flex flex-wrap items-center gap-3 lg:col-span-5 lg:justify-end"
+			<div class="max-w-3xl">
+				<button
+					type="button"
+					bind:this={bloubWrapEl}
+					onclick={pulseBloub}
+					onmouseenter={pulseBloub}
+					aria-label="Myaaw"
+					class="mb-4 inline-flex cursor-pointer items-center justify-center rounded-2xl border border-border/60 bg-muted/40 p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 				>
-					<a
-						href={signInHref}
-						use:motionButton
-						class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-95"
-					>
-						<span>{t('landing.closing.primary')}</span>
-						<ArrowRight class="size-4" />
-					</a>
-					<a
-						href={REPO_URL}
-						target="_blank"
-						rel="noreferrer"
-						use:motionButton
-						class="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-card px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-muted/40"
-					>
-						<span>{t('landing.closing.secondary')}</span>
-						<ArrowUpRight class="size-4" />
-					</a>
-				</div>
+					<Myaaw cycle="wink" color={currentMascotColor()} size={68} />
+				</button>
+
+				<h2
+					data-closing-intro
+					class="text-3xl font-semibold tracking-tight text-foreground sm:text-5xl"
+				>
+					<span class="block">{t('landing.closing.title_1')}</span>
+					<span class="block text-muted-foreground">{t('landing.closing.title_2')}</span>
+				</h2>
+				<p
+					data-closing-intro
+					class="mt-4 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base"
+				>
+					{t('landing.closing.lead')}
+				</p>
 			</div>
 		</div>
 
-		<!-- Interactive 3-Tab Modern Install Bar -->
-		<div
-			data-slot="card"
-			class="frost-card rounded-xl bg-card text-card-foreground ring-1 ring-(--surface-ring)"
-		>
+		<!-- Two clear parts: 1) Core CLI (macOS & Linux), 2) Optional Desktop Client (macOS, Windows & Linux) -->
+		<div class="space-y-4">
+			<!-- Part 1: Core CLI & WebUI Install Bar -->
 			<div
-				class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3"
+				data-slot="card"
+				class="frost-card rounded-xl bg-card text-card-foreground ring-1 ring-(--surface-ring)"
 			>
 				<div
-					class="flex flex-wrap items-center gap-1.5"
-					role="tablist"
-					aria-label={t('landing.closing.eyebrow')}
+					class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3"
 				>
-					{#each INSTALL_METHODS as method (method.id)}
-						{@const active = activeMethod === method.id}
-						<button
-							type="button"
-							role="tab"
-							aria-selected={active}
-							use:motionButton
-							onclick={() => (activeMethod = method.id)}
-							class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors {active
-								? 'border-primary bg-primary text-primary-foreground'
-								: 'border-border/60 bg-muted/40 text-muted-foreground hover:text-foreground'}"
-						>
-							{t(method.labelKey)}
-						</button>
-					{/each}
-				</div>
-
-				<span
-					class="landing-mono inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
-				>
-					<Terminal class="size-3.5" />
-					{t('landing.closing.install_label')}
-				</span>
-			</div>
-
-			{#key activeMethod}
-				<div use:motionPop={{ y: 6, duration: 0.24 }}>
-					<div class="flex items-center gap-3 px-4 py-4">
-						<pre class="min-w-0 flex-1 overflow-x-auto"><code
-								class="landing-mono text-xs text-foreground sm:text-sm"
-								><span class="text-muted-foreground select-none"
-									>$ </span>{currentMethod.command}</code
-							></pre>
-						<div
-							bind:this={copyWrapEl}
-							role="presentation"
-							onclick={pulseCopy}
-							class="shrink-0 rounded-md border border-border/60 bg-muted/40 px-2 py-1"
-						>
-							<CopyButton text={currentMethod.command} label />
+					<div class="flex flex-wrap items-center gap-2.5">
+						<span class="landing-label text-primary">
+							{t('landing.closing.core_badge')}
+						</span>
+						<span class="hidden text-border sm:inline" aria-hidden="true">·</span>
+						<div class="flex flex-wrap items-center gap-1.5">
+							<span
+								class="landing-mono rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[10px] text-foreground/85"
+							>
+								macOS
+							</span>
+							<span
+								class="landing-mono rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[10px] text-foreground/85"
+							>
+								Linux
+							</span>
 						</div>
 					</div>
 
 					<div
-						class="flex flex-col gap-2 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between"
+						class="flex flex-wrap items-center gap-1.5"
+						role="tablist"
+						aria-label={t('landing.closing.eyebrow')}
 					>
-						<p class="min-w-0 leading-relaxed">{t(currentMethod.descKey)}</p>
-						<p class="shrink-0 leading-relaxed">
-							{t('landing.closing.install_hint')}{' '}
-							<a
-								href={`${RELEASES_URL}/latest`}
-								target="_blank"
-								rel="noreferrer"
-								class="font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+						{#each INSTALL_METHODS as method (method.id)}
+							{@const active = activeMethod === method.id}
+							<button
+								type="button"
+								role="tab"
+								aria-selected={active}
+								use:motionButton
+								onclick={() => (activeMethod = method.id)}
+								class="rounded-md border px-2.5 py-1 text-xs font-medium transition-colors {active
+									? 'border-primary bg-primary text-primary-foreground'
+									: 'border-border/60 bg-muted/40 text-muted-foreground hover:text-foreground'}"
 							>
-								{t('landing.closing.releases')}
-							</a>
-						</p>
+								{t(method.labelKey)}
+							</button>
+						{/each}
 					</div>
 				</div>
-			{/key}
+
+				{#key activeMethod}
+					<div use:motionPop={{ y: 6, duration: 0.24 }}>
+						<div class="flex items-center gap-3 px-4 py-4">
+							<pre class="min-w-0 flex-1 overflow-x-auto"><code
+									class="landing-mono text-xs text-foreground sm:text-sm"
+									><span class="text-muted-foreground select-none"
+										>$ </span>{currentMethod.command}</code
+								></pre>
+							<div
+								bind:this={copyWrapEl}
+								role="presentation"
+								onclick={pulseCopy}
+								class="shrink-0 rounded-md border border-border/60 bg-muted/40 px-2 py-1"
+							>
+								<CopyButton text={currentMethod.command} label />
+							</div>
+						</div>
+
+						<div
+							class="flex flex-col gap-2 border-t border-border/60 px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between"
+						>
+							<p class="min-w-0 leading-relaxed">{t(currentMethod.descKey)}</p>
+							<span
+								class="landing-mono inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+							>
+								<Terminal class="size-3.5" />
+								{t('landing.closing.core_os_note')}
+							</span>
+						</div>
+					</div>
+				{/key}
+			</div>
+
+			<!-- Part 2: Optional Desktop Client (macOS, Windows, Linux) -->
+			<div
+				data-slot="card"
+				class="frost-card flex flex-col gap-4 rounded-xl bg-card px-4 py-4 text-card-foreground ring-1 ring-(--surface-ring) lg:flex-row lg:items-center lg:justify-between"
+			>
+				<div class="min-w-0 space-y-1.5">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="inline-flex items-center gap-1.5 landing-label text-primary">
+							<Monitor class="size-3.5" />
+							{t('landing.closing.client_badge')}
+						</span>
+						<span class="hidden text-border sm:inline" aria-hidden="true">·</span>
+						<div class="flex flex-wrap items-center gap-1.5">
+							<span
+								class="landing-mono rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[10px] text-foreground/85"
+							>
+								macOS
+							</span>
+							<span
+								class="landing-mono rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[10px] text-foreground/85"
+							>
+								Windows
+							</span>
+							<span
+								class="landing-mono rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[10px] text-foreground/85"
+							>
+								Linux
+							</span>
+						</div>
+					</div>
+					<p class="text-sm font-medium text-foreground">
+						{t('landing.closing.client_title')}
+					</p>
+					<p class="max-w-2xl text-xs leading-relaxed text-muted-foreground">
+						{t('landing.closing.client_body')}
+					</p>
+				</div>
+
+				<div class="flex shrink-0 flex-wrap items-center gap-2">
+					{#each DESKTOP_DOWNLOADS.filter((d) => d.primary) as item (item.id)}
+						<a
+							href={item.url}
+							target="_blank"
+							rel="noreferrer"
+							class="landing-mono inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 text-[11px] text-foreground transition-colors hover:border-primary/60 hover:bg-muted/70"
+						>
+							<Download class="size-3 text-muted-foreground" />
+							<span
+								>{item.platform === 'macos'
+									? 'macOS'
+									: item.platform === 'windows'
+										? 'Windows'
+										: 'Linux'}</span
+							>
+							<span class="text-muted-foreground">{item.ext}</span>
+						</a>
+					{/each}
+					<a
+						href={`${RELEASES_URL}/latest`}
+						target="_blank"
+						rel="noreferrer"
+						class="inline-flex items-center gap-1 px-1.5 text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+					>
+						{t('landing.closing.releases')}
+						<ArrowUpRight class="size-3.5" />
+					</a>
+				</div>
+			</div>
 		</div>
 
 		<!-- Updated 4 Quickstart Steps -->
@@ -340,15 +391,26 @@
 		</ol>
 
 		<div class="mt-8 flex flex-wrap items-center justify-between gap-4">
-			<a
-				class="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline underline-offset-4 hover:opacity-80"
-				href={`${REPO_URL}/blob/main/webui/README.md`}
-				target="_blank"
-				rel="noreferrer"
-			>
-				{t('landing.closing.guide')}
-				<ArrowUpRight class="size-3.5" />
-			</a>
+			<div class="flex flex-wrap items-center gap-5">
+				<a
+					class="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+					href={`${REPO_URL}/blob/main/docs/webui/desktop.md`}
+					target="_blank"
+					rel="noreferrer"
+				>
+					{t('landing.closing.desktop_guide')}
+					<ArrowUpRight class="size-3.5" />
+				</a>
+				<a
+					class="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+					href={`${REPO_URL}/blob/main/webui/README.md`}
+					target="_blank"
+					rel="noreferrer"
+				>
+					{t('landing.closing.guide')}
+					<ArrowUpRight class="size-3.5" />
+				</a>
+			</div>
 			<p class="landing-mono text-xs text-muted-foreground">{t('landing.closing.signature')}</p>
 		</div>
 	</section>

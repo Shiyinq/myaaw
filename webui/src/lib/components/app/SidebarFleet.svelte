@@ -51,7 +51,7 @@
 			title={t(fleet.label)}
 			aria-current={active ? 'page' : undefined}
 			class={[
-				'relative flex w-full min-h-9 items-center rounded-md py-2 pl-3 pr-0 text-sm transition-colors list-row',
+				'relative flex h-10 w-full items-center justify-center rounded-md px-0 text-sm transition-colors list-row',
 				active
 					? 'bg-accent font-medium text-accent-foreground'
 					: 'text-muted-foreground hover:bg-muted hover:text-foreground'

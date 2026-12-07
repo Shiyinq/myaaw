@@ -63,7 +63,7 @@
 				<Button
 					{...props}
 					variant="outline"
-					size="icon-sm"
+					size="icon"
 					class="rounded-full"
 					aria-label={t('myaaw.nav.profile')}
 				>

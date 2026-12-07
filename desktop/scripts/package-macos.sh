@@ -8,7 +8,10 @@ APP_DIR="${ROOT_DIR}/bin/${APP_NAME}.app"
 CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-ICON_SRC="${ROOT_DIR}/desktop/build/appicon.png"
+ICON_SRC="${ROOT_DIR}/desktop/build/appicon-macos.png"
+if [[ ! -f "${ICON_SRC}" ]]; then
+	ICON_SRC="${ROOT_DIR}/desktop/build/appicon.png"
+fi
 ASSETS_INDEX="${ROOT_DIR}/desktop/assets/index.html"
 
 CREATE_DMG=0

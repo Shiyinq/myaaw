@@ -721,7 +721,7 @@
 			"runtime_manage_link_label": "Pengaturan → Runtime Eksternal",
 			"runtime_global_key_saved": "Tersimpan di Pengaturan Runtime Global — kosongkan untuk mewarisi",
 			"runtime_public_cli_error": "Login CLI pribadi tidak bisa dipakai di mode bot publik. Ubah Akses ke Privat atau gunakan API key.",
-			"runtime_preset_myaaw_desc": "Loop ReAct bawaan Myaaw dengan penyedia OpenAI-compatible, Gemini, atau ChatGPT.",
+			"runtime_preset_myaaw_desc": "Agent bawaan Myaaw dengan penyedia OpenAI-compatible, Gemini, atau ChatGPT.",
 			"runtime_preset_antigravity_desc": "Menjalankan Antigravity CLI resmi melalui Agent Client Protocol (agy acp).",
 			"runtime_preset_antigravity_tos": "Menggunakan binary agy lokal Anda tanpa modifikasi melalui ACP. Gunakan mode privat untuk login CLI pribadi, atau GEMINI_API_KEY untuk beban kerja publik/otomatis.",
 			"runtime_preset_claude_code_desc": "Menjalankan Claude Code CLI resmi melalui stream-json dua arah dengan persetujuan terhubung.",
@@ -2361,7 +2361,7 @@
 			"thinking_body": "Atur seberapa dalam agen berpikir langsung dari kotak pesan, pantau sisa kapasitas obrolan secara langsung, dan tinjau kembali riwayat langkah kerja kapan pun diperlukan.",
 			"telemetry_note": "Pelacakan pemakaian dimatikan secara bawaan untuk alat eksternal. Proses login terjadi langsung antara kamu dan penyedianya—Myaaw tidak pernah menyimpan token login pihak ketiga.",
 			"presets": {
-				"myaaw": "Loop ReAct bawaan Myaaw dengan penyedia OpenAI-compatible, Gemini, atau ChatGPT.",
+				"myaaw": "Agent bawaan Myaaw dengan penyedia OpenAI-compatible, Gemini, atau ChatGPT.",
 				"claude_code": "Menjalankan Claude Code CLI resmi melalui stream-json dua arah dengan persetujuan terhubung.",
 				"codex": "Menjalankan Codex CLI resmi melalui codex app-server JSON-RPC dengan persetujuan terhubung.",
 				"antigravity": "Menjalankan Antigravity CLI resmi melalui Agent Client Protocol (agy acp).",
@@ -2645,10 +2645,10 @@
 					"meta": "kartu · formulir · channel"
 				},
 				"web": {
-					"title": "Dashboard web",
-					"tag": "Siap pakai",
-					"body": "Empat tampilan, Git dan terminal terpisah di sebelah chat, ruang grup, galeri file, dukungan mode offline, dan daftar koneksi jarak jauh tersimpan.",
-					"meta": "Tailscale · Cloudflare · ngrok · SSH"
+					"title": "Aplikasi Desktop & Web",
+					"tag": "macOS · Win · Linux · PWA",
+					"body": "Aplikasi desktop native dan PWA tanpa Node.js dengan empat tampilan, Git dan terminal terpisah, ruang grup, galeri file, serta koneksi jarak jauh tersimpan.",
+					"meta": "desktop · PWA · server jarak jauh"
 				},
 				"cli": {
 					"title": "Terminal",
@@ -2713,45 +2713,69 @@
 			"backup_body": "Simpan dan pulihkan seluruh agen serta pengaturanmu dalam satu file cadangan, dengan opsi menyembunyikan kunci rahasia sebelum dibagikan.",
 			"computer_note": "Kontrol desktop opsional saat ini tersedia untuk macOS dan hanya aktif jika kamu memberikan izin sistem."
 		},
+		"desktop_download": {
+			"for_macos": "Unduh untuk macOS",
+			"for_windows": "Unduh untuk Windows",
+			"for_linux": "Unduh untuk Linux",
+			"choose_os": "Pilih installer desktop",
+			"menu_heading": "Klien Desktop Myaaw",
+			"menu_note": "Terhubung lokal ke Myaaw CLI (macOS/Linux) atau ke server jarak jauh. Di Windows, terhubung remote atau lewat WSL2.",
+			"detected": "OS kamu",
+			"macos_title": "macOS (Apple Silicon)",
+			"macos_sub": "CLI lokal atau remote · Installer .dmg",
+			"windows_setup_title": "Windows (Installer x64)",
+			"windows_setup_sub": "Remote / WSL2 · Rekomendasi setup.exe",
+			"windows_portable_title": "Windows (Portable x64)",
+			"windows_portable_sub": "Remote / WSL2 · Portable .exe",
+			"linux_title": "Linux (Ubuntu / Debian)",
+			"linux_sub": "CLI lokal atau remote · Paket .deb",
+			"all_releases": "Semua rilis & checksum"
+		},
 		"closing": {
 			"index": "pasang",
 			"eyebrow": "mulai cepat",
 			"title": "Pasang sekali. Siap dalam hitungan menit.",
 			"title_1": "Pasang sekali.",
 			"title_2": "Kenalan dengan kucing pertamamu.",
-			"lead": "Mulai dari aplikasi intinya saja, pasang sekalian bersama dashboard web dalam satu langkah, atau pasang dashboard-nya saja untuk terhubung ke komputer lain.",
+			"lead": "Aplikasi utama Myaaw adalah CLI ringan (macOS & Linux) yang menjalankan agenmu. Tambahkan Dashboard Web atau Aplikasi Desktop native di macOS, Windows, atau Linux—bisa lokal di macOS/Linux, atau remote dari semua OS.",
 			"body": "Satu perintah memasang Myaaw dan memandu pengaturan awalmu—atau langsung sertakan dashboard web siap pakai. Tidak perlu merakit manual.",
 			"primary": "Buka Myaaw",
 			"secondary": "Lihat di GitHub",
 			"install_label": "install.sh",
-			"install_hint": "Siap pakai untuk Linux dan macOS (Apple Silicon).",
+			"core_badge": "Aplikasi Utama · CLI",
+			"core_os_note": "macOS (Apple Silicon) & Linux x64",
+			"client_badge": "Klien Opsional · Aplikasi Desktop",
+			"client_title": "Terhubung lokal atau jarak jauh",
+			"client_body": "Terhubung langsung ke Myaaw CLI lokal di macOS & Linux, atau ke host Myaaw jarak jauh. Di Windows, terhubung ke server remote atau CLI lokal di WSL2.",
+			"install_hint": "Installer desktop untuk macOS, Windows & Linux, plus binary CLI.",
 			"copy": "Salin perintah",
 			"copied": "Tersalin",
-			"releases": "Lihat rilis terbaru.",
-			"guide": "Panduan pemasangan",
+			"releases": "Semua rilis",
+			"desktop_guide": "Panduan Aplikasi Desktop",
+			"guide": "Panduan WebUI",
 			"methods": {
 				"cli": {
-					"label": "Aplikasi Inti",
-					"desc": "Memasang Myaaw lalu membuka panduan singkat untuk memilih mesin bawaan atau alat coding-mu."
+					"label": "CLI Utama",
+					"desc": "Mesin utama (macOS & Linux): memasang binary myaaw CLI dan membuka panduan awal agen pertamamu."
 				},
 				"stack": {
-					"label": "Aplikasi + Dashboard Web",
-					"desc": "Memasang Myaaw beserta dashboard web siap pakai sekaligus dalam satu perintah."
+					"label": "CLI + WebUI",
+					"desc": "Memasang myaaw CLI utama beserta dashboard WebUI statis (tanpa Node.js) dalam satu perintah."
 				},
 				"webui": {
-					"label": "Dashboard Saja",
-					"desc": "Hanya memasang dashboard web—cocok untuk pengaturan lewat browser atau terhubung ke komputer lain."
+					"label": "WebUI Saja",
+					"desc": "Hanya memasang klien dashboard web—bisa terhubung lokal di macOS/Linux atau ke host Myaaw jarak jauh."
 				}
 			},
 			"steps": {
-				"install_title": "Pasang & atur awal",
-				"install_body": "Jalankan perintah pemasangan lalu ikuti panduan singkat untuk memilih akun AI atau mesin coding favoritmu.",
-				"stack_title": "Jalankan semuanya",
-				"stack_body": "Jalankan myaaw start untuk menyalakan agen dan dashboard web sekaligus dalam satu langkah.",
-				"dashboard_title": "Buka dashboard siap pakai",
-				"dashboard_body": "Sudah punya aplikasi intinya? Jalankan myaaw webui install && myaaw webui open untuk langsung membuka dashboard—tanpa perlu build manual.",
-				"remote_title": "Akses dari mana saja",
-				"remote_body": "Tetap privat di komputermu secara bawaan. Saat butuh akses jarak jauh, simpan koneksi lewat Tailscale, Cloudflare Tunnel, ngrok, atau SSH.",
+				"install_title": "Pasang CLI Utama",
+				"install_body": "Jalankan install.sh di macOS atau Linux untuk memasang myaaw CLI utama dan mengatur agen pertamamu.",
+				"stack_title": "Nyalakan agenmu",
+				"stack_body": "Jalankan myaaw start untuk mengaktifkan agen dan Control Plane lokal (:16369).",
+				"dashboard_title": "Tambah WebUI atau Desktop",
+				"dashboard_body": "Jalankan myaaw webui install untuk dashboard browser, atau unduh Aplikasi Desktop native di macOS, Windows, atau Linux.",
+				"remote_title": "Akses lokal atau remote",
+				"remote_body": "Terhubung langsung secara lokal di macOS & Linux, atau arahkan WebUI / Desktop (termasuk Windows) ke host Myaaw jarak jauh lewat Tailscale, Cloudflare Tunnel, ngrok, atau SSH.",
 				"agent_title": "Nyalakan agenmu",
 				"agent_body": "Jalankan myaaw start agar asistenmu langsung aktif.",
 				"api_title": "Aktifkan akses lokal",
