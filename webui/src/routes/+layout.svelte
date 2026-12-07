@@ -92,10 +92,15 @@
 		}
 		mounted = true;
 
+		document.documentElement.removeAttribute('data-booting');
 		const bootSplash = document.getElementById('boot-splash');
 		if (bootSplash) {
 			bootSplash.classList.add('boot-splash-hide');
-			window.setTimeout(() => bootSplash.remove(), 180);
+			window.setTimeout(() => {
+				bootSplash.remove();
+				document.documentElement.style.removeProperty('--boot-bg');
+				document.documentElement.style.removeProperty('--boot-fg');
+			}, 180);
 		}
 
 		const markOffline = () => {

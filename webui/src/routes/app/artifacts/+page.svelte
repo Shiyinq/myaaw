@@ -28,6 +28,7 @@
 	import { getErrorMessage } from '$lib/utils/api';
 	import { detectPreview, type FilePreview } from '$lib/utils/filePreview';
 	import { formatShortDate, formatSize } from '$lib/utils/format';
+	import { videoPreviewSrc } from '$lib/utils/media';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
 	import TopBarButton from '$lib/components/app/TopBarButton.svelte';
 	import LightBox from '$lib/components/app/LightBox.svelte';
@@ -788,11 +789,11 @@
 										<div class="h-full w-full bg-muted/50"></div>
 									{/if}
 								{:else if item.category === 'videos'}
-									{@const url = filesStore.rawUrl(agent, item.path)}
+									{@const url = videoPreviewSrc(filesStore.rawUrl(agent, item.path))}
 									<div class="relative flex h-full w-full items-center justify-center bg-black/85">
-										{#if url !== 'data:,'}
+										{#if url}
 											<video
-												src={`${url}#t=0.001`}
+												src={url}
 												muted
 												playsinline
 												preload="metadata"

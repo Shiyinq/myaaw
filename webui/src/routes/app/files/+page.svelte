@@ -18,6 +18,7 @@
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import CodePreview from '$lib/components/common/CodePreview.svelte';
 	import { detectPreview } from '$lib/utils/filePreview';
+	import { videoPreviewSrc } from '$lib/utils/media';
 	import { parseCsv } from '$lib/utils/csv';
 	import { formatShortDate, formatSize } from '$lib/utils/format';
 	import { fileIcon } from '$lib/utils/fileIcon';
@@ -775,10 +776,11 @@
 									<!-- Agent media has no caption track to attach; sound may be needed. -->
 									<!-- svelte-ignore a11y_media_has_caption -->
 									<video
-										src={mediaUrl}
+										src={videoPreviewSrc(mediaUrl)}
 										controls
+										playsinline
 										preload="metadata"
-										class="max-h-full max-w-full rounded-md"
+										class="max-h-full max-w-full rounded-md bg-black"
 										onerror={mediaError}
 									></video>
 								</div>

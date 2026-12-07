@@ -20,6 +20,7 @@
 	import { stripFrontmatter, type FilePreviewKind } from '$lib/utils/filePreview';
 	import { parseCsv } from '$lib/utils/csv';
 	import { formatSize } from '$lib/utils/format';
+	import { videoPreviewSrc } from '$lib/utils/media';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import CodePreview from '$lib/components/common/CodePreview.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -425,7 +426,7 @@
 					{#key current.src}
 						<!-- svelte-ignore a11y_media_has_caption -->
 						<video
-							src={current.src}
+							src={videoPreviewSrc(current.src)}
 							controls
 							playsinline
 							preload="metadata"
