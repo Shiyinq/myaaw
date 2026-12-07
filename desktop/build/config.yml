@@ -1,0 +1,31 @@
+version: '3'
+
+info:
+  companyName: "Myaaw"
+  productName: "Myaaw"
+  productIdentifier: "com.myaaw.desktop"
+  description: "Myaaw Desktop"
+  copyright: "(c) 2026 Myaaw"
+  comments: "Myaaw native desktop application powered by Wails v3"
+  version: "0.1.0"
+
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir:
+      - .git
+      - node_modules
+      - assets
+      - bin
+    file:
+      - .DS_Store
+      - .gitignore
+  executes:
+    - cmd: npm --prefix ../webui run dev
+      type: background
+    - cmd: go build -o ./bin/myaaw-desktop .
+      type: blocking
+    - cmd: ./bin/myaaw-desktop
+      type: primary

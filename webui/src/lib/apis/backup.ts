@@ -1,4 +1,4 @@
-import { getApiBase } from '$lib/constants';
+import { getRequestBase } from '$lib/constants';
 import { accessToken } from '$lib/stores/accessToken.svelte';
 import { client } from './client';
 import type {
@@ -29,7 +29,7 @@ export const backups = {
 		const query = new URLSearchParams();
 		if (accessToken.value) query.set('token', accessToken.value);
 		const suffix = query.toString();
-		return `${getApiBase()}${archivePath(name)}${suffix ? `?${suffix}` : ''}`;
+		return `${getRequestBase()}${archivePath(name)}${suffix ? `?${suffix}` : ''}`;
 	},
 	download: (name: string) => {
 		const anchor = document.createElement('a');

@@ -4,7 +4,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { portal } from '$lib/actions/portal';
 	import { projectsStore } from '$lib/stores/projects.svelte';
-	import { getApiBase } from '$lib/constants';
+	import { getRequestBase } from '$lib/constants';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { getErrorMessage } from '$lib/utils/api';
 	import type { ProjectStatus } from '$lib/types';
@@ -52,7 +52,7 @@
 
 	function absoluteUrl(url: string): string {
 		if (/^https?:\/\//.test(url)) return url;
-		return `${getApiBase()}${url}`;
+		return `${getRequestBase()}${url}`;
 	}
 
 	async function refresh(autoBuild: boolean) {

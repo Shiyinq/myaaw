@@ -100,7 +100,7 @@
 	const cockpitApprovals = $derived(kanbanStore.pendingApprovalCount);
 
 	const itemClass = (active: boolean) => [
-		'relative grid size-9 shrink-0 place-items-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none',
+		'mini-rail-btn relative grid size-9 shrink-0 place-items-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none',
 		active
 			? 'bg-accent text-accent-foreground shadow-2xs'
 			: 'text-muted-foreground hover:bg-muted hover:text-foreground'

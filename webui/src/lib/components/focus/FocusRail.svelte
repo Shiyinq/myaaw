@@ -15,7 +15,7 @@
 	const pluginsActive = $derived(page.url.pathname.startsWith('/app/plugins'));
 
 	const itemClass = (active: boolean) => [
-		'flex h-10 w-10 items-center justify-center rounded-md transition-colors',
+		'mini-rail-btn flex h-10 w-10 items-center justify-center rounded-md transition-colors',
 		active
 			? 'bg-accent text-accent-foreground'
 			: 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -28,6 +28,7 @@
 	shell never shifts and there is no drawer to discover. Phones use FocusTabBar.
 -->
 <aside
+	data-desktop-sidebar
 	class="relative hidden w-14 shrink-0 flex-col items-center gap-1 border-r bg-card py-2 md:flex"
 	aria-label={t('myaaw.focus.rail_label')}
 >

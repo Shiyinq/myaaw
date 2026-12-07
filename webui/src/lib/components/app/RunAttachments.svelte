@@ -201,8 +201,9 @@
 		<!-- svelte-ignore a11y_media_has_caption -->
 		<video
 			controls
+			playsinline
 			preload="metadata"
-			src={srcOf(attachment)}
+			src={srcOf(attachment) === 'data:,' ? 'data:,' : `${srcOf(attachment)}#t=0.001`}
 			class={carousel
 				? 'block h-72 w-auto max-w-none rounded-xl border bg-black object-contain'
 				: 'block max-h-[70vh] max-w-full rounded-xl border bg-black object-contain'}

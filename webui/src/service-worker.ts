@@ -9,28 +9,32 @@ declare let self: ServiceWorkerGlobalScope;
 precacheAndRoute(self.__WB_MANIFEST);
 
 // 2. Strategy to catch navigation requests (HTML) that fail due to offline status
-const fallbackRoute = new NavigationRoute(async (options) => {
-	try {
-		// Attempt to fetch the page from the network
-		const networkOnly = new NetworkOnly();
-		return await networkOnly.handle(options);
-	} catch (_error) {
-		// If it fails (due to being offline), return SvelteKit's offline page from cache
-		// We use caches.match to search all caches, and ignoreSearch to ignore Vite's revision queries
-		let offlineResponse = await caches.match('/offline', { ignoreSearch: true });
-		if (!offlineResponse) {
-			offlineResponse = await caches.match('/offline/index.html', { ignoreSearch: true });
+const fallbackRoute = new NavigationRoute(
+	async (options) => {
+		try {
+			// Attempt to fetch the page from the network
+			const networkOnly = new NetworkOnly();
+			return await networkOnly.handle(options);
+		} catch {
+			// If it fails (due to being offline), return SvelteKit's offline page from cache
+			// We use caches.match to search all caches, and ignoreSearch to ignore Vite's revision queries
+			const offlineCandidates = ['/offline', '/offline.html', '/offline/index.html'];
+			for (const candidate of offlineCandidates) {
+				const cached = await caches.match(candidate, { ignoreSearch: true });
+				if (cached) return cached;
+			}
+
+			// Emergency fallback if the cache is not found
+			return new Response('Connection Lost. You are currently offline.', {
+				status: 503,
+				headers: { 'Content-Type': 'text/html' }
+			});
 		}
-
-		if (offlineResponse) return offlineResponse;
-
-		// Emergency fallback if the cache is not found
-		return new Response('Connection Lost. You are currently offline.', {
-			status: 503,
-			headers: { 'Content-Type': 'text/html' }
-		});
+	},
+	{
+		denylist: [/^\/api(?:\/|$)/, /^\/_webui(?:\/|$)/, /^\/setup(?:\/|$)/, /^\/health$/]
 	}
-});
+);
 registerRoute(fallbackRoute);
 
 // 3. Listen for the SKIP_WAITING command from the Update Prompt UI

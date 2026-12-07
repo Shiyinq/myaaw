@@ -2,14 +2,16 @@
 	import { browser } from '$app/environment';
 	import { writable } from 'svelte/store';
 	import { useRegisterSW } from 'virtual:pwa-register/svelte';
+	import { isDesktopApp } from '$lib/constants/api';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { Button } from '$lib/components/ui/button';
 
-	// `useRegisterSW` reads `navigator` as soon as it is called, so it must only
-	// run in the browser. SvelteKit renders this layout on the server during
-	// `vite build` and on every request, where `navigator` may not exist (Node 20
-	// has no such global). Register from the browser bundle only.
-	const { needRefresh, updateServiceWorker } = browser
+	// Only register the PWA service worker in regular web browsers. Inside the
+	// Wails desktop WebView, assets are already served from memory and a service
+	// worker cache can interfere with app updates.
+	const shouldRegisterSW = browser && !isDesktopApp() && 'serviceWorker' in navigator;
+
+	const { needRefresh, updateServiceWorker } = shouldRegisterSW
 		? useRegisterSW({
 				onRegistered(r: ServiceWorkerRegistration | undefined) {
 					console.log('SW Registered:', r);

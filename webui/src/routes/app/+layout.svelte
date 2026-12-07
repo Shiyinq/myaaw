@@ -844,6 +844,7 @@
 		></button>
 	{/if}
 	<div
+		data-desktop-sidebar-frame
 		inert={!wide && !drawerOpen}
 		class={[
 			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer transition-transform duration-200 md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none',
@@ -859,6 +860,7 @@
 			<FocusRail />
 		{:else if !settingsRailOnly}
 			<aside
+				data-desktop-sidebar
 				class={[
 					'relative flex min-w-0 flex-1 flex-col border-r md:flex-none md:transition-[width] md:duration-200',
 					compactSidebar
@@ -921,6 +923,7 @@
 			</Button>
 		{/if}
 		<header
+			data-desktop-header
 			class:hidden={isCockpitFullBleed}
 			class={focusMode && isChat
 				? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'

@@ -1,4 +1,4 @@
-import { getApiBase } from '$lib/constants';
+import { getRequestBase } from '$lib/constants';
 import { accessToken } from '$lib/stores/accessToken.svelte';
 import { client } from './client';
 import { streamSSE, type SSEEvent } from '$lib/utils/sse';
@@ -105,7 +105,7 @@ export const groups = {
 		if (token) query.set('token', token);
 		if (options?.download) query.set('download', '1');
 		const qs = query.toString();
-		return `${getApiBase()}/groups/${encodeURIComponent(groupId)}/uploads/${encodeURIComponent(messageId)}/${encodeURIComponent(storedName)}${qs ? `?${qs}` : ''}`;
+		return `${getRequestBase()}/groups/${encodeURIComponent(groupId)}/uploads/${encodeURIComponent(messageId)}/${encodeURIComponent(storedName)}${qs ? `?${qs}` : ''}`;
 	},
 	downloadUpload: (groupId: string, messageId: string, storedName: string, fileName?: string) => {
 		const url = groups.uploadUrl(groupId, messageId, storedName, { download: true });

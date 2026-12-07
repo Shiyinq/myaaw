@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { Button } from '$lib/components/ui/button';
 	import {
 		Card,
@@ -10,12 +11,15 @@
 	} from '$lib/components/ui/card';
 	import AgentField from '$lib/components/landing/AgentField.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
-	import type { PageData } from './$types';
 
 	interface Status {
 		binaryInstalled: boolean;
 		controlPlaneReachable: boolean;
 		binaryPath: string;
+	}
+
+	interface TokenResponse {
+		token: string | null;
 	}
 
 	interface InstallResponse {
@@ -37,23 +41,34 @@
 		start: 'myaaw.setup.phase_start'
 	};
 
-	let { data }: { data: PageData } = $props();
 	const { t } = useTranslation();
 
-	// A null token means the server already found an installed binary.
+	let token = $state<string | null | undefined>(undefined);
 	let installed = $state(false);
 	let status = $state<Status | null>(null);
 	let installing = $state(false);
 	let progress = $state<InstallProgress | null>(null);
 	let error = $state('');
 
-	const binaryReady = $derived(
-		data.token === null || installed || status?.binaryInstalled === true
-	);
+	const binaryReady = $derived(token === null || installed || status?.binaryInstalled === true);
+
+	async function loadToken() {
+		try {
+			const response = await fetch('/setup/token', { cache: 'no-store' });
+			if (response.ok) {
+				const payload = (await response.json()) as TokenResponse;
+				token = payload.token;
+			} else {
+				token = '';
+			}
+		} catch {
+			token = '';
+		}
+	}
 
 	async function refresh() {
 		try {
-			const response = await fetch('/setup/status');
+			const response = await fetch('/setup/status', { cache: 'no-store' });
 			if (response.ok) {
 				status = (await response.json()) as Status;
 			}
@@ -81,7 +96,7 @@
 		try {
 			const response = await fetch('/setup/install', {
 				method: 'POST',
-				headers: { 'x-setup-token': data.token ?? '' }
+				headers: { 'x-setup-token': token ?? '' }
 			});
 			const payload = (await response.json().catch(() => ({}))) as InstallResponse;
 			if (!response.ok) {
@@ -101,6 +116,7 @@
 	}
 
 	onMount(() => {
+		void loadToken();
 		void refresh();
 	});
 </script>
@@ -143,15 +159,11 @@
 
 				{#if binaryReady}
 					<p class="text-sm text-green-600">{t('myaaw.setup.installed_note')}</p>
-					<Button
-						onclick={() => {
-							window.location.href = '/login';
-						}}
-					>
+					<Button onclick={() => goto('/login')}>
 						{t('myaaw.setup.continue')}
 					</Button>
 				{:else}
-					<Button onclick={install} loading={installing} disabled={!data.token}>
+					<Button onclick={install} loading={installing} disabled={!token}>
 						{installing ? t('myaaw.setup.installing') : t('myaaw.setup.install')}
 					</Button>
 					{#if installing}
@@ -168,7 +180,7 @@
 							</p>
 						</div>
 					{/if}
-					{#if !data.token}
+					{#if token === ''}
 						<p class="text-xs text-muted-foreground">{t('myaaw.setup.no_token')}</p>
 					{/if}
 				{/if}
