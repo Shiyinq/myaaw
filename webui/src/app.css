@@ -1635,7 +1635,7 @@ html[data-desktop-macos='1']
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar]
 	[data-brand-logo][data-compact='true'] {
-	transform: translateX(-1px) scale(0.833);
+	translate: -1px 0;
 }
 
 html[data-desktop-macos='1'] [data-desktop-header] {
