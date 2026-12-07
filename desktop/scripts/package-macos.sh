@@ -51,6 +51,7 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 
 # Build native binary named "Myaaw" inside the bundle.
 CGO_ENABLED=1 GOOS=darwin GOARCH="${ARCH}" go -C "${ROOT_DIR}/desktop" build \
+	-tags production \
 	-ldflags "-s -w -X main.Version=${RAW_VERSION}" \
 	-o "${MACOS_DIR}/${APP_NAME}" .
 
@@ -105,16 +106,20 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
 </plist>
 EOF
 
-# Sign the bundle: use Developer ID if configured, otherwise ad-hoc sign so
-# Apple Silicon macOS does not report the bundle as "damaged".
+# Sign the bundle: use Developer ID if configured and present in keychain,
+# otherwise ad-hoc sign so Apple Silicon macOS does not report the bundle as "damaged".
 if command -v codesign >/dev/null 2>&1; then
-	if [[ -n "${MACOS_CERT_IDENTITY:-}" ]]; then
+	if [[ -n "${MACOS_CERT_IDENTITY:-}" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -qF "${MACOS_CERT_IDENTITY}"; then
 		echo "🔏 Signing ${APP_NAME}.app with '${MACOS_CERT_IDENTITY}'..."
 		codesign --force --deep --options runtime --timestamp \
 			--identifier "${BUNDLE_ID}" \
 			--sign "${MACOS_CERT_IDENTITY}" "${APP_DIR}"
 	else
-		echo "🔏 Ad-hoc signing ${APP_NAME}.app..."
+		if [[ -n "${MACOS_CERT_IDENTITY:-}" ]]; then
+			echo "⚠️  Signing identity '${MACOS_CERT_IDENTITY}' not found in keychain; falling back to ad-hoc signing."
+		else
+			echo "🔏 Ad-hoc signing ${APP_NAME}.app..."
+		fi
 		codesign --force --deep --identifier "${BUNDLE_ID}" --sign - "${APP_DIR}"
 	fi
 fi

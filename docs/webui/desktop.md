@@ -128,7 +128,7 @@ To run Myaaw Desktop on your laptop while your agents run on a remote server:
 - **Node.js 22+** (build time only, to compile `webui/build`)
 - **Platform build tools:**
   - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
-  - **Linux (Ubuntu):** `sudo apt install gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`
+  - **Linux (Ubuntu):** `sudo apt install gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev`
   - **Windows:** Standard Go toolchain (optional: `makensis` for building the NSIS setup installer)
 
 ### Commands

@@ -42,6 +42,7 @@ mkdir -p \
 
 echo "📦 Building ${APP_NAME} Desktop (${RAW_VERSION}, linux/${ARCH})..."
 CGO_ENABLED=1 GOOS=linux GOARCH="${ARCH}" go -C "${ROOT_DIR}/desktop" build \
+	-tags production,gtk3 \
 	-ldflags "-s -w -X main.Version=${RAW_VERSION}" \
 	-o "${STAGE_DIR}/usr/bin/${PKG_NAME}" .
 chmod 0755 "${STAGE_DIR}/usr/bin/${PKG_NAME}"
@@ -69,7 +70,7 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Maintainer: Myaaw <https://github.com/Shiyinq/myaaw>
-Depends: libgtk-3-0 | libgtk-3-0t64, libwebkit2gtk-4.1-0
+Depends: libgtk-3-0 | libgtk-3-0t64, libwebkit2gtk-4.1-0, libx11-6
 Description: Myaaw native desktop application
  Native desktop dashboard for managing local and remote Myaaw AI agents.
 EOF

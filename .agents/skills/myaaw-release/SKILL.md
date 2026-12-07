@@ -14,7 +14,7 @@ Release work starts **only after** the pull request is merged. Creating or editi
 | Remote | `Shiyinq/myaaw` |
 | Long-lived branches | `main` (releases) and `dev` (integration) |
 | Release workflow | `.github/workflows/release.yml`, triggered by pushing a `v*` tag |
-| Build targets | `myaaw-linux-amd64`, `myaaw-darwin-arm64` |
+| Build targets | CLI (`myaaw-linux-amd64`, `myaaw-darwin-arm64`), WebUI (`myaaw-webui-<tag>.tar.gz`), Desktop (`Myaaw-darwin-arm64.dmg`, `Myaaw-windows-amd64.exe`, `Myaaw-windows-amd64-setup.exe`, `Myaaw-linux-amd64.deb`), `SHA256SUMS` |
 | Release creator | the workflow (`softprops/action-gh-release@v2` with `generate_release_notes: true`) |
 | Existing tag examples | `v2026.8.9`, `v2026.8.9.1`, `v2026.8.9.2`, `v2026.8.10` |
 
@@ -80,7 +80,7 @@ Target format:
 
   **Full Changelog**: https://github.com/Shiyinq/myaaw/compare/<previous-tag>...<new-tag>
   ```
-- Assets: `myaaw-linux-amd64`, `myaaw-darwin-arm64`
+- Assets: `myaaw-linux-amd64`, `myaaw-darwin-arm64`, `myaaw-webui-<tag>.tar.gz`, `Myaaw-darwin-arm64.dmg`, `Myaaw-windows-amd64.exe`, `Myaaw-windows-amd64-setup.exe`, `Myaaw-linux-amd64.deb`, `SHA256SUMS`
 - Not a draft, not a prerelease, marked **Latest**
 
 ## Verify
@@ -91,7 +91,7 @@ gh release view v2026.10.30 --json name,tagName,isDraft,isPrerelease,body,assets
   --jq '{name,tagName,isDraft,isPrerelease,body,assets:[.assets[].name]}'
 ```
 
-Check that `name` starts with `Myaaw `, `body` contains `## What's Changed` and a `**Full Changelog**` link, both assets are present, and the release shows as `Latest`.
+Check that `name` starts with `Myaaw `, `body` contains `## What's Changed` and a `**Full Changelog**` link, all CLI, WebUI, Desktop, and `SHA256SUMS` assets are present, and the release shows as `Latest`.
 
 ## Guardrails
 

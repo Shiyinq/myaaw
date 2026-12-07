@@ -1,7 +1,8 @@
 param(
     [string]$Version = "",
     [string]$Arch = "amd64",
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    [switch]$RequireInstaller
 )
 
 $ErrorActionPreference = "Stop"
@@ -99,9 +100,11 @@ try {
 }
 
 try {
+    $env:CGO_ENABLED = "0"
     $env:GOOS = "windows"
     $env:GOARCH = $Arch
     & go -C $DesktopDir build `
+        -tags production `
         -ldflags "-H=windowsgui -s -w -X main.Version=$Version" `
         -o $OutExe .
     if ($LASTEXITCODE -ne 0) { throw "go build failed with exit code $LASTEXITCODE" }
@@ -111,19 +114,34 @@ try {
     if (Test-Path $WinResDir) { Remove-Item -Recurse -Force $WinResDir }
 }
 
-if (-not $SkipInstaller -and (Get-Command makensis -ErrorAction SilentlyContinue)) {
-    $NsiScript = Join-Path $DesktopDir "build\windows\installer.nsi"
-    $SetupExe = Join-Path $BinDir "Myaaw-windows-$Arch-setup.exe"
-    if (Test-Path $NsiScript) {
-        Write-Host "Creating NSIS installer: $SetupExe..."
-        & makensis `
-            "/DAPP_VERSION=$ShortVersion" `
-            "/DSOURCE_EXE=$OutExe" `
-            "/DOUT_INSTALLER=$SetupExe" `
-            $NsiScript
-        if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
-        Write-Host "Packaged Windows installer: $SetupExe"
+if (-not $SkipInstaller) {
+    $MakensisCmd = Get-Command makensis -ErrorAction SilentlyContinue
+    $MakensisPath = if ($MakensisCmd) { $MakensisCmd.Source } else { $null }
+    if (-not $MakensisPath) {
+        $MakensisPath = @(
+            "C:\Program Files (x86)\NSIS\makensis.exe",
+            "C:\Program Files\NSIS\makensis.exe"
+        ) | Where-Object { Test-Path $_ } | Select-Object -First 1
     }
-} elseif (-not $SkipInstaller) {
-    Write-Warning "makensis not found in PATH; skipping NSIS setup installer."
+
+    if ($MakensisPath) {
+        $NsiScript = Join-Path $DesktopDir "build\windows\installer.nsi"
+        $SetupExe = Join-Path $BinDir "Myaaw-windows-$Arch-setup.exe"
+        if (Test-Path $NsiScript) {
+            Write-Host "Creating NSIS installer: $SetupExe..."
+            & $MakensisPath `
+                "/DAPP_VERSION=$ShortVersion" `
+                "/DSOURCE_EXE=$OutExe" `
+                "/DOUT_INSTALLER=$SetupExe" `
+                $NsiScript
+            if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
+            Write-Host "Packaged Windows installer: $SetupExe"
+        } elseif ($RequireInstaller) {
+            throw "NSIS script not found at $NsiScript"
+        }
+    } elseif ($RequireInstaller) {
+        throw "makensis not found in PATH or standard NSIS install directories."
+    } else {
+        Write-Warning "makensis not found in PATH; skipping NSIS setup installer."
+    }
 }
