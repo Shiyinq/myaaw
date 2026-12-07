@@ -1397,7 +1397,7 @@
 			aria-label={grp.name}
 			aria-current={active ? 'page' : undefined}
 			class={[
-				'relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors',
+				'relative flex h-10 w-full items-center justify-center rounded-xl transition-colors',
 				active
 					? 'bg-accent text-accent-foreground'
 					: 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -1406,25 +1406,27 @@
 			{#if active}
 				<span class="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"></span>
 			{/if}
-			<Users class="h-4 w-4" />
-			{#if compactGroupApprovals > 0}
-				<span
-					class="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[9px] leading-4 font-semibold text-white tabular-nums"
-				>
-					{compactGroupApprovals > 9 ? '9+' : compactGroupApprovals}
-				</span>
-			{:else if compactGroupUnreads > 0}
-				<span
-					class="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 font-semibold text-primary-foreground tabular-nums"
-				>
-					{compactGroupUnreads > 9 ? '9+' : compactGroupUnreads}
-				</span>
-			{:else if grp.running}
-				<span
-					aria-hidden="true"
-					class="absolute right-1 bottom-1 h-2 w-2 animate-pulse rounded-full bg-primary ring-2 ring-card"
-				></span>
-			{/if}
+			<span class="relative flex h-10 w-10 items-center justify-center">
+				<Users class="h-4 w-4" />
+				{#if compactGroupApprovals > 0}
+					<span
+						class="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[9px] leading-4 font-semibold text-white tabular-nums"
+					>
+						{compactGroupApprovals > 9 ? '9+' : compactGroupApprovals}
+					</span>
+				{:else if compactGroupUnreads > 0}
+					<span
+						class="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 font-semibold text-primary-foreground tabular-nums"
+					>
+						{compactGroupUnreads > 9 ? '9+' : compactGroupUnreads}
+					</span>
+				{:else if grp.running}
+					<span
+						aria-hidden="true"
+						class="absolute right-1 bottom-1 h-2 w-2 animate-pulse rounded-full bg-primary ring-2 ring-card"
+					></span>
+				{/if}
+			</span>
 		</button>
 	{:else}
 		{@const bot = item.bot}
@@ -1440,54 +1442,61 @@
 			aria-label={bot.name}
 			aria-current={active ? 'page' : undefined}
 			class={[
-				'relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors',
+				'relative flex h-10 w-full items-center justify-center rounded-xl transition-colors',
 				active ? 'bg-accent' : 'hover:bg-muted'
 			]}
 		>
 			{#if active}
 				<span class="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"></span>
 			{/if}
-			<span class="relative inline-flex items-center justify-center">
-				{#if !bot.running}
-					<Myaaw mood="attentif" cycle="sleep" size={28} color={colorOf(bot.agent_color)} />
-				{:else if approvals > 0}
-					<Myaaw mood="attentif" cycle="notification" size={28} color={colorOf(bot.agent_color)} />
-				{:else if streaming}
-					<Myaaw mood="typing" size={28} color={colorOf(bot.agent_color)} />
+			<span class="relative flex h-10 w-10 items-center justify-center">
+				<span class="relative inline-flex items-center justify-center">
+					{#if !bot.running}
+						<Myaaw mood="attentif" cycle="sleep" size={28} color={colorOf(bot.agent_color)} />
+					{:else if approvals > 0}
+						<Myaaw
+							mood="attentif"
+							cycle="notification"
+							size={28}
+							color={colorOf(bot.agent_color)}
+						/>
+					{:else if streaming}
+						<Myaaw mood="typing" size={28} color={colorOf(bot.agent_color)} />
+					{:else}
+						<Myaaw mood="attentif" cycle="idle" size={28} color={colorOf(bot.agent_color)} />
+					{/if}
+					<RuntimeBadge
+						runtimeType={bot.runtime_type}
+						runtimePreset={bot.runtime_preset}
+						class="-top-1.5 -left-1.5"
+					/>
+				</span>
+				{#if approvals > 0}
+					<span
+						class="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[9px] leading-4 font-semibold text-white tabular-nums"
+					>
+						{total > 9 ? '9+' : total}
+					</span>
+				{:else if unreads > 0}
+					<span
+						class="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 font-semibold text-primary-foreground tabular-nums"
+					>
+						{unreads > 9 ? '9+' : unreads}
+					</span>
 				{:else}
-					<Myaaw mood="attentif" cycle="idle" size={28} color={colorOf(bot.agent_color)} />
+					<span
+						aria-hidden="true"
+						class={[
+							'absolute right-1 bottom-1 h-2 w-2 rounded-full ring-2 ring-card',
+							streaming
+								? 'animate-pulse bg-primary'
+								: bot.running
+									? 'bg-emerald-500'
+									: 'bg-muted-foreground/40'
+						]}
+					></span>
 				{/if}
-				<RuntimeBadge
-					runtimeType={bot.runtime_type}
-					runtimePreset={bot.runtime_preset}
-					class="-top-1.5 -left-1.5"
-				/>
 			</span>
-			{#if approvals > 0}
-				<span
-					class="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-amber-500 px-1 text-[9px] leading-4 font-semibold text-white tabular-nums"
-				>
-					{total > 9 ? '9+' : total}
-				</span>
-			{:else if unreads > 0}
-				<span
-					class="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 font-semibold text-primary-foreground tabular-nums"
-				>
-					{unreads > 9 ? '9+' : unreads}
-				</span>
-			{:else}
-				<span
-					aria-hidden="true"
-					class={[
-						'absolute right-1 bottom-1 h-2 w-2 rounded-full ring-2 ring-card',
-						streaming
-							? 'animate-pulse bg-primary'
-							: bot.running
-								? 'bg-emerald-500'
-								: 'bg-muted-foreground/40'
-					]}
-				></span>
-			{/if}
 		</button>
 	{/if}
 {/snippet}
@@ -1516,7 +1525,7 @@
 						type="button"
 						title={t('myaaw.bots.new')}
 						aria-label={t('myaaw.bots.new')}
-						class="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+						class="flex h-10 w-full items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 					>
 						<Plus class="h-4 w-4" />
 					</button>
@@ -1540,7 +1549,10 @@
 		</DropdownMenu.Root>
 	</div>
 	<div class="mx-auto my-1 h-px w-6 bg-border"></div>
-	<nav class="flex-1 space-y-1.5 overflow-y-auto px-2 py-1" aria-label={t('myaaw.bots.list_label')}>
+	<nav
+		class="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 py-1"
+		aria-label={t('myaaw.bots.list_label')}
+	>
 		{#each compactBlocks as block, idx (block.id)}
 			{#if idx > 0}
 				<div class="mx-auto my-1.5 h-px w-6 bg-border"></div>

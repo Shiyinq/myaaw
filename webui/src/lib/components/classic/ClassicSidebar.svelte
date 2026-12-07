@@ -106,15 +106,14 @@
 	<div class="flex shrink-0 flex-col items-center gap-1 px-2 py-1">
 		<Button
 			variant="ghost"
-			size="icon-sm"
-			class="flex"
+			class="flex h-10 w-full items-center justify-center rounded-md px-0"
 			onclick={newChat}
 			title={t('myaaw.chat.new')}
 			aria-label={t('myaaw.chat.new')}
 		>
 			<MessageSquarePlus class="h-4 w-4" />
 		</Button>
-		<ClassicAgentMenu onNavigate={onClose} side="right" align="start" />
+		<ClassicAgentMenu compact onNavigate={onClose} side="right" align="start" />
 	</div>
 	<div class="flex-1"></div>
 {:else}
