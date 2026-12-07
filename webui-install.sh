@@ -7,8 +7,8 @@
 #
 # Options:
 #   --version <tag>   Install a specific release tag (default: latest)
-#   --port <port>     WebUI port (default: 5050)
-#   --api-url <url>   Control-plane URL (default: http://localhost:9000)
+#   --port <port>     WebUI port (default: 6369)
+#   --api-url <url>   Control-plane URL (default: http://localhost:16369)
 #   --connect <url>   Alias for --api-url (remote control plane)
 #   --public          Public hosting: disable /setup and hide host hints
 #   -h, --help        Show this help
@@ -18,8 +18,8 @@ set -euo pipefail
 REPO="Shiyinq/myaaw"
 WEBUI_DIR="$HOME/.myaaw/webui"
 BIN_DIR="$HOME/.local/bin"
-PORT="5050"
-API_URL="http://localhost:9000"
+PORT="6369"
+API_URL="http://localhost:16369"
 VERSION=""
 PUBLIC=0
 

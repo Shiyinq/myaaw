@@ -25,9 +25,9 @@ flowchart LR
     UI["WebUI (/app/groups/:id)"]
     CP["Control Plane (GroupService + GroupStore)"]
     Disk["~/.myaaw/controlplane/controlplane.db"]
-    A["Agent A Daemon (:8080)"]
-    B["Agent B Daemon (:8081)"]
-    C["Agent C Daemon (:8082)"]
+    A["Agent A Daemon (:26369)"]
+    B["Agent B Daemon (:26370)"]
+    C["Agent C Daemon (:26371)"]
 
     UI <-->|"REST + GET /groups/:id/stream (SSE)"| CP
     CP <-->|"SQLite WAL read/write"| Disk

@@ -1,16 +1,17 @@
 # Myaaw Dashboard
 
-Web UI for the Myaaw control plane (`myaaw api`). This is not a static
-bundle: `@sveltejs/adapter-node` builds a small Node server that renders pages,
-serves the PWA, and proxies every `/api` request to the control plane.
+Web UI for the Myaaw control plane (`myaaw api`). `@sveltejs/adapter-static`
+builds a static SPA + PWA bundle served in production by the Go HTTP server
+(`myaaw webui`, default port `6369`) or embedded in the native Wails desktop app
+(`desktop/`), which also proxies `/api/*` to the control plane.
 
 Stack: SvelteKit 2, Svelte 5 (runes), TypeScript, Tailwind CSS v4,
 shadcn-svelte + bits-ui, xterm.js, and `@vite-pwa/sveltekit` for offline support.
 
 ## Requirements
 
-- Node.js 22+
-- A running control plane: `myaaw api start --port 9000`
+- Node.js 22+ (development & build only — production runs via `myaaw webui` with no Node required)
+- A running control plane: `myaaw api start` (default port `16369`)
 
 Agents are not served by this app. Chat is proxied to the control plane, so the
 selected agent needs its own server running (`myaaw server --agent <name> start`).
@@ -19,7 +20,7 @@ selected agent needs its own server running (`myaaw server --agent <name> start`
 
 ```bash
 # terminal 1 — control plane
-myaaw api start --port 9000
+myaaw api start
 
 # terminal 2 — dashboard
 cd webui
@@ -34,24 +35,24 @@ Sign in with the credentials seeded on the control plane's first launch:
 
 ## Configuration
 
-`.env.example` contains the server-side variables:
+`.env.example` contains the server/proxy variables:
 
 ```bash
-MYAAW_API_BASE_URL=http://localhost:9000
+MYAAW_API_BASE_URL=http://localhost:16369
 # Public hosting: /setup returns 404, and the login host hints are hidden.
 # MYAAW_WEBUI_PUBLIC=1
 ```
 
-`src/hooks.server.ts` forwards `/api/*` to that origin through the same-origin
-proxy. Two consequences:
+In development Vite proxies `/api/*` to `MYAAW_API_BASE_URL`; in production
+`myaaw webui` (`internal/webuiserver`) serves the static bundle and forwards
+`/api/*` through a same-origin Go reverse proxy. Two consequences:
 
 - Tokens never take part in a CORS preflight, because the browser only ever
   talks to the dashboard origin.
-- SSE and streaming responses work with a plain `fetch`.
+- SSE, streaming responses, and PTY WebSockets work cleanly over same-origin requests.
 
-The variable is private (`$env/dynamic/private`), so it is read at runtime and
-never shipped to the browser. The same server also answers `GET /health` with
-`200 OK`, which is handy for container health checks.
+The Go server also answers `GET /health` with `200 OK`, which is handy for
+container health checks.
 
 ## What's inside
 
@@ -87,6 +88,8 @@ npm run format     # prettier --write .
 ## Related docs
 
 - [Control Plane API](../docs/api/control-plane.md)
+- [Default Ports](../docs/api/ports.md)
+- [Desktop App](../docs/webui/desktop.md)
 - [Web Terminal](../docs/api/terminal.md)
 - [CLI `api` command](../docs/cli/api.md)
 - [Agent context blocks](../docs/agents/context.md)

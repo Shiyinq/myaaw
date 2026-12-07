@@ -4912,7 +4912,7 @@ definitions:
       parent:
         type: string
     type: object
-host: localhost:9000
+host: localhost:16369
 info:
   contact: {}
   description: Unified API for agents, chat, logs, and files. Authenticate with POST

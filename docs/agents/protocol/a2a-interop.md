@@ -50,8 +50,8 @@ Add it to B's environment and restart the server:
 ```bash
 # ~/.myaaw/B/.env
 A2A_TOKEN=<token-for-A>
-PORT=8081
-MYAAW_BASE_URL=http://localhost:8081
+PORT=26370
+MYAAW_BASE_URL=http://localhost:26370
 ```
 
 ```bash
@@ -61,10 +61,10 @@ myaaw --agent B server start
 Verify:
 
 ```bash
-curl -s http://localhost:8081/.well-known/agent-card.json
+curl -s http://localhost:26370/.well-known/agent-card.json
 ```
 
-You should see the Agent Card with `name`, `supportedInterfaces[0].url` (`http://localhost:8081/a2a`), and `skills`.
+You should see the Agent Card with `name`, `supportedInterfaces[0].url` (`http://localhost:26370/a2a`), and `skills`.
 
 ### 2.2 Register B on the caller (A)
 
@@ -74,7 +74,7 @@ Create `~/.myaaw/A/contacts.json`:
 [
   {
     "name": "b",
-    "url": "http://localhost:8081/a2a",
+    "url": "http://localhost:26370/a2a",
     "token": "<token-for-A>",
     "description": "Agent B on this machine"
   }
@@ -90,10 +90,10 @@ Rules:
 Alternatively, use the control plane:
 
 ```bash
-curl -X POST http://localhost:9000/agents/A/contacts \
+curl -X POST http://localhost:16369/agents/A/contacts \
   -H "Authorization: Bearer <control-plane-session>" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"b","url":"http://localhost:8081/a2a","token":"<token-for-A>"}'
+  -d '{"name":"b","url":"http://localhost:26370/a2a","token":"<token-for-A>"}'
 ```
 
 ### 2.3 Use it
@@ -156,7 +156,7 @@ On B:
 
 ```env
 # ~/.myaaw/B/.env
-PORT=8081
+PORT=26370
 MYAAW_BASE_URL=https://agents.example.com/b
 A2A_TOKEN=<token-for-A>
 ```
@@ -165,8 +165,8 @@ A2A_TOKEN=<token-for-A>
 
 Options:
 
-- Direct: `http://192.168.1.10:8081` on a trusted LAN.
-- Reverse proxy: `https://agents.example.com/b` → `http://127.0.0.1:8081`.
+- Direct: `http://192.168.1.10:26370` on a trusted LAN.
+- Reverse proxy: `https://agents.example.com/b` → `http://127.0.0.1:26370`.
 - Tunnel: ngrok/Cloudflare Tunnel for testing.
 
 Open the port in the firewall. If you use a reverse proxy, make sure `POST /a2a` and streaming (`text/event-stream`) are both allowed, with buffering disabled for SSE.

@@ -27,6 +27,7 @@ import (
 	"myaaw/internal/agentdir"
 	"myaaw/internal/cli/theme"
 	"myaaw/internal/daemon"
+	"myaaw/internal/ports"
 	"myaaw/internal/webuiserver"
 
 	"github.com/go-resty/resty/v2"
@@ -34,11 +35,14 @@ import (
 )
 
 const (
-	webuiDaemonName    = "myaaw-webui"
-	webuiDefaultPort   = "5050"
-	webuiDefaultAPIURL = "http://localhost:9000"
-	webuiAssetPrefix   = "myaaw-webui-"
-	webuiAssetSuffix   = ".tar.gz"
+	webuiDaemonName  = "myaaw-webui"
+	webuiAssetPrefix = "myaaw-webui-"
+	webuiAssetSuffix = ".tar.gz"
+)
+
+var (
+	webuiDefaultPort   = ports.WebUIStr
+	webuiDefaultAPIURL = ports.ControlPlaneURL
 )
 
 // minNodeMajor is the oldest Node.js the dashboard bundle supports. The bundle

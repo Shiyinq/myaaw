@@ -19,14 +19,14 @@ All subcommands accept these persistent flags:
 
 | Flag | Default | Meaning |
 | :--- | :--- | :--- |
-| `--port` | `9000` | Port the control plane listens on. |
+| `--port` | `16369` | Port the control plane listens on. |
 | `--host` | `127.0.0.1` | Interface to bind. Loopback by default; use `0.0.0.0` only behind a tunnel or reverse proxy. |
 | `--terminal` | `false` | Allow the dashboard to open a shell on this host (sets `MYAAW_TERMINAL=1`). |
 | `--allowed-origins` | loopback only | Comma-separated browser origins allowed to call the API (sets `ALLOWED_ORIGINS`). Needed when the dashboard runs on another origin, such as a tunnel domain. |
 
 ```bash
 myaaw api start --port 9100
-myaaw api start --host 127.0.0.1 --port 9000
+myaaw api start --host 127.0.0.1 --port 16369
 myaaw api start --allowed-origins https://panel.example.com
 ```
 
@@ -69,7 +69,7 @@ forwarded for `api start` too, and `api run` reads it directly. Use
 Runs the control plane in the foreground, which is what you want while debugging:
 
 ```bash
-myaaw api run --port 9000
+myaaw api run --port 16369
 ```
 
 Logs go to the terminal. Stop it with `Ctrl+C`. Running `myaaw api` without a subcommand does the same thing.
@@ -79,7 +79,7 @@ Logs go to the terminal. Stop it with `Ctrl+C`. Running `myaaw api` without a su
 Starts the control plane as a background daemon named `myaaw-api`:
 
 ```bash
-myaaw api start --port 9000
+myaaw api start --port 16369
 ```
 
 The daemon runs `myaaw api run --port <port>` and writes:
@@ -103,7 +103,7 @@ Prints whether the daemon is running and, when it is, the Swagger UI URL:
 
 ```text
 API is running (PID: 48213)
-   http://localhost:9000/docs/
+   http://localhost:16369/docs/
 ```
 
 Otherwise it prints `API is stopped`.
@@ -114,11 +114,11 @@ Otherwise it prints `API is stopped`.
 # Background control plane plus the agents it should reach
 myaaw server --agent agent-b start
 myaaw server --agent agent-c start
-myaaw api start --port 9000
+myaaw api start --port 16369
 myaaw api status
 
 # Foreground for debugging
-myaaw api run --port 9000
+myaaw api run --port 16369
 
 # After a rebuild or credential change
 myaaw api restart
@@ -132,7 +132,7 @@ myaaw api restart
 - **Agents must be running.** Chat is proxied, so the selected agent needs its own `myaaw server --agent <name> start`.
 - **Authentication is not optional.** Credentials live in `~/.myaaw/controlplane/controlplane.db` (bcrypt hash, never plaintext) and clients send `Authorization: Bearer <token>`.
 - **`--terminal` is a host credential.** Whoever can log into the dashboard can run anything as the user that started the daemon. Leave it off unless the control plane stays on loopback.
-- **Daemon ports are independent.** The control plane on `9000` and agent servers on `8080`, `8081`, ... are separate processes with separate logs.
+- **Daemon ports are independent.** The control plane on `16369` and agent servers on `26369`, `26370`, ... are separate processes with separate logs.
 
 ## Related
 

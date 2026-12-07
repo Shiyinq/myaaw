@@ -2,7 +2,7 @@
 
 Myaaw Desktop is a native desktop application built with **Wails v3** (Go + OS WebView) that renders the exact same Svelte 5 interface as the Myaaw WebUI (`webui/`) without bundling Chromium or requiring Node.js at runtime.
 
-It is designed for **Option A (client–server) deployments**: install Myaaw Desktop on your laptop and connect either to a local Myaaw control plane (`http://localhost:9000`) or to a remote control plane running on another server (VPS, Tailscale, Cloudflare Tunnel, ngrok, or SSH forward).
+It is designed for **Option A (client–server) deployments**: install Myaaw Desktop on your laptop and connect either to a local Myaaw control plane (`http://localhost:16369`) or to a remote control plane running on another server (VPS, Tailscale, Cloudflare Tunnel, ngrok, or SSH forward).
 
 ---
 
@@ -21,24 +21,26 @@ internal/webuiserver (Go net/http)
   ├── /_webui/proxy/<scheme>/<host>/... (desktop-only dynamic remote proxy)
   └── /setup/* host bootstrap endpoints (install & start local myaaw CLI)
        │
-       ├──► myaaw webui (Web / PWA over HTTP :5050, Service Worker active)
-       └──► Myaaw Desktop (Wails v3, loopback 127.0.0.1:47505, Service Worker disabled)
+       ├──► myaaw webui (Web / PWA over HTTP :6369, Service Worker active)
+       └──► Myaaw Desktop (Wails v3, loopback 127.0.0.1:36369, Service Worker disabled)
 ```
+
+For the full list of Myaaw's `MEOW` (`6369`) default ports across WebUI, Control Plane, Agents, and Desktop, see [Default Ports](../api/ports.md).
 
 Key design points:
 
-- **Deterministic loopback origin (`http://127.0.0.1:47505`):** At startup, the desktop app binds a loopback-only HTTP server on port `47505` (falling back through `47506–47520` if busy). Keeping a fixed loopback origin preserves `localStorage` (saved connections, theme, and session state) across app restarts while avoiding custom-scheme WebView limitations (such as macOS `WKURLSchemeHandler` dropping `POST`/`PUT` request bodies).
+- **Deterministic loopback origin (`http://127.0.0.1:36369`):** At startup, the desktop app binds a loopback-only HTTP server on port `36369` (falling back through `36370–36379` if busy). Keeping a fixed loopback origin preserves `localStorage` (saved connections, theme, and session state) across app restarts while avoiding custom-scheme WebView limitations (such as macOS `WKURLSchemeHandler` dropping `POST`/`PUT` request bodies).
 - **Zero-CORS remote connections:** When you connect to a remote control plane URL in Myaaw Desktop, requests are routed through the same-origin local Go proxy (`/_webui/proxy/<scheme>/<host>/...`). Because the outbound call is made by Go rather than the browser engine, you do **not** need to configure `ALLOWED_ORIGINS` on the remote control plane. Cross-origin requests from other browser tabs to `/_webui/proxy/...` are rejected with `403 Forbidden`.
 - **Isolated Go module (`desktop/go.mod`):** Wails v3 and its platform GUI/CGO dependencies live in a separate submodule (`myaaw/desktop`), keeping the headless `myaaw` CLI binary free of GTK/WebKit/AppKit dependencies.
 - **No Node.js runtime:** Neither Myaaw Desktop nor `myaaw webui` requires Node.js on the user's machine.
 
 ### Why a Loopback Port Instead of Zero-Port `wails://`?
 
-Wails v3 supports zero-port asset loading (`wails://`) when the frontend communicates with Go exclusively through Wails IPC service bindings. Myaaw intentionally binds a local loopback-only HTTP server (`127.0.0.1:47505`) instead for four practical reasons:
+Wails v3 supports zero-port asset loading (`wails://`) when the frontend communicates with Go exclusively through Wails IPC service bindings. Myaaw intentionally binds a local loopback-only HTTP server (`127.0.0.1:36369`) instead for four practical reasons:
 
 1. **1:1 shared web codebase:** The desktop app embeds the exact same `webui/` build as the Web/PWA dashboard, which relies on standard HTTP `fetch()`, multipart file uploads, chunked SSE chat/event streams, PTY terminal streams, and HTTP `Range` (`206 Partial Content`) video previews.
 2. **macOS `WKURLSchemeHandler` limitations:** Apple's `WKWebView` drops `POST`/`PUT` request bodies sent via `fetch()` to custom URL schemes (`wails://`) and treats custom schemes as opaque origins (`Origin: null`), which breaks standard REST and upload requests unless every API call is rewritten onto custom IPC bridges.
-3. **Persistent storage:** Using a deterministic loopback port (`47505`, falling back to `47506–47520`) keeps the browser origin stable so `localStorage` (saved connections, theme, and auth state) persists across restarts.
+3. **Persistent storage:** Using a deterministic loopback port (`36369`, falling back to `36370–36379`) keeps the browser origin stable so `localStorage` (saved connections, theme, and auth state) persists across restarts.
 4. **Loopback-only scope:** The listener binds strictly to `127.0.0.1` (unreachable from LAN/external interfaces), shuts down automatically when the app exits, and rejects cross-origin requests to `/_webui/proxy/...` with `403 Forbidden`.
 
 ---
@@ -96,8 +98,8 @@ sudo apt remove myaaw-desktop
 
 ### Local Control Plane
 
-- If `myaaw api` is already running locally on port `9000`, leave **Server URL** on `Local — localhost` and sign in.
-- If this machine does not have the `myaaw` CLI binary installed yet (macOS / Linux), click **First run? Set up Myaaw** on the login page (`/setup`). Myaaw Desktop downloads the matching `myaaw` release binary, verifies `SHA256SUMS`, installs it to `~/.local/bin/myaaw`, and starts `myaaw api start --port 9000`.
+- If `myaaw api` is already running locally on port `16369`, leave **Server URL** on `Local — localhost` and sign in.
+- If this machine does not have the `myaaw` CLI binary installed yet (macOS / Linux), click **First run? Set up Myaaw** on the login page (`/setup`). Myaaw Desktop downloads the matching `myaaw` release binary, verifies `SHA256SUMS`, installs it to `~/.local/bin/myaaw`, and starts `myaaw api start --port 16369`.
 
 ### Remote Control Plane
 
@@ -159,7 +161,7 @@ Platform packaging scripts can also be invoked directly after `make webui-build 
   ```bash
   WEBKIT_DISABLE_DMABUF_RENDERER=1 myaaw-desktop
   ```
-- **Local port `47505` is already in use:**
-  Myaaw Desktop automatically tries ports `47505` through `47520` on `127.0.0.1` (and falls back to an ephemeral port if all are occupied). Note that switching to a different fallback port uses a separate `localStorage` origin for that session.
+- **Local port `36369` is already in use:**
+  Myaaw Desktop automatically tries ports `36369` through `36379` on `127.0.0.1` (and falls back to an ephemeral port if all are occupied). Note that switching to a different fallback port uses a separate `localStorage` origin for that session.
 - **WebUI browser version:**
-  The browser/PWA version remains fully supported via `myaaw webui start` (or `myaaw webui run --dir webui/build --port 5050` during local development) and requires no Node.js runtime.
+  The browser/PWA version remains fully supported via `myaaw webui start` (or `myaaw webui run --dir webui/build --port 6369` during local development) and requires no Node.js runtime.

@@ -380,7 +380,7 @@ Ports are read from `PORT` in:
 ~/.myaaw/agents/<agent>/.env
 ```
 
-New agents receive the lowest port that is not used by another registered agent. The first agent gets `8080` whatever it is called:
+New agents receive the lowest port that is not used by another registered agent. The first agent gets `26369` whatever it is called:
 
 ```text
 first agent  → 8080
@@ -393,8 +393,8 @@ The port is written once and preserved on later onboarding runs. `myaaw onboard 
 `MYAAW_BASE_URL` is also set for the agent, for example:
 
 ```env
-PORT=8081
-MYAAW_BASE_URL=http://localhost:8081
+PORT=26370
+MYAAW_BASE_URL=http://localhost:26370
 ```
 
 ### Daemon names and logs

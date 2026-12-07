@@ -4,7 +4,7 @@
 // @title           Myaaw Control Plane API
 // @version         0.1.0
 // @description     Unified API for agents, chat, logs, and files. Authenticate with POST /auth/login, then send the token in the Authorization header.
-// @host            localhost:9000
+// @host            localhost:16369
 // @BasePath        /
 // @securityDefinitions.apikey BearerAuth
 // @in              header

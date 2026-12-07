@@ -12,7 +12,7 @@ func TestPrepareAgentEnvAssignsUniquePorts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// First agent, whatever its name, gets 8080.
+	// First agent, whatever its name, gets 26369.
 	if err := prepareAgentEnv("agent-a", 0); err != nil {
 		t.Fatalf("prepareAgentEnv(agent-a): %v", err)
 	}
@@ -20,8 +20,8 @@ func TestPrepareAgentEnvAssignsUniquePorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if port := readEnvValue(envA, "PORT"); port != "8080" {
-		t.Fatalf("agent-a PORT = %q, want 8080", port)
+	if port := readEnvValue(envA, "PORT"); port != "26369" {
+		t.Fatalf("agent-a PORT = %q, want 26369", port)
 	}
 	if err := agentdir.RegisterAgent("agent-a"); err != nil {
 		t.Fatal(err)
@@ -34,10 +34,10 @@ func TestPrepareAgentEnvAssignsUniquePorts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if port := readEnvValue(envB, "PORT"); port != "8081" {
-		t.Fatalf("agent-b PORT = %q, want 8081", port)
+	if port := readEnvValue(envB, "PORT"); port != "26370" {
+		t.Fatalf("agent-b PORT = %q, want 26370", port)
 	}
-	if base := readEnvValue(envB, "MYAAW_BASE_URL"); base != "http://localhost:8081" {
+	if base := readEnvValue(envB, "MYAAW_BASE_URL"); base != "http://localhost:26370" {
 		t.Fatalf("agent-b MYAAW_BASE_URL = %q", base)
 	}
 	if err := agentdir.RegisterAgent("agent-b"); err != nil {
@@ -45,11 +45,11 @@ func TestPrepareAgentEnvAssignsUniquePorts(t *testing.T) {
 	}
 
 	// An explicit port already assigned to another agent is rejected.
-	if err := prepareAgentEnv("agent-c", 8080); err == nil {
+	if err := prepareAgentEnv("agent-c", 26369); err == nil {
 		t.Fatal("expected a port conflict error")
 	}
 	// Re-applying the same agent's own port is allowed.
-	if err := prepareAgentEnv("agent-b", 8081); err != nil {
+	if err := prepareAgentEnv("agent-b", 26370); err != nil {
 		t.Fatalf("re-applying own port failed: %v", err)
 	}
 	// Out-of-range ports are rejected.

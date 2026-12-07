@@ -6,8 +6,9 @@ description: 'Verify any Myaaw dashboard (webui/) change in a real browser, not 
 # Myaaw dashboard verification
 
 The dashboard lives in `webui/` (SvelteKit 2, Svelte 5 runes, Tailwind 4).
-It talks to the Go control plane through the same-origin `/api` proxy in
-`webui/src/hooks.server.ts`, so the browser only ever sees `:5173`.
+It talks to the Go control plane through the same-origin `/api` proxy (Vite dev
+proxy in `webui/vite.config.ts` or Go `internal/webuiserver` in production), so
+the browser only ever sees `:5173` (or `:6369` for `myaaw webui`).
 
 This skill is the whole loop for any UI work — a layout tweak, a new page, a
 mobile bug, a form, a modal. It is not tied to one page or one feature.
@@ -16,13 +17,13 @@ mobile bug, a form, a modal. It is not tied to one page or one feature.
 
 ```bash
 curl -s -o /dev/null -w 'app: %{http_code}\n'  http://localhost:5173/
-curl -s -o /dev/null -w 'api: %{http_code}\n'  http://localhost:9000/health
+curl -s -o /dev/null -w 'api: %{http_code}\n'  http://localhost:16369/health
 ```
 
 - Both must be `200`.
 - Dashboard: `cd webui && npm run dev` (Vite on `:5173`).
 - Control plane: it normally runs from the installed CLI (`myaaw api start`);
-  do not start a second copy if `:9000` already answers.
+  do not start a second copy if `:16369` already answers.
 - Never leave a stuck Vite HMR build: if a page renders unstyled, reload it
   once and look at the terminal before blaming the CSS.
 

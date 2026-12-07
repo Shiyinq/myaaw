@@ -11,15 +11,15 @@
 #
 # Options:
 #   -Version <tag>   Install a specific release tag (default: latest)
-#   -Port <port>     WebUI port (default: 5050)
-#   -ApiUrl <url>    Control-plane URL (default: http://localhost:9000)
+#   -Port <port>     WebUI port (default: 6369)
+#   -ApiUrl <url>    Control-plane URL (default: http://localhost:16369)
 #   -Connect <url>   Alias for -ApiUrl (remote control plane)
 #   -Public          Public hosting: disable /setup and hide host hints
 
 param(
     [string]$Version = "",
-    [int]$Port = 5050,
-    [string]$ApiUrl = "http://localhost:9000",
+    [int]$Port = 6369,
+    [string]$ApiUrl = "http://localhost:16369",
     [string]$Connect = "",
     [switch]$Public
 )

@@ -68,6 +68,7 @@ Start with the [main README](../README.md) for installation and a feature overvi
 
 | Document | Description |
 | :--- | :--- |
+| [Default Ports](api/ports.md) | The `MEOW` (`6369`) T9 port family across WebUI, Control Plane, Agents, and Desktop, plus overrides and backward compatibility. |
 | [API](api/api.md) | Per-agent HTTP API for chat, conversation events, and SSE streaming. |
 | [Control Plane API](api/control-plane.md) | Unified multi-agent API used by web, desktop, and mobile clients (`--host` defaults to loopback). |
 | [Web Terminal](api/terminal.md) | Browser shell into the API host: enablement, lifecycle, and security. |

@@ -10,6 +10,7 @@ import (
 
 	"myaaw/internal/cli/theme"
 	"myaaw/internal/daemon"
+	"myaaw/internal/ports"
 	"myaaw/internal/services/controlplane"
 	"myaaw/internal/utils"
 
@@ -168,7 +169,7 @@ func apiRunArgs() []string {
 }
 
 func init() {
-	apiCmd.PersistentFlags().StringVar(&apiPort, "port", "9000", "port to listen on")
+	apiCmd.PersistentFlags().StringVar(&apiPort, "port", ports.ControlPlaneStr, "port to listen on")
 	apiCmd.PersistentFlags().StringVar(&apiHost, "host", "127.0.0.1", "host/interface to bind (use 0.0.0.0 to expose)")
 	apiCmd.PersistentFlags().BoolVar(&apiTerminal, "terminal", false, "allow the dashboard to open a shell on this host (enables MYAAW_TERMINAL)")
 	apiCmd.PersistentFlags().StringVar(&apiAllowedOrigins, "allowed-origins", "", "comma-separated browser origins allowed to call the API (sets ALLOWED_ORIGINS)")

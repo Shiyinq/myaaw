@@ -498,7 +498,7 @@
 		"login": {
 			"subtitle": "Sign in to Myaaw.",
 			"server_url": "Server URL (optional)",
-			"server_url_placeholder": "http://localhost:9000 or a tunnel URL",
+			"server_url_placeholder": "http://localhost:16369 or a tunnel URL",
 			"server_url_hint": "Leave empty to use the control plane on this machine.",
 			"setup_link": "First run? Set up Myaaw",
 			"submit": "Sign in",
@@ -535,7 +535,7 @@
 			"custom": "Custom URL…",
 			"add": "Save connection",
 			"remove": "Remove connection",
-			"placeholder": "http://localhost:9000 or a tunnel URL",
+			"placeholder": "http://localhost:16369 or a tunnel URL",
 			"hint": "Pick a connection or add a tunnel URL."
 		},
 		"fleet": {
@@ -1087,7 +1087,7 @@
 			"connection": "Connection",
 			"connection_desc": "Control plane this browser talks to.",
 			"server_url": "Server URL",
-			"server_url_placeholder": "http://localhost:9000 or a tunnel URL",
+			"server_url_placeholder": "http://localhost:16369 or a tunnel URL",
 			"server_url_hint": "Leave empty to use this machine's control plane.",
 			"save_reconnect": "Save & reconnect",
 			"connection_local": "This dashboard uses the control plane on this machine.",

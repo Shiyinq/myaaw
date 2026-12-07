@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"myaaw"
+	"myaaw/internal/ports"
 )
 
 const (
@@ -882,11 +883,9 @@ func RewriteLegacyPaths(agentRoot, name string) error {
 	})
 }
 
-// SuggestedPort returns a port that is not used by any registered agent.
-// The default agent keeps 8080; new agents get the next free port.
 // SuggestedPort returns the lowest port that is not used by another registered
-// agent. The caller's own assignment is ignored so reusing a value does not look
-// like a conflict.
+// agent, starting from ports.AgentBase (26369). The caller's own assignment is
+// ignored so reusing a value does not look like a conflict.
 func SuggestedPort(name string) int {
 	used := map[int]bool{}
 	if registry, err := LoadRegistry(); err == nil {
@@ -900,12 +899,12 @@ func SuggestedPort(name string) int {
 		}
 	}
 
-	for port := 8080; port <= 65535; port++ {
+	for port := ports.AgentBase; port <= 65535; port++ {
 		if !used[port] {
 			return port
 		}
 	}
-	return 8080
+	return ports.AgentBase
 }
 
 func readPort(name string) int {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"myaaw/internal/agentdir"
+	"myaaw/internal/ports"
 )
 
 // PrepareEnv makes sure an agent has a usable .env: the file exists, PORT is
@@ -65,7 +66,7 @@ func PrepareEnv(name string, desiredPort int) error {
 	if err := agentdir.UpsertEnvValue(envPath, "MYAAW_BASE_URL", baseURL); err != nil {
 		return fmt.Errorf("set MYAAW_BASE_URL: %w", err)
 	}
-	if err := agentdir.UpsertEnvValue(envPath, "ALLOWED_ORIGINS", "http://localhost:5050,"+baseURL); err != nil {
+	if err := agentdir.UpsertEnvValue(envPath, "ALLOWED_ORIGINS", ports.WebUIURL+","+baseURL); err != nil {
 		return fmt.Errorf("set ALLOWED_ORIGINS: %w", err)
 	}
 	return nil

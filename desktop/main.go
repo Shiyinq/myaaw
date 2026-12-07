@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"time"
 
+	"myaaw/internal/ports"
 	"myaaw/internal/webuiserver"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -23,7 +24,7 @@ var Version = "dev"
 // launches) while serving everything over real same-origin HTTP/TCP (avoiding
 // macOS WKURLSchemeHandler POST body drops and opaque `wails://` origins).
 func listenDesktopLoopback() (net.Listener, error) {
-	for port := 47505; port <= 47520; port++ {
+	for port := ports.DesktopBase; port <= ports.DesktopMax; port++ {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err == nil {
 			return ln, nil

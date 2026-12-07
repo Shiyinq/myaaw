@@ -9,10 +9,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"myaaw/internal/ports"
+)
+
+var (
+	DefaultAPIBaseURL = ports.ControlPlaneURL
 )
 
 const (
-	DefaultAPIBaseURL    = "http://localhost:9000"
 	DefaultReleaseAPIURL = "https://api.github.com/repos/Shiyinq/myaaw/releases/latest"
 )
 
@@ -24,7 +29,7 @@ type Options struct {
 	Assets fs.FS
 
 	// APIBaseURL is the upstream control plane URL used by the `/api/*`
-	// same-origin proxy. Defaults to MYAAW_API_BASE_URL or http://localhost:9000.
+	// same-origin proxy. Defaults to MYAAW_API_BASE_URL or http://localhost:16369.
 	APIBaseURL string
 
 	// PublicMode disables `/setup` and `/setup/*` (returning 404) and hides

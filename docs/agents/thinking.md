@@ -254,7 +254,7 @@ predicates can be deleted once those IDs are described in the catalog.
 Control plane:
 
 ```bash
-curl -X PUT http://localhost:9000/agents/default/providers/openai \
+curl -X PUT http://localhost:16369/agents/default/providers/openai \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"thinking_level":"xhigh"}'
 ```

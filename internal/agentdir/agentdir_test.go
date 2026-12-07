@@ -220,15 +220,15 @@ func TestSuggestedPort(t *testing.T) {
 	if err := RegisterAgent("alpha"); err != nil {
 		t.Fatal(err)
 	}
-	if err := UpsertEnvValue(filepath.Join(home, ".myaaw", "agents", "default", ".env"), "PORT", "8080"); err != nil {
+	if err := UpsertEnvValue(filepath.Join(home, ".myaaw", "agents", "default", ".env"), "PORT", "26369"); err != nil {
 		t.Fatal(err)
 	}
-	if err := UpsertEnvValue(filepath.Join(home, ".myaaw", "agents", "alpha", ".env"), "PORT", "8081"); err != nil {
+	if err := UpsertEnvValue(filepath.Join(home, ".myaaw", "agents", "alpha", ".env"), "PORT", "26370"); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := SuggestedPort("beta"); got != 8082 {
-		t.Fatalf("SuggestedPort(beta) = %d, want 8082", got)
+	if got := SuggestedPort("beta"); got != 26371 {
+		t.Fatalf("SuggestedPort(beta) = %d, want 26371", got)
 	}
 }
 

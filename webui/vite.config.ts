@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { SvelteKitPWA } from '@vite-pwa/sveltekit';
 
-const controlPlaneTarget = (process.env.MYAAW_API_BASE_URL || 'http://localhost:9000').replace(
+const controlPlaneTarget = (process.env.MYAAW_API_BASE_URL || 'http://localhost:16369').replace(
 	/\/+$/,
 	''
 );

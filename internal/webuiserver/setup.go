@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"myaaw/internal/ports"
 )
 
 const setupTokenTTL = 10 * time.Minute
@@ -458,7 +460,7 @@ func (s *setupManager) startControlPlane(binaryPath, apiURL string) error {
 	if s.opts.StartControlPlane != nil {
 		return s.opts.StartControlPlane(binaryPath, apiURL)
 	}
-	port := "9000"
+	port := ports.ControlPlaneStr
 	if u, err := url.Parse(apiURL); err == nil && u.Port() != "" {
 		port = u.Port()
 	}

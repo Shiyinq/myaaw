@@ -39,8 +39,8 @@ Daemon control stays available per agent through `myaaw server start|stop|restar
 Myaaw Service Status
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Services
-  API      Running (PID: 1234)  http://localhost:9000/docs/
-  WebUI    Running (PID: 1235)  http://127.0.0.1:5050
+  API      Running (PID: 1234)  http://localhost:16369/docs/
+  WebUI    Running (PID: 1235)  http://127.0.0.1:6369
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Agent: default (default)
   Gateway      OPERATIONAL
