@@ -32,6 +32,7 @@
 		Network,
 		RotateCw,
 		PanelLeft,
+		PanelsTopLeft,
 		Puzzle,
 		UserRound,
 		Users
@@ -454,7 +455,27 @@
 	// Routes that have a title in the top bar but no sidebar entry. Profile and
 	// settings are reachable from the account menu instead of the agent-scoped
 	// navigation.
-	const hiddenNav = [
+	const hiddenNav: Array<{
+		href: string;
+		label: string;
+		description: string;
+		icon: Command['icon'];
+		aliases?: string[];
+	}> = [
+		{
+			href: '/app/cockpit/teams',
+			label: 'myaaw.nav.teams',
+			description: 'myaaw.teams.subtitle',
+			icon: Network,
+			aliases: ['cockpit', 'teams', 'team', 'tim', 'delegation']
+		},
+		{
+			href: '/app/cockpit/kanban',
+			label: 'myaaw.cockpit.kanban',
+			description: 'myaaw.cockpit.kanban_subtitle',
+			icon: PanelsTopLeft,
+			aliases: ['cockpit', 'kanban', 'board', 'papan', 'project', 'proyek', 'tasks', 'tugas']
+		},
 		{
 			href: '/app/plugins',
 			label: 'myaaw.plugins.title',
@@ -505,9 +526,18 @@
 			href: string,
 			labelKey: string,
 			descriptionKey: string,
-			icon: Command['icon']
+			icon: Command['icon'],
+			aliases?: string[]
 		) => {
-			list.push({ id: `nav:${href}`, labelKey, descriptionKey, icon, group: 'navigate', href });
+			list.push({
+				id: `nav:${href}`,
+				labelKey,
+				descriptionKey,
+				aliases,
+				icon,
+				group: 'navigate',
+				href
+			});
 		};
 
 		navigate(fleet.href, fleet.label, fleet.description, fleet.icon);
@@ -517,7 +547,7 @@
 			}
 		}
 		for (const item of hiddenNav) {
-			navigate(item.href, item.label, item.description, item.icon);
+			navigate(item.href, item.label, item.description, item.icon, item.aliases);
 		}
 
 		list.push({
