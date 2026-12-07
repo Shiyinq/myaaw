@@ -24,25 +24,21 @@
 	right edge (not `ml-auto`, which slid it over the logo mid-transition) and only
 	fades in after the rail has finished widening.
 -->
-<div
-	class={[
-		'relative flex h-14 shrink-0 items-center overflow-hidden',
-		compact ? 'justify-center px-0' : 'pr-2 pl-4 md:pr-0'
-	]}
->
+<div class="relative flex h-14 shrink-0 items-center overflow-hidden pr-2 pl-4 md:pr-0">
 	<a
 		href="/app"
 		onclick={onClose}
 		class={[
 			'flex min-w-0 items-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-			compact ? 'h-full w-full justify-center' : ''
+			compact ? 'h-full w-full' : ''
 		]}
 	>
 		<div
 			class="flex h-12 w-12 shrink-0 items-center justify-center transition-transform duration-200 {compact
-				? 'translate-x-0 scale-[0.833]'
+				? '-translate-x-3 scale-[0.833]'
 				: 'translate-x-0 scale-100'}"
 			data-brand-logo
+			data-compact={compact ? 'true' : undefined}
 		>
 			<Myaaw mood="attentif" size={48} color={agentSelection.color} />
 		</div>

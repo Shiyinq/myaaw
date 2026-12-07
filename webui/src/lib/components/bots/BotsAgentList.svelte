@@ -17,9 +17,14 @@
 	let { compact, onSelect, onClose, actions }: Props = $props();
 </script>
 
-<section aria-label={t('myaaw.bots.select_agent')} class="min-h-0 flex-1 overflow-y-auto p-2">
+<section
+	aria-label={t('myaaw.bots.select_agent')}
+	class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-2"
+>
 	{#if !compact}
-		<h2 class="px-2 pt-2 pb-3 text-xs font-semibold text-muted-foreground">
+		<h2
+			class="truncate px-2 pt-2 pb-3 text-xs font-semibold whitespace-nowrap text-muted-foreground"
+		>
 			{t('myaaw.bots.select_agent')}
 		</h2>
 	{/if}
@@ -28,8 +33,8 @@
 			{@const active = agentSelection.selected === bot.name}
 			<div
 				class={[
-					'flex items-center rounded-xl',
-					compact ? 'flex-col' : actions ? 'gap-1 pr-2' : '',
+					'flex items-center overflow-hidden rounded-xl',
+					compact ? (actions ? 'flex-col gap-0.5 pb-1' : 'flex-col') : actions ? 'gap-1 pr-2' : '',
 					active ? 'bg-accent text-accent-foreground' : 'hover:bg-muted/70'
 				]}
 			>

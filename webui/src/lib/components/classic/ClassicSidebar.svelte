@@ -96,7 +96,7 @@
 	to find and no navigation to learn.
 -->
 <SidebarBrand {compact} {onClose} />
-<SidebarAgent {compact}>
+<SidebarAgent compact={contentCompact}>
 	{#snippet action()}
 		<ClassicAgentMenu onNavigate={onClose} side="bottom" align="end" />
 	{/snippet}

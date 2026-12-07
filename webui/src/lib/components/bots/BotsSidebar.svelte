@@ -1510,7 +1510,7 @@
 
 {#if onSelectAgent}
 	<BotsAgentList
-		{compact}
+		compact={contentCompact}
 		onSelect={onSelectAgent}
 		{onClose}
 		actions={showAppNavRail ? undefined : botActions}

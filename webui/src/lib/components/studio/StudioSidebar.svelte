@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import SidebarAgent from '$lib/components/app/SidebarAgent.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
 	import SidebarFleet from '$lib/components/app/SidebarFleet.svelte';
@@ -16,6 +17,21 @@
 	}
 
 	let { compact = false, fleet, groups, onClose }: Props = $props();
+
+	// Match Bots/Classic/Cockpit sidebars: delay switching to centered compact
+	// rail content until the 200ms width transition finishes so icons never jump
+	// to the middle of the still-wide sidebar while collapsing.
+	let contentCompact = $state(untrack(() => compact));
+	$effect(() => {
+		const target = compact;
+		if (target === contentCompact) return;
+		if (!target) {
+			contentCompact = false;
+			return;
+		}
+		const timer = setTimeout(() => (contentCompact = target), 200);
+		return () => clearTimeout(timer);
+	});
 </script>
 
 <!--
@@ -25,6 +41,6 @@
 	always mounted so the picker glides instead of jumping.
 -->
 <SidebarBrand {compact} {onClose} />
-<SidebarFleet {compact} {fleet} />
-<SidebarAgent {compact} fleet={compact ? undefined : fleet} />
-<SidebarNav {compact} {groups} />
+<SidebarFleet compact={contentCompact} {fleet} />
+<SidebarAgent compact={contentCompact} fleet={contentCompact ? undefined : fleet} />
+<SidebarNav compact={contentCompact} {groups} />
