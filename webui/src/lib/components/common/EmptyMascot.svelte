@@ -2,7 +2,7 @@
 	import type { BloubColor, BloubMood } from '$lib/bloub';
 	import type { Snippet } from 'svelte';
 	import { agentSelection } from '$lib/stores';
-	import Bloub from './Bloub.svelte';
+	import Myaaw from './Myaaw.svelte';
 
 	let {
 		mood = 'curieux',
@@ -22,7 +22,7 @@
 	);
 </script>
 
-<Bloub
+<Myaaw
 	framing="full"
 	{mood}
 	{cycle}

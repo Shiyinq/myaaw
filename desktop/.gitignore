@@ -1,0 +1,8 @@
+# Generated static build assets copied from ../webui/build before compiling
+assets/*
+!assets/.gitkeep
+bin/
+
+# Override root .gitignore's `build/` rule so Wails config and app icon are tracked
+!build/
+!build/**

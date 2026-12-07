@@ -6,6 +6,36 @@ import { API_BASE_KEY } from './auth';
 // makes the browser call the control plane directly.
 export const DEFAULT_API_BASE = '/api';
 
+let desktopMode = false;
+
+export function setDesktopApp(enabled: boolean): void {
+	desktopMode = enabled;
+}
+
+// Detects the Wails v3 desktop WebView immediately on load (even before
+// `/_webui/config` finishes), as well as via the explicit runtime config flag.
+export function isDesktopApp(): boolean {
+	if (desktopMode) return true;
+	if (!browser) return false;
+	const win = window as unknown as { __MYAAW_DESKTOP__?: boolean; wails?: unknown };
+	if (win.__MYAAW_DESKTOP__ === true || typeof win.wails !== 'undefined') {
+		return true;
+	}
+	const { protocol, hostname } = window.location;
+	return (
+		protocol === 'wails:' || hostname === 'wails.localhost' || hostname.endsWith('.wails.localhost')
+	);
+}
+
+export function isMacDesktopApp(): boolean {
+	if (!browser || !isDesktopApp()) return false;
+	const win = window as unknown as { __MYAAW_PLATFORM__?: string };
+	if (win.__MYAAW_PLATFORM__) {
+		return win.__MYAAW_PLATFORM__ === 'darwin';
+	}
+	return /mac/i.test(navigator.platform || navigator.userAgent);
+}
+
 export function normalizeApiBase(value: string): string {
 	let trimmed = value.trim().replace(/\/+$/, '');
 	// Be forgiving when someone pastes the proxied path.
@@ -34,6 +64,26 @@ let currentApiBase = browser
 
 export function getApiBase(): string {
 	return currentApiBase;
+}
+
+// Resolves the base prefix used for actual network/media requests.
+// On Web/PWA it returns the configured API base unchanged.
+// Inside the Wails desktop app, absolute http(s) URLs are routed through the
+// same-origin Go reverse proxy (`/_webui/proxy/<scheme>/<host><basePath>`) so
+// remote control planes work without CORS restrictions.
+export function getRequestBase(base: string = currentApiBase): string {
+	const normalized = normalizeApiBase(base);
+	if (!isDesktopApp() || !/^https?:\/\//i.test(normalized)) {
+		return normalized;
+	}
+	try {
+		const parsed = new URL(normalized);
+		const scheme = parsed.protocol.replace(/:$/, '').toLowerCase();
+		const basePath = parsed.pathname.replace(/\/+$/, '');
+		return `/_webui/proxy/${scheme}/${parsed.host}${basePath}`;
+	} catch {
+		return normalized;
+	}
 }
 
 export function setApiBase(value: string): void {

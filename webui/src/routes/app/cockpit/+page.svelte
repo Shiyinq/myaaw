@@ -15,7 +15,7 @@
 		ShieldAlert
 	} from 'lucide-svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import { resolveActor } from '$lib/components/kanban/actors';
 	import { priorityBadgeClass } from '$lib/components/kanban/priority';
@@ -182,7 +182,7 @@
 				<span
 					class="grid size-14 shrink-0 place-items-center rounded-2xl bg-muted/60 ring-1 ring-border/50"
 				>
-					<Bloub mood="attentif" size={44} color={agentSelection.color} />
+					<Myaaw mood="attentif" size={44} color={agentSelection.color} />
 				</span>
 				<div class="min-w-0">
 					<h2 class="text-xl font-semibold tracking-tight text-foreground @lg:text-2xl">
@@ -613,7 +613,7 @@
 								class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/50"
 							>
 								<span class="relative shrink-0">
-									<Bloub mood="attentif" size={26} color={colorOf(agent.agent_color)} />
+									<Myaaw mood="attentif" size={26} color={colorOf(agent.agent_color)} />
 									<RuntimeBadge
 										runtimeType={agent.runtime_type}
 										runtimePreset={agent.runtime_preset}

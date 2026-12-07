@@ -130,7 +130,7 @@ graph TD
     User --> Voice
     User --> API
 
-    CP["Control Plane API<br/>myaaw api (port 9000)<br/>Proxy · Groups · Cockpit · Runtime Manager · Auth PTY"]
+    CP["Control Plane API<br/>myaaw api (port 16369)<br/>Proxy · Groups · Cockpit · Runtime Manager · Auth PTY"]
     WEB --> CP
     CP --> SRV_A
     CP --> SRV_B
@@ -150,7 +150,7 @@ graph TD
     SEL -- "chat → coder" --> BOT_B
     SEL -- "voice → default" --> PROV_A
 
-    subgraph PROC_A["Agent Process A - default (port 8080 · Native Myaaw Runtime)"]
+    subgraph PROC_A["Agent Process A - default (port 26369 · Native Myaaw Runtime)"]
         CH_A["Telegram / Discord<br/>token A"]
         SRV_A["Fiber Server"]
         BOT_A["Bot Service"]
@@ -186,7 +186,7 @@ graph TD
         LOOP_A -- "events" --> UI_A
     end
 
-    subgraph PROC_B["Agent Process B - coder (port 8081 · External CLI Runtime)"]
+    subgraph PROC_B["Agent Process B - coder (port 26370 · External CLI Runtime)"]
         CH_B["Telegram / Discord<br/>token B"]
         SRV_B["Fiber Server"]
         BOT_B["Bot Service"]
@@ -346,7 +346,7 @@ curl -fsSL https://raw.githubusercontent.com/Shiyinq/myaaw/main/webui-install.sh
 | Flag | Meaning |
 | :--- | :--- |
 | `--connect <url>` | Control-plane URL to seed on the login page (alias: `--api-url`). |
-| `--port <port>` | Dashboard port (default `5050`). |
+| `--port <port>` | Dashboard port (default `6369`). |
 | `--version <tag>` | Release tag to install (default: latest). |
 | `--public` | Public hosting: `/setup` returns `404`, and the default-credentials hint and the setup link are hidden on the login page. |
 
@@ -354,10 +354,10 @@ The unified installer takes the same options: `... | bash -s -- --webui-only --c
 
 **Or, if the binary is already installed:**
 ```bash
-myaaw api start          # control plane on 127.0.0.1:9000
+myaaw api start          # control plane on 127.0.0.1:16369
 myaaw webui install      # download the WebUI bundle
 myaaw webui start
-myaaw webui open         # http://127.0.0.1:5050
+myaaw webui open         # http://127.0.0.1:6369
 ```
 
 On a host without the binary, open `/setup` from the dashboard to download and install it, then continue to sign in. First-time logins are sent to the profile page to change the seeded password before continuing.
@@ -470,7 +470,7 @@ Swagger documentation is automatically updated every time you run `make build` o
 
 2. **Accessing the UI**
    Once the server is running, the interactive documentation is available at:
-   `http://localhost:8080/docs/index.html`
+   `http://localhost:26369/docs/index.html`
 
 
 ### Build from Source (Optional)
@@ -589,7 +589,7 @@ Myaaw runs as a unified background service daemon.
 | Command | Subcommands | Description |
 | :--- | :--- | :--- |
 | **`server`** | `run`, `start`, `stop`, `status` | Manage the Myaaw Server (API + Background Workers) daemon. |
-| **`api`** | `run`, `start`, `stop`, `status`, `restart` | Run the unified control plane API used by web/desktop/mobile clients (default port 9000, `--host` defaults to loopback), including global external runtime management (`MYAAW_RUNTIME_MANAGEMENT=0` disables host install/login). `--terminal` also allows the dashboard to open a shell on that host. |
+| **`api`** | `run`, `start`, `stop`, `status`, `restart` | Run the unified control plane API used by web/desktop/mobile clients (default port 16369, `--host` defaults to loopback), including global external runtime management (`MYAAW_RUNTIME_MANAGEMENT=0` disables host install/login). `--terminal` also allows the dashboard to open a shell on that host. |
 | **`webui`** | `install`, `run`, `start`, `stop`, `restart`, `status`, `update`, `rollback`, `uninstall`, `open` | Install and manage the optional dashboard (Node.js) separately from the binary. |
 | **`webhook`** | `set`, `info`, `delete` | Manage Telegram bot webhook configuration easily. |
 

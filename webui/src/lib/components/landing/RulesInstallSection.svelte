@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { ArrowRight, ArrowUpRight, Terminal } from 'lucide-svelte';
 	import { currentMascotColor } from '$lib/theme';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import CopyButton from '$lib/components/common/CopyButton.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import {
@@ -199,7 +199,7 @@
 						aria-label="Myaaw"
 						class="mb-4 inline-flex cursor-pointer items-center justify-center rounded-2xl border border-border/60 bg-muted/40 p-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 					>
-						<Bloub cycle="wink" color={currentMascotColor()} size={68} />
+						<Myaaw cycle="wink" color={currentMascotColor()} size={68} />
 					</button>
 
 					<h2

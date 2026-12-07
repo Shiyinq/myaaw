@@ -6,7 +6,7 @@
         "contact": {},
         "version": "0.1.0"
     },
-    "host": "localhost:9000",
+    "host": "localhost:16369",
     "basePath": "/",
     "paths": {
         "/agents": {

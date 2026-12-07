@@ -15,29 +15,29 @@ func TestSuggestedPortUsesLowestFreePort(t *testing.T) {
 		t.Fatalf("EnsureLayout: %v", err)
 	}
 
-	// A fresh install whose first agent is not called "default" still gets 8080.
-	if got := SuggestedPort("personal"); got != 8080 {
-		t.Fatalf("SuggestedPort(personal) = %d, want 8080", got)
+	// A fresh install whose first agent is not called "default" still gets 26369.
+	if got := SuggestedPort("personal"); got != 26369 {
+		t.Fatalf("SuggestedPort(personal) = %d, want 26369", got)
 	}
 
-	setupAgent(t, "first", "8080", "")
-	if got := SuggestedPort("personal"); got != 8081 {
-		t.Fatalf("SuggestedPort(personal) = %d, want 8081", got)
+	setupAgent(t, "first", "26369", "")
+	if got := SuggestedPort("personal"); got != 26370 {
+		t.Fatalf("SuggestedPort(personal) = %d, want 26370", got)
 	}
 
-	setupAgent(t, "second", "8081", "")
-	if got := SuggestedPort("personal"); got != 8082 {
-		t.Fatalf("SuggestedPort(personal) = %d, want 8082", got)
+	setupAgent(t, "second", "26370", "")
+	if got := SuggestedPort("personal"); got != 26371 {
+		t.Fatalf("SuggestedPort(personal) = %d, want 26371", got)
 	}
 
-	// "default" is not pinned to 8080 when another agent already owns it.
-	if got := SuggestedPort(DefaultAgentName); got != 8082 {
-		t.Fatalf("SuggestedPort(default) = %d, want 8082", got)
+	// "default" is not pinned to 26369 when another agent already owns it.
+	if got := SuggestedPort(DefaultAgentName); got != 26371 {
+		t.Fatalf("SuggestedPort(default) = %d, want 26371", got)
 	}
 
 	// An agent's own assignment is not treated as a conflict.
-	if got := SuggestedPort("first"); got != 8080 {
-		t.Fatalf("SuggestedPort(first) = %d, want its own 8080", got)
+	if got := SuggestedPort("first"); got != 26369 {
+		t.Fatalf("SuggestedPort(first) = %d, want its own 26369", got)
 	}
 
 	// A registered agent without PORT does not reserve a number.
@@ -61,8 +61,8 @@ func TestSuggestedPortUsesLowestFreePort(t *testing.T) {
 	if err := RegisterAgent("unassigned"); err != nil {
 		t.Fatal(err)
 	}
-	if got := SuggestedPort("personal"); got != 8082 {
-		t.Fatalf("SuggestedPort(personal) = %d, want 8082", got)
+	if got := SuggestedPort("personal"); got != 26371 {
+		t.Fatalf("SuggestedPort(personal) = %d, want 26371", got)
 	}
 }
 

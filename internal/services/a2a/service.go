@@ -26,6 +26,7 @@ import (
 	"myaaw/internal/agentdir"
 	"myaaw/internal/channel"
 	"myaaw/internal/config"
+	"myaaw/internal/ports"
 
 	"github.com/google/uuid"
 )
@@ -318,7 +319,7 @@ func baseURL() string {
 	}
 	port := strings.TrimPrefix(config.PORT, ":")
 	if port == "" {
-		port = "8080"
+		port = ports.AgentBaseStr
 	}
 	return "http://localhost:" + port
 }

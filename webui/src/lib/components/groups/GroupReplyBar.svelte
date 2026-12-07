@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Reply, UserRound, X } from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import { colorOf } from '$lib/bloub';
 	import { groupAccent } from './accent';
 	import { useTranslation } from '$lib/i18n/useTranslation';
@@ -41,7 +41,7 @@
 >
 	<div class="mt-0.5 shrink-0">
 		{#if isAgent}
-			<Bloub mood="attentif" size={20} tight color={colorOf(resolvedColor)} />
+			<Myaaw mood="attentif" size={20} tight color={colorOf(resolvedColor)} />
 		{:else}
 			<span class="grid h-5 w-5 place-items-center rounded-full bg-primary/15 text-primary">
 				<UserRound class="h-3 w-3" />

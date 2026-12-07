@@ -16,7 +16,7 @@
 		Users,
 		Wrench
 	} from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { isReducedMotion, loadGsap, motionPop } from '$lib/landing/motion';
@@ -334,7 +334,7 @@
 										style:width="calc((100% - 1.125rem) / 4)"
 									>
 										<div class="flex min-w-0 items-center gap-1">
-											<Bloub size={16} mood={COCKPIT_TEAM_LEAD.mood} color={currentMascotColor()} />
+											<Myaaw size={16} mood={COCKPIT_TEAM_LEAD.mood} color={currentMascotColor()} />
 											<p class="truncate text-[10px] font-semibold text-foreground">
 												{COCKPIT_TEAM_LEAD.name}
 											</p>
@@ -402,7 +402,7 @@
 												class="min-w-0 rounded-lg border border-border/70 bg-card p-1.5 shadow-xs"
 											>
 												<div class="flex min-w-0 items-center gap-1">
-													<Bloub size={16} mood={agent.mood} color={agent.color} />
+													<Myaaw size={16} mood={agent.mood} color={agent.color} />
 													<p class="truncate text-[10px] font-semibold text-foreground">
 														{agent.name}
 													</p>
@@ -507,7 +507,7 @@
 														{t('landing.cockpit.kanban_project')}
 													</span>
 													<div class="mt-1.5 flex min-w-0 items-center gap-1">
-														<Bloub
+														<Myaaw
 															size={13}
 															mood={card.mood}
 															color={card.agent === COCKPIT_TEAM_LEAD.name
@@ -543,7 +543,7 @@
 					{:else}
 						<div class="space-y-3 p-3.5 sm:p-5">
 							<div class="flex items-center gap-2 border-b border-border/60 pb-2.5">
-								<Bloub size={26} mood={COCKPIT_TEAM_LEAD.mood} color={currentMascotColor()} />
+								<Myaaw size={26} mood={COCKPIT_TEAM_LEAD.mood} color={currentMascotColor()} />
 								<div class="min-w-0">
 									<p class="truncate text-xs font-semibold text-foreground">
 										{COCKPIT_TEAM_LEAD.name}
@@ -660,7 +660,7 @@
 							</div>
 
 							<div class="flex items-end gap-2">
-								<Bloub size={20} mood={COCKPIT_TEAM_LEAD.mood} color={currentMascotColor()} />
+								<Myaaw size={20} mood={COCKPIT_TEAM_LEAD.mood} color={currentMascotColor()} />
 								<div
 									class="max-w-[85%] rounded-xl rounded-tl-sm border border-border/60 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-foreground"
 								>

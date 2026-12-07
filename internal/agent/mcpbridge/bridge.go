@@ -13,6 +13,7 @@ import (
 	"myaaw/internal/agent/tools"
 	"myaaw/internal/channel"
 	"myaaw/internal/config"
+	"myaaw/internal/ports"
 )
 
 // CoreCodingTools are delegated to the external CLI agent's own native tools
@@ -262,7 +263,7 @@ func defaultToolsBaseURL() string {
 	}
 	port := strings.TrimPrefix(config.PORT, ":")
 	if port == "" {
-		port = "8080"
+		port = ports.AgentBaseStr
 	}
 	return "http://localhost:" + port
 }

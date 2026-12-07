@@ -26,7 +26,7 @@ While the gate is off, every terminal route answers `404` and the dashboard page
 ```mermaid
 flowchart LR
     browser["Browser<br/>/app/terminal<br/>xterm.js"]
-    cp["Control plane<br/>myaaw api :9000"]
+    cp["Control plane<br/>myaaw api :16369"]
     pty["PTY<br/>$SHELL -l"]
     fs["Host filesystem<br/>~/.myaaw/&lt;agent&gt;/home"]
 
@@ -106,7 +106,7 @@ The terminal is remote code execution by design. It is the same power as an SSH 
 
 - **Same OS user, no sandbox.** The shell runs as the user that started `myaaw api`. Agent tool approvals, allowlists, and path restrictions apply to the *agent's tools*, not to this PTY.
 - **A dashboard token is now root-equivalent** for that user: whoever holds it can read `~/.ssh`, `~/.myaaw/controlplane/controlplane.db`, every agent's memory, and can start anything. Keep the gate off on any host you would not hand a shell to.
-- **Keep it on loopback.** The default bind is `localhost:9000`. If you must expose the control plane, put it behind TLS and a reverse proxy that terminates HTTPS, and restrict `ALLOWED_ORIGINS` — the browser will happily attach the bearer token to a chunked stream.
+- **Keep it on loopback.** The default bind is `localhost:16369`. If you must expose the control plane, put it behind TLS and a reverse proxy that terminates HTTPS, and restrict `ALLOWED_ORIGINS` — the browser will happily attach the bearer token to a chunked stream.
 - **No output is stored.** The server does not log keystrokes or terminal output. The scrollback lives in the browser tab (and in that tab's `sessionStorage`, on the same machine), never in `~/.myaaw`. There is no audit trail beyond process start/stop; use OS-level accounting if you need one.
 - **Bounded blast radius.** Eight shells per agent, a five minute grace window after the last heartbeat, and every shell dies with the control plane. Nothing is daemonised or written to disk.
 - **Turn it off** with `myaaw api restart` (no flag) whenever you are done. The routes stay registered but answer `404`.

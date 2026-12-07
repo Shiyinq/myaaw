@@ -152,10 +152,10 @@ func TestOnboardFlow(t *testing.T) {
 		t.Fatalf("owner IDs = %v, want none when no channel was configured", cfg.Bot.OwnerIDs)
 	}
 
-	if port := readEnvValue(m.envFile, "PORT"); port != "8080" {
-		t.Fatalf("PORT = %q, want 8080", port)
+	if port := readEnvValue(m.envFile, "PORT"); port != "26369" {
+		t.Fatalf("PORT = %q, want 26369", port)
 	}
-	if base := readEnvValue(m.envFile, "MYAAW_BASE_URL"); base != "http://localhost:8080" {
+	if base := readEnvValue(m.envFile, "MYAAW_BASE_URL"); base != "http://localhost:26369" {
 		t.Fatalf("MYAAW_BASE_URL = %q", base)
 	}
 	if token := readEnvValue(m.envFile, "A2A_TOKEN"); token == "" {

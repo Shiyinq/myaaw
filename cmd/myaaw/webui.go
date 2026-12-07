@@ -4,36 +4,46 @@ import (
 	"archive/tar"
 	"bufio"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"myaaw/internal/agentdir"
 	"myaaw/internal/cli/theme"
 	"myaaw/internal/daemon"
+	"myaaw/internal/ports"
+	"myaaw/internal/webuiserver"
 
 	"github.com/go-resty/resty/v2"
 	"github.com/spf13/cobra"
 )
 
 const (
-	webuiDaemonName    = "myaaw-webui"
-	webuiDefaultPort   = "5050"
-	webuiDefaultAPIURL = "http://localhost:9000"
-	webuiAssetPrefix   = "myaaw-webui-"
-	webuiAssetSuffix   = ".tar.gz"
+	webuiDaemonName  = "myaaw-webui"
+	webuiAssetPrefix = "myaaw-webui-"
+	webuiAssetSuffix = ".tar.gz"
+)
+
+var (
+	webuiDefaultPort   = ports.WebUIStr
+	webuiDefaultAPIURL = ports.ControlPlaneURL
 )
 
 // minNodeMajor is the oldest Node.js the dashboard bundle supports. The bundle
@@ -115,6 +125,7 @@ var (
 	webuiRollbackTarget string
 	webuiPort           string
 	webuiAPIURL         string
+	webuiDir            string
 	webuiPurge          bool
 	webuiPublic         bool
 )
@@ -216,16 +227,19 @@ var webuiVersionCmd = &cobra.Command{
 		if err != nil {
 			log.Fatalf("Error: %v", err)
 		}
-		entry, err := webuiEntryPath()
+		current, err := webUICurrentDir()
 		if err != nil {
 			log.Fatalf("Error: %v", err)
 		}
-		if _, err := os.Stat(entry); err != nil {
+		staticDir, isStatic := resolveStaticBundleDir(current)
+		legacyEntry := filepath.Join(current, "build", "index.js")
+		_, legacyErr := os.Stat(legacyEntry)
+		if !isStatic && legacyErr != nil {
 			fmt.Println(theme.RenderError("WebUI is not installed"))
 			fmt.Println(theme.RenderMuted("   run 'myaaw webui install' first"))
 			return
 		}
-		installPath := filepath.Dir(filepath.Dir(entry))
+		installPath := current
 		configPath, _ := webUIConfigPath()
 
 		if webuiVersionJSON {
@@ -245,16 +259,20 @@ var webuiVersionCmd = &cobra.Command{
 			return
 		}
 
-		node := cfg.NodePath
-		if node == "" {
-			node = "(not pinned, resolved from PATH)"
-		}
 		fmt.Printf("%s %s\n", theme.RenderSecondary("WebUI bundle:"), webuiBundleVersion(cfg))
 		fmt.Printf("%s %s\n", theme.RenderSecondary("Install path:"), installPath)
 		fmt.Printf("%s %s\n", theme.RenderSecondary("Config:"), configPath)
 		fmt.Printf("%s %s\n", theme.RenderSecondary("Port:"), cfg.Port)
 		fmt.Printf("%s %s\n", theme.RenderSecondary("API URL:"), cfg.APIURL)
-		fmt.Printf("%s %s\n", theme.RenderSecondary("Node.js:"), node)
+		if isStatic {
+			fmt.Printf("%s Go static PWA (%s)\n", theme.RenderSecondary("Runtime:"), staticDir)
+		} else {
+			node := cfg.NodePath
+			if node == "" {
+				node = "(not pinned, resolved from PATH)"
+			}
+			fmt.Printf("%s %s\n", theme.RenderSecondary("Node.js:"), node)
+		}
 		fmt.Printf("%s %t\n", theme.RenderSecondary("Public:"), cfg.Public)
 	},
 }
@@ -351,6 +369,7 @@ func init() {
 	webuiCmd.PersistentFlags().StringVar(&webuiPort, "port", "", "port to listen on (default "+webuiDefaultPort+")")
 	webuiCmd.PersistentFlags().StringVar(&webuiAPIURL, "api-url", "", "control-plane URL (default "+webuiDefaultAPIURL+")")
 	webuiCmd.PersistentFlags().BoolVar(&webuiPublic, "public", false, "public hosting: disable /setup and hide host hints")
+	webuiRunCmd.Flags().StringVar(&webuiDir, "dir", "", "serve static WebUI assets from a local directory instead of ~/.myaaw/webui/current")
 	webuiInstallCmd.Flags().StringVar(&webuiVersion, "version", "", "install a specific release tag (default: latest)")
 	webuiUpdateCmd.Flags().StringVar(&webuiVersion, "version", "", "update to a specific release tag (default: latest)")
 	webuiRollbackCmd.Flags().StringVar(&webuiRollbackTarget, "version", "", "release tag to restore (default: list available versions)")
@@ -405,6 +424,22 @@ func webuiEntryPath() (string, error) {
 	return filepath.Join(current, "build", "index.js"), nil
 }
 
+// resolveStaticBundleDir checks whether baseDir contains a static SPA bundle
+// (either `<baseDir>/build/index.html` or `<baseDir>/index.html`) and returns
+// the directory holding `index.html`.
+func resolveStaticBundleDir(baseDir string) (string, bool) {
+	candidates := []string{
+		filepath.Join(baseDir, "build"),
+		baseDir,
+	}
+	for _, dir := range candidates {
+		if info, err := os.Stat(filepath.Join(dir, "index.html")); err == nil && !info.IsDir() {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
 func loadWebUIConfig() (webUIConfig, error) {
 	cfg := webUIConfig{Port: webuiDefaultPort, APIURL: webuiDefaultAPIURL}
 
@@ -433,6 +468,12 @@ func loadWebUIConfig() (webUIConfig, error) {
 
 func effectiveWebUIConfig() webUIConfig {
 	cfg, _ := loadWebUIConfig()
+	if envAPI := strings.TrimSpace(os.Getenv("MYAAW_API_BASE_URL")); envAPI != "" {
+		cfg.APIURL = envAPI
+	}
+	if envPub := strings.TrimSpace(strings.ToLower(os.Getenv("MYAAW_WEBUI_PUBLIC"))); envPub != "" {
+		cfg.Public = envPub == "1" || envPub == "true" || envPub == "yes"
+	}
 	if webuiPort != "" {
 		cfg.Port = webuiPort
 	}
@@ -478,11 +519,14 @@ func isWebUIRunning() bool {
 // isWebUIInstalled reports whether a bundle is present, so `myaaw start` can
 // skip the dashboard on machines that never installed it.
 func isWebUIInstalled() bool {
-	entry, err := webuiEntryPath()
+	current, err := webUICurrentDir()
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(entry)
+	if _, ok := resolveStaticBundleDir(current); ok {
+		return true
+	}
+	_, err = os.Stat(filepath.Join(current, "build", "index.js"))
 	return err == nil
 }
 
@@ -503,17 +547,23 @@ func webUIDaemonStatus() (int, bool, error) {
 }
 
 func startWebUI(cfg webUIConfig) error {
-	entry, err := webuiEntryPath()
+	current, err := webUICurrentDir()
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(entry); err != nil {
+	_, isStatic := resolveStaticBundleDir(current)
+	legacyEntry := filepath.Join(current, "build", "index.js")
+	_, legacyErr := os.Stat(legacyEntry)
+	if !isStatic && legacyErr != nil {
 		return fmt.Errorf("WebUI is not installed; run 'myaaw webui install' first")
 	}
 
-	node, err := findNode()
-	if err != nil {
-		return err
+	var node string
+	if !isStatic {
+		node, err = findNode()
+		if err != nil {
+			return err
+		}
 	}
 
 	dm, err := daemon.NewGlobalManager(webuiDaemonName)
@@ -603,10 +653,23 @@ func restartWebUI(cfg webUIConfig) error {
 func runWebUI() error {
 	cfg := effectiveWebUIConfig()
 
-	entry, err := webuiEntryPath()
+	if dir := strings.TrimSpace(webuiDir); dir != "" {
+		staticDir, ok := resolveStaticBundleDir(dir)
+		if !ok {
+			return fmt.Errorf("directory %q does not contain index.html", dir)
+		}
+		return serveStaticWebUI(staticDir, cfg)
+	}
+
+	current, err := webUICurrentDir()
 	if err != nil {
 		return err
 	}
+	if staticDir, ok := resolveStaticBundleDir(current); ok {
+		return serveStaticWebUI(staticDir, cfg)
+	}
+
+	entry := filepath.Join(current, "build", "index.js")
 	if _, err := os.Stat(entry); err != nil {
 		return fmt.Errorf("WebUI is not installed; run 'myaaw webui install' first")
 	}
@@ -616,9 +679,7 @@ func runWebUI() error {
 		return err
 	}
 
-	// The current WebUI still proxies /api server-side, so keep it pointed at the
-	// control plane. When the browser-side connection option lands, this becomes
-	// just the default the UI seeds its "Server URL" field with.
+	// Legacy Node.js bundle fallback for installations created before static PWA migration.
 	env := append(os.Environ(),
 		"PORT="+cfg.Port,
 		"HOST=127.0.0.1",
@@ -634,15 +695,54 @@ func runWebUI() error {
 	return launchNode(node, entry, env)
 }
 
+func serveStaticWebUI(staticDir string, cfg webUIConfig) error {
+	pub := cfg.Public
+	handler := webuiserver.NewHandler(webuiserver.Options{
+		Assets:       os.DirFS(staticDir),
+		APIBaseURL:   cfg.APIURL,
+		PublicMode:   &pub,
+		WebUIVersion: strings.TrimSpace(cfg.Version),
+	})
+
+	host := strings.TrimSpace(os.Getenv("HOST"))
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	addr := net.JoinHostPort(host, cfg.Port)
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		fmt.Printf("%s http://%s\n", theme.RenderSuccess("WebUI listening on"), addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-sigCh:
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return srv.Shutdown(ctx)
+	}
+}
+
 // installWebUI downloads and installs the bundle for version. With force it
 // always downloads; without it, an install that already matches the release is
 // reported and skipped, returning changed=false so callers do not restart the
 // daemon for nothing.
 func installWebUI(version string, force bool) (changed bool, err error) {
-	if _, err := findNode(); err != nil {
-		return false, err
-	}
-
 	root, err := webUIRoot()
 	if err != nil {
 		return false, err
@@ -685,8 +785,15 @@ func installWebUI(version string, force bool) (changed bool, err error) {
 	if err := extractTarGz(tmpName, extractDir); err != nil {
 		return false, err
 	}
-	if _, err := os.Stat(filepath.Join(extractDir, "build", "index.js")); err != nil {
-		return false, fmt.Errorf("downloaded bundle is missing build/index.js")
+	_, isStatic := resolveStaticBundleDir(extractDir)
+	_, legacyErr := os.Stat(filepath.Join(extractDir, "build", "index.js"))
+	if !isStatic && legacyErr != nil {
+		return false, fmt.Errorf("downloaded bundle is missing build/index.html (or legacy build/index.js)")
+	}
+	if !isStatic {
+		if _, err := findNode(); err != nil {
+			return false, err
+		}
 	}
 
 	current := filepath.Join(root, "current")

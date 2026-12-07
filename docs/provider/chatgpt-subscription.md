@@ -273,7 +273,7 @@ Source: [connection views and session service](../../internal/services/controlpl
 
 ## 7. Control-plane integration contracts
 
-These paths are relative to the control-plane origin, for example `http://localhost:9000`. All require the normal Myaaw control-plane bearer token. That token is **not** the OpenAI OAuth access token. Send JSON with `Content-Type: application/json` where a body is shown.
+These paths are relative to the control-plane origin, for example `http://localhost:16369`. All require the normal Myaaw control-plane bearer token. That token is **not** the OpenAI OAuth access token. Send JSON with `Content-Type: application/json` where a body is shown.
 
 | Method | Path | Contract |
 | :--- | :--- | :--- |

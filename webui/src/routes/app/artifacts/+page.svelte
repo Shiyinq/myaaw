@@ -792,7 +792,7 @@
 									<div class="relative flex h-full w-full items-center justify-center bg-black/85">
 										{#if url !== 'data:,'}
 											<video
-												src={url}
+												src={`${url}#t=0.001`}
 												muted
 												playsinline
 												preload="metadata"

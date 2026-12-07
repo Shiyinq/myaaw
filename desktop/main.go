@@ -1,0 +1,139 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"runtime"
+	"time"
+
+	"myaaw/internal/ports"
+	"myaaw/internal/webuiserver"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// Version is set at build time via -ldflags "-X main.Version=...".
+var Version = "dev"
+
+// listenDesktopLoopback binds a deterministic loopback port so the desktop
+// WebView keeps a stable origin (preserving localStorage/session across
+// launches) while serving everything over real same-origin HTTP/TCP (avoiding
+// macOS WKURLSchemeHandler POST body drops and opaque `wails://` origins).
+func listenDesktopLoopback() (net.Listener, error) {
+	for port := ports.DesktopBase; port <= ports.DesktopMax; port++ {
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			return ln, nil
+		}
+	}
+	return net.Listen("tcp", "127.0.0.1:0")
+}
+
+func main() {
+	ln, err := listenDesktopLoopback()
+	if err != nil {
+		log.Fatalf("failed to bind local desktop server: %v", err)
+	}
+	localOrigin := "http://" + ln.Addr().String()
+
+	handler := webuiserver.NewHandler(webuiserver.Options{
+		Assets:                   webAssetsFS(),
+		Desktop:                  true,
+		EnableDynamicRemoteProxy: true,
+		WebUIVersion:             Version,
+	})
+
+	httpServer := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		if err := httpServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("desktop local server error: %v", err)
+		}
+	}()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = httpServer.Shutdown(ctx)
+	}()
+
+	var mainWindow *application.WebviewWindow
+
+	app := application.New(application.Options{
+		Name:        "Myaaw",
+		Description: "Myaaw Desktop",
+		Icon:        appIcon,
+		Assets: application.AssetOptions{
+			Handler: handler,
+		},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "com.myaaw.desktop",
+			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
+				if mainWindow != nil {
+					mainWindow.Show()
+					mainWindow.UnMinimise()
+					mainWindow.Focus()
+				}
+			},
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
+		},
+	})
+
+	// Standard native menus ensure clipboard shortcuts (Cmd/Ctrl+C/V/X/A/Z)
+	// work seamlessly inside the WebView across macOS, Windows, and Linux.
+	appMenu := app.NewMenu()
+	if runtime.GOOS == "darwin" {
+		appMenu.AddRole(application.AppMenu)
+	}
+	appMenu.AddRole(application.EditMenu)
+	appMenu.AddRole(application.WindowMenu)
+	app.Menu.Set(appMenu)
+
+	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             "main",
+		Title:            "Myaaw",
+		Width:            1280,
+		Height:           820,
+		MinWidth:         900,
+		MinHeight:        600,
+		URL:              localOrigin + "/",
+		JS:               fmt.Sprintf("window.__MYAAW_DESKTOP__ = true; window.__MYAAW_PLATFORM__ = %q;", runtime.GOOS),
+		EnableFileDrop:   true,
+		BackgroundType:   application.BackgroundTypeSolid,
+		BackgroundColour: application.NewRGB(23, 29, 48),
+		Mac: application.MacWindow{
+			TitleBar:                application.MacTitleBarHidden,
+			InvisibleTitleBarHeight: 32,
+		},
+	})
+
+	tray := app.SystemTray.New()
+	tray.SetIcon(trayIcon)
+	tray.SetTooltip("Myaaw")
+
+	trayMenu := app.NewMenu()
+	trayMenu.Add("Open Myaaw").OnClick(func(_ *application.Context) {
+		mainWindow.Show()
+		mainWindow.UnMinimise()
+		mainWindow.Focus()
+	})
+	trayMenu.Add("Hide Window").OnClick(func(_ *application.Context) {
+		mainWindow.Hide()
+	})
+	trayMenu.AddSeparator()
+	trayMenu.Add("Quit").OnClick(func(_ *application.Context) {
+		app.Quit()
+	})
+	tray.SetMenu(trayMenu)
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

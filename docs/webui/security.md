@@ -27,7 +27,7 @@ Primary threats:
 
 | Principle | Implementation |
 | :--- | :--- |
-| **Loopback by default** | `myaaw api` listens on `127.0.0.1:9000`; the WebUI listens on `127.0.0.1:5050`. No `0.0.0.0` unless explicitly requested. |
+| **Loopback by default** | `myaaw api` listens on `127.0.0.1:16369`; the WebUI listens on `127.0.0.1:6369`. No `0.0.0.0` unless explicitly requested. |
 | **Remote through a safe door** | Only the tunnel/SSH entry point is exposed; the control plane stays on loopback. |
 | **Strong, unique password** | Change the default before connecting remotely. |
 | **Encrypted transport** | HTTPS (ngrok/Cloudflare) or a VPN (Tailscale WireGuard). |
@@ -48,8 +48,8 @@ Primary threats:
 
 | Path | Status | Notes |
 | :--- | :--- | :--- |
-| Loopback (`http://localhost:9000`) | Safe | Never leaves the machine; plain `http` is acceptable here |
-| Tailscale (`http://100.x.y.z:9000`) | Safe | Encrypted by WireGuard; `http` on top is acceptable |
+| Loopback (`http://localhost:16369`) | Safe | Never leaves the machine; plain `http` is acceptable here |
+| Tailscale (`http://100.x.y.z:16369`) | Safe | Encrypted by WireGuard; `http` on top is acceptable |
 | Cloudflare/ngrok (`https://...`) | Safe | Must be `https` |
 | `http://` to a public/LAN host | **Unsafe** | Token and password travel in plaintext and can be sniffed |
 
@@ -85,7 +85,7 @@ Primary threats:
 ## 8. Setup / binary-install endpoints (frontend-first)
 
 - Endpoints such as `POST /setup/install` (used to download and install the binary) carry risk:
-  - **CSRF**: a malicious web page could POST to `http://localhost:5050/setup/install`.
+  - **CSRF**: a malicious web page could POST to `http://localhost:6369/setup/install`.
   - **SSRF / phishing**: if the target URL can be set freely.
 - Mitigations:
   - Bind the WebUI to `127.0.0.1`.

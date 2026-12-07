@@ -16,6 +16,7 @@ import (
 	"myaaw/internal/capabilities"
 	"myaaw/internal/channel"
 	"myaaw/internal/config"
+	"myaaw/internal/ports"
 	"myaaw/internal/provider"
 	"myaaw/internal/thinking"
 )
@@ -685,7 +686,7 @@ func toolsBaseURL() string {
 	if baseURL == "" {
 		port := strings.TrimPrefix(config.PORT, ":")
 		if port == "" {
-			port = "8080"
+			port = ports.AgentBaseStr
 		}
 		baseURL = "http://localhost:" + port
 	}

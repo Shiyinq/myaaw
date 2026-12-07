@@ -13,7 +13,7 @@
 		RotateCcw,
 		SquareTerminal
 	} from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -318,7 +318,7 @@
 
 				<div class="min-w-0 space-y-3">
 					<div class="flex items-center gap-2">
-						<Bloub mood="neutre" color={currentMascotColor()} size={28} eager />
+						<Myaaw mood="neutre" color={currentMascotColor()} size={28} eager />
 						<span class="text-xs font-medium">Myaaw</span>
 					</div>
 

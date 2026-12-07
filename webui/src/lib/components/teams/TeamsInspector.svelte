@@ -275,7 +275,7 @@
 			<div class="space-y-4">
 				<!-- Node hero -->
 				<div class="flex flex-col items-center gap-1.5 text-center">
-					<TeamsAvatar node={selectedNode} size={56} />
+					<TeamsAvatar node={selectedNode} size={56} status={selectedActivity?.status} />
 					{#if selectedNode.kind === 'user' || selectedAgentName}
 						<p class="max-w-full truncate text-base font-semibold text-foreground">
 							{nodeDisplayName(selectedNode.id)}

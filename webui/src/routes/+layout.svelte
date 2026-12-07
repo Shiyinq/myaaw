@@ -92,6 +92,12 @@
 		}
 		mounted = true;
 
+		const bootSplash = document.getElementById('boot-splash');
+		if (bootSplash) {
+			bootSplash.classList.add('boot-splash-hide');
+			window.setTimeout(() => bootSplash.remove(), 180);
+		}
+
 		const markOffline = () => {
 			if (preferences.value.showConnectionBadge) showConnectionBadge('offline');
 		};

@@ -9,8 +9,8 @@ This guide explains how to call the Myaaw REST API and how to consume its respon
 Every running agent exposes its own HTTP server. The API uses the same agent loop, SQLite database, `home/`, tools, and provider as `myaaw chat`, Telegram, and Discord.
 
 ```text
-myaaw --agent default server start     → http://localhost:8080
-myaaw --agent myfriend server start    → http://localhost:8081
+myaaw --agent default server start     → http://localhost:26369
+myaaw --agent myfriend server start    → http://localhost:26370
 ```
 
 The port comes from `PORT` in `~/.myaaw/agents/<agent>/.env`. There is no `agent` field in requests: the port determines the agent.
@@ -68,7 +68,7 @@ Uploaded files are written to `~/.myaaw/agents/<agent>/user/uploads/<conversatio
 ## 4. Non-streaming: `POST /api/chat`
 
 ```bash
-curl -X POST http://localhost:8080/api/chat \
+curl -X POST http://localhost:26369/api/chat \
   -H 'Content-Type: application/json' \
   -d '{"user_id":12345,"text":"Check my workspace"}'
 ```
@@ -140,7 +140,7 @@ token, and CORS rules that apply when a client fetches these files.
 Whether a run streams is decided by the endpoint, not by `bot.stream` / `STREAM_RESPONSE`: that setting only switches the webhook channels (Telegram, Discord) and one-shot CLI runs. The dashboard uses this stream for its timeline, the Stop button, background runs and re-attaching after a reload; use `POST /api/chat` when you want the finished answer in one response.
 
 ```bash
-curl -N -X POST http://localhost:8080/api/chat/stream \
+curl -N -X POST http://localhost:26369/api/chat/stream \
   -H 'Content-Type: application/json' \
   -d '{"user_id":12345,"text":"Check my workspace"}'
 ```
@@ -214,12 +214,12 @@ Send a `request_id` with the chat request, then post the same id to cancel it:
 
 ```bash
 # 1. start
-curl -N -X POST http://localhost:8080/api/chat/stream \
+curl -N -X POST http://localhost:26369/api/chat/stream \
   -H 'Content-Type: application/json' \
   -d '{"user_id":12345,"text":"Write a long essay","request_id":"3f0c6b0e"}' &
 
 # 2. stop
-curl -X POST http://localhost:8080/api/chat/stop \
+curl -X POST http://localhost:26369/api/chat/stop \
   -H 'Content-Type: application/json' \
   -d '{"request_id":"3f0c6b0e"}'
 # {"stopped":true}
@@ -233,12 +233,12 @@ Dropping the connection does **not** stop a run: a reload, a closed tab, or a lo
 
 ```bash
 # What is still running (newest first)
-curl http://localhost:8080/api/chat/runs \
+curl http://localhost:26369/api/chat/runs \
   -H 'Content-Type: application/json'
 # {"runs":[{"request_id":"3f0c6b0e","conversation_id":"conv-id","streaming":true,"started_at":"..."}]}
 
 # Replay from the beginning and keep streaming
-curl -N "http://localhost:8080/api/chat/run/3f0c6b0e/stream?after=0"
+curl -N "http://localhost:26369/api/chat/run/3f0c6b0e/stream?after=0"
 ```
 
 `after` skips events the client already has, so a client that kept its own cursor resumes exactly where it stopped. The replay buffer is capped (the oldest events are dropped on very long runs) and a finished run stays attachable for 15 minutes. Each stream starts with a `run` event carrying the request id, which matters for clients that did not send one: the server generates it. Runs live in the agent process, so restarting the agent drops them.
@@ -248,7 +248,7 @@ curl -N "http://localhost:8080/api/chat/run/3f0c6b0e/stream?after=0"
 `EventSource` cannot send a POST body, so read the stream with `fetch`:
 
 ```js
-const response = await fetch("http://localhost:8080/api/chat/stream", {
+const response = await fetch("http://localhost:26369/api/chat/stream", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ user_id: 12345, text: "Check my workspace" }),
@@ -293,7 +293,7 @@ When the active policy gates a tool, the run pauses and asks the caller.
 **Streaming:** handle `approval_required`, show the prompt, then POST a decision:
 
 ```bash
-curl -X POST http://localhost:8080/api/approvals/<approval_id> \
+curl -X POST http://localhost:26369/api/approvals/<approval_id> \
   -H 'Content-Type: application/json' \
   -d '{"decision":"allow_once"}'
 ```

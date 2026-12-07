@@ -1,4 +1,4 @@
-import { getApiBase } from '$lib/constants';
+import { getRequestBase } from '$lib/constants';
 import { accessToken } from '$lib/stores/accessToken.svelte';
 import { ensureSigned, mediaFallbackAllowed, signedSuffix } from '$lib/stores/mediaSign.svelte';
 import { agentPath, client } from './client';
@@ -84,7 +84,7 @@ export const files = {
 		if (options.download) query.set('download', '1');
 		const suffix = signedSuffix(agent, path, convId);
 		if (suffix) {
-			return `${getApiBase()}${agentPath(agent, `/fs/raw?${query.toString()}&${suffix}`)}`;
+			return `${getRequestBase()}${agentPath(agent, `/fs/raw?${query.toString()}&${suffix}`)}`;
 		}
 		// While signing is still in flight, render a blank data URL: it issues no
 		// request and never exposes the session token. The reactive cache then swaps
@@ -92,7 +92,7 @@ export const files = {
 		if (!mediaFallbackAllowed(agent)) return 'data:,';
 		if (convId) query.set('conversation_id', convId);
 		if (accessToken.value) query.set('token', accessToken.value);
-		return `${getApiBase()}${agentPath(agent, `/fs/raw?${query.toString()}`)}`;
+		return `${getRequestBase()}${agentPath(agent, `/fs/raw?${query.toString()}`)}`;
 	},
 	download: async (agent: string, path: string, conversationId = '') => {
 		await ensureSigned(agent, [path], conversationId);

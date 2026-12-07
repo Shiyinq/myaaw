@@ -27,11 +27,12 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
 	import Switch from '$lib/components/common/Switch.svelte';
 	import { groupAccent } from '$lib/components/groups/accent';
-	import { colorOf } from '$lib/bloub';
+	import { resolveAgentActivity } from '$lib/components/teams/activity';
+	import { colorOf, type BloubCycle, type BloubMood } from '$lib/bloub';
 	import { agentSelection, groupsStore, serverStore, toastStore } from '$lib/stores';
 	import type { PendingApproval } from '$lib/stores/approvalQueue.svelte';
 	import { askConfirm } from '$lib/stores/confirm.svelte';
@@ -89,6 +90,18 @@
 	let mutatingMembers = $state(false);
 	let clearing = $state(false);
 	let deleting = $state(false);
+
+	function memberMotion(name: string, running: boolean): { mood: BloubMood; cycle?: BloubCycle } {
+		if (!running) return { mood: 'attentif', cycle: 'sleep' };
+		const activity = resolveAgentActivity(name);
+		if (pendingApprovals.some((p) => p.agent === name) || activity.status === 'approval') {
+			return { mood: 'attentif', cycle: 'notification' };
+		}
+		if (activity.status === 'working') {
+			return { mood: 'typing' };
+		}
+		return { mood: 'attentif', cycle: 'idle' };
+	}
 
 	// Re-sync draft fields whenever the viewed group changes or is saved externally.
 	$effect(() => {
@@ -421,11 +434,18 @@
 
 		<div class="flex items-center -space-x-2">
 			{#each group.members.slice(0, 4) as member (member.name)}
+				{@const motion = memberMotion(member.name, isMemberRunning(member))}
 				<span
 					class="grid h-10 w-10 place-items-center rounded-full bg-muted/80 ring-2 ring-card"
 					title={member.name}
 				>
-					<Bloub mood="attentif" size={30} tight color={colorOf(colorForMember(member))} />
+					<Myaaw
+						mood={motion.mood}
+						cycle={motion.cycle}
+						size={30}
+						tight
+						color={colorOf(colorForMember(member))}
+					/>
 				</span>
 			{/each}
 			{#if group.members.length > 4}
@@ -607,10 +627,19 @@
 					{#each group.members as member (member.name)}
 						{@const agent = agentSelection.agents.find((entry) => entry.name === member.name)}
 						{@const running = isMemberRunning(member)}
+						{@const motion = memberMotion(member.name, running)}
 						{@const busy = Boolean(busyMap[member.name])}
 						<div class="flex items-center gap-2.5 rounded-xl border bg-background/60 px-2.5 py-2">
-							<span class="relative shrink-0">
-								<Bloub mood="attentif" size={28} tight color={colorOf(colorForMember(member))} />
+							<span
+								class="relative grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-muted/50 ring-1 ring-border/40"
+							>
+								<Myaaw
+									mood={motion.mood}
+									cycle={motion.cycle}
+									size={26}
+									tight
+									color={colorOf(colorForMember(member))}
+								/>
 								<RuntimeBadge
 									runtimeType={agent?.runtime_type}
 									runtimePreset={agent?.runtime_preset}
@@ -690,9 +719,18 @@
 							{t('myaaw.groups.add_member')}
 						</p>
 						{#each availableToAdd as agent (agent.name)}
+							{@const motion = memberMotion(agent.name, agent.running)}
 							<div class="flex items-center gap-2.5 rounded-xl border border-dashed px-2.5 py-2">
-								<span class="relative shrink-0">
-									<Bloub mood="attentif" size={24} tight color={colorOf(agent.agent_color)} />
+								<span
+									class="relative grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-muted/50 ring-1 ring-border/40"
+								>
+									<Myaaw
+										mood={motion.mood}
+										cycle={motion.cycle}
+										size={22}
+										tight
+										color={colorOf(agent.agent_color)}
+									/>
 									<RuntimeBadge
 										runtimeType={agent.runtime_type}
 										runtimePreset={agent.runtime_preset}

@@ -35,8 +35,8 @@ func TestAgentPortFallsBackToAssignedPort(t *testing.T) {
 	t.Setenv("HOME", home)
 	writeAgentFile(t, home, "agent-c", ".env", "")
 
-	if got := agentPort("agent-c"); got != "8080" {
-		t.Fatalf("agentPort = %q, want the first free port (8080)", got)
+	if got := agentPort("agent-c"); got != "26369" {
+		t.Fatalf("agentPort = %q, want the first free port (26369)", got)
 	}
 }
 

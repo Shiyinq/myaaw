@@ -56,7 +56,7 @@
 					title={t('myaaw.bots.actions')}
 					aria-label={t('myaaw.bots.actions')}
 					class={[
-						'flex h-10 w-10 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+						'mini-rail-btn flex h-10 w-10 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
 						isMoreRouteActive
 							? 'bg-accent text-accent-foreground'
 							: 'text-muted-foreground hover:bg-muted hover:text-foreground'

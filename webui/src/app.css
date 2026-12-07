@@ -1598,3 +1598,33 @@ html[data-landing='true'] [data-landing-section] {
 html[data-landing='true'] .landing-gpu {
 	will-change: transform;
 }
+
+/*
+ * macOS desktop hidden titlebar safe area: sizes MiniRail & FocusRail to 68px
+ * (8px + 52px traffic lights + 8px) with top inset so the 3 native buttons sit
+ * symmetrically inside the rail with zero seam, while sidebars without MiniRail
+ * (Classic/Studio/Focus) reserve top inset above their header.
+ * Scoped strictly to `html[data-desktop-macos='1']`.
+ */
+html[data-desktop-macos='1'] [data-mini-rail] {
+	width: 4.25rem;
+	padding-top: 2.5rem;
+}
+
+html[data-desktop-macos='1'] .mini-rail-btn {
+	width: 3.25rem;
+	height: 2.375rem;
+	border-radius: 0.625rem;
+}
+
+html[data-desktop-macos='1']
+	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
+	[data-desktop-sidebar] {
+	min-width: 4.25rem;
+	padding-top: 2.25rem;
+}
+
+html[data-desktop-macos='1'] [data-desktop-header] {
+	padding-top: 0.75rem;
+	height: 4.25rem;
+}

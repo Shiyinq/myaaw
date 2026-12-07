@@ -66,7 +66,7 @@
 	import FocusTabBar from '$lib/components/focus/FocusTabBar.svelte';
 	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
 	import MiniRail from '$lib/components/app/MiniRail.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import ShortcutHelp from '$lib/components/app/ShortcutHelp.svelte';
 	import KeyboardHints from '$lib/components/app/KeyboardHints.svelte';
@@ -844,6 +844,7 @@
 		></button>
 	{/if}
 	<div
+		data-desktop-sidebar-frame
 		inert={!wide && !drawerOpen}
 		class={[
 			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer transition-transform duration-200 md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none',
@@ -859,6 +860,7 @@
 			<FocusRail />
 		{:else if !settingsRailOnly}
 			<aside
+				data-desktop-sidebar
 				class={[
 					'relative flex min-w-0 flex-1 flex-col border-r md:flex-none md:transition-[width] md:duration-200',
 					compactSidebar
@@ -917,10 +919,11 @@
 				onclick={() => (drawerOpen = true)}
 				aria-label={t('myaaw.sidebar.open')}
 			>
-				<Bloub mood="attentif" size={28} eager color={agentSelection.color} />
+				<Myaaw mood="attentif" size={28} eager color={agentSelection.color} />
 			</Button>
 		{/if}
 		<header
+			data-desktop-header
 			class:hidden={isCockpitFullBleed}
 			class={focusMode && isChat
 				? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
@@ -940,7 +943,7 @@
 				     chat screen already floats its own mark. -->
 				{#if focusMode}
 					{#if !isChat}
-						<Bloub
+						<Myaaw
 							mood="attentif"
 							size={32}
 							eager
@@ -958,7 +961,7 @@
 						aria-label={t('myaaw.sidebar.open')}
 						aria-keyshortcuts="Control+\\ Meta+\\"
 					>
-						<Bloub mood="attentif" size={32} eager color={agentSelection.color} />
+						<Myaaw mood="attentif" size={32} eager color={agentSelection.color} />
 					</Button>
 				{/if}
 				<div

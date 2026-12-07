@@ -1,7 +1,7 @@
 // @title           Myaaw API Gateway
 // @version         0.0.1
 // @description     Myaaw is an intelligent API Gateway with multi-channel support (Telegram, Discord, etc.).
-// @host      localhost:8080
+// @host      localhost:26369
 // @BasePath  /
 package main
 

@@ -114,7 +114,7 @@ func (t *ContactTool) ToolDefinition() []byte {
 					},
 					"url": {
 						"type": "string",
-						"description": "A2A endpoint URL for add, for example http://host:8081/a2a"
+						"description": "A2A endpoint URL for add, for example http://host:26370/a2a"
 					},
 					"token": {
 						"type": "string",

@@ -212,7 +212,7 @@ definitions:
           review it.
         type: string
     type: object
-host: localhost:8080
+host: localhost:26369
 info:
   contact: {}
   description: Myaaw is an intelligent API Gateway with multi-channel support (Telegram,

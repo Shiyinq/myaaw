@@ -12,15 +12,15 @@ GET  /agents/myfriend/logs/stream     → tail that agent's logs
 ## 1. Runtime model
 
 ```text
-myaaw server --agent default     → agent server :8080
-myaaw server --agent myfriend    → agent server :8081
-myaaw api start --host 127.0.0.1 --port 9000  → control plane :9000 (daemon)
+myaaw server --agent default     → agent server :26369
+myaaw server --agent myfriend    → agent server :26370
+myaaw api start --host 127.0.0.1 --port 16369  → control plane :16369 (daemon)
 ```
 
 - Agent servers keep running chat, tools, SQLite, channels, and the agent loop.
 - The control plane handles auth, management, filesystem, logs, and proxies chat to the agent server.
 - `--host` defaults to `127.0.0.1` (loopback). Use a tunnel or SSH to reach it remotely; see [Remote WebUI Connection](../webui/remote-connection.md).
-- Swagger UI: `http://localhost:9000/docs/`.
+- Swagger UI: `http://localhost:16369/docs/`.
 
 ## 2. Quick start
 
@@ -30,14 +30,14 @@ myaaw server --agent default start
 myaaw server --agent myfriend start
 
 # Start the unified API in the background
-myaaw api start --port 9000
+myaaw api start --port 16369
 myaaw api status
 
 # Or run it in the foreground
-myaaw api run --port 9000
+myaaw api run --port 16369
 
 # Login (first run seeds these credentials)
-curl -X POST http://localhost:9000/auth/login \
+curl -X POST http://localhost:16369/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"myaaw","password":"myaawadmin"}'
 ```
@@ -110,7 +110,7 @@ Chat and conversation endpoints use this ID automatically. Clients do not need t
 A frontend keeps one `selectedAgent` value and prefixes every request:
 
 ```js
-const api = (path) => `http://localhost:9000/agents/${selectedAgent}${path}`;
+const api = (path) => `http://localhost:16369/agents/${selectedAgent}${path}`;
 ```
 
 Creating an agent assigns the next free port, writes `.env`, creates the workspace, and registers it. The control plane has no separate create call: `POST /agents/:name/onboard` is the only way to add an agent, so a dashboard never has to chain create + configure.
@@ -118,7 +118,7 @@ Creating an agent assigns the next free port, writes `.env`, creates the workspa
 `POST /agents/:name/onboard` is the dashboard-friendly path: it **creates the agent when the name is free and reconfigures it otherwise**, using the same core as `myaaw onboard` (layout, port, A2A contacts, config, skills, tools, webhook). Omitting a section keeps its current value; on a new agent the omitted parts fall back to the template defaults. Omitted `disable_tools` leaves `tools/tools.json` untouched, and skills are only ever installed, never deleted.
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/onboard \
+curl -X POST http://localhost:16369/agents/myfriend/onboard \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{
     "provider": {"type":"openai","name":"deepseek","base_url":"https://api.deepseek.com","api_key":"sk-...","model":"deepseek-chat"},
@@ -135,7 +135,7 @@ curl -X POST http://localhost:9000/agents/myfriend/onboard \
 `POST /agents/:name/onboard` also accepts an optional `runtime` object (`preset`, `type`, `command`, `args`, `working_dir`, `additional_dirs`, `model`, `thinking_level`, `session_mode`, `auth_source`, `api_key_env`, `api_key`, `permission_mode`, `mcp_bridge`, `idle_timeout_seconds`) to create or switch an agent to an external CLI engine such as Claude Code (`claude_code`), OpenAI Codex CLI (`codex`), Google Antigravity (`antigravity`), OpenCode (`opencode`), DeepSeek Harness (`deepseek_harness`), Pi (`pi`), Oh My Pi (`omp`), or `custom_acp`. Unspecified fields on new agents automatically inherit saved global defaults from `PUT /runtimes/:id/defaults`. When an external runtime is selected, `provider` is optional; `bot.type: "public"` is rejected when `auth_source` is `"cli_login"`. See [External Agent Runtimes](../agents/external-agents.md).
 
 ```bash
-curl -X POST http://localhost:9000/agents/coder-agy/onboard \
+curl -X POST http://localhost:16369/agents/coder-agy/onboard \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{
     "runtime": {
@@ -158,7 +158,7 @@ curl -X POST http://localhost:9000/agents/coder-agy/onboard \
 - `PUT /runtimes/:id/defaults` stores per-runtime defaults and a write-only masked global `api_key` in `controlplane.db` (`runtime_defaults`), with optional `apply_to_agents: true` to propagate changes to existing agents using that runtime.
 
 ```bash
-curl http://localhost:9000/runtimes -H "Authorization: Bearer $TOKEN"
+curl http://localhost:16369/runtimes -H "Authorization: Bearer $TOKEN"
 ```
 
 ```json
@@ -190,7 +190,7 @@ curl http://localhost:9000/runtimes -H "Authorization: Bearer $TOKEN"
 `GET /capabilities` is the only catalog route that is not scoped to an agent: an agent that does not exist yet has no skills or tools directory to read. It returns the same catalog as `myaaw onboard --list-capabilities --json`, so a wizard can build the create form before calling `POST /agents/:name/onboard`.
 
 ```bash
-curl http://localhost:9000/capabilities -H "Authorization: Bearer $TOKEN"
+curl http://localhost:16369/capabilities -H "Authorization: Bearer $TOKEN"
 ```
 
 ```json
@@ -224,7 +224,7 @@ traces through `/agents/:name/observability/runs`.
 ### Non-streaming
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/chat \
+curl -X POST http://localhost:16369/agents/myfriend/chat \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"text":"Check my workspace"}'
@@ -244,7 +244,7 @@ To continue an existing conversation, pass its `conversation_id`. Omit it to sta
 ### Attaching files
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/chat \
+curl -X POST http://localhost:16369/agents/myfriend/chat \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"text":"Summarize the report","files":[{"name":"report.csv","mime_type":"text/csv","data_base64":"cmV2ZW51ZQoxMDAK"}]}'
@@ -279,7 +279,7 @@ Response:
 Streaming is per request here, not a setting: `bot.stream` / `STREAM_RESPONSE` only switches the webhook channels and the one-shot CLI, and never these endpoints. The dashboard always streams because its thinking/tool timeline, the Stop button, runs that survive navigation, and re-attaching after a reload all read from these events; `POST /agents/{name}/chat` is the non-streaming alternative for clients that only want the finished answer. See [agent loop §11](../agents/agent-loop.md#11-configuration) for the full reasoning.
 
 ```bash
-curl -N -X POST http://localhost:9000/agents/myfriend/chat/stream \
+curl -N -X POST http://localhost:16369/agents/myfriend/chat/stream \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"text":"Check my workspace"}'
@@ -308,7 +308,7 @@ For streaming requests, an invalid `conversation_id` is reported as an `error` e
 ### Stopping a run
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/chat/stop \
+curl -X POST http://localhost:16369/agents/myfriend/chat/stop \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"request_id":"3f0c6b0e-9a51-4e7f-b2f4-4f0f2c1f9a11"}'
@@ -321,11 +321,11 @@ Closing the connection does **not** stop a run. A reload, a closed tab, or a log
 
 ```bash
 # Runs still in flight (newest first)
-curl "http://localhost:9000/agents/myfriend/chat/runs" \
+curl "http://localhost:16369/agents/myfriend/chat/runs" \
   -H "Authorization: Bearer $TOKEN"
 
 # Replay a run and keep streaming it
-curl -N "http://localhost:9000/agents/myfriend/chat/run/3f0c6b0e-9a51-4e7f-b2f4-4f0f2c1f9a11/stream?after=0" \
+curl -N "http://localhost:16369/agents/myfriend/chat/run/3f0c6b0e-9a51-4e7f-b2f4-4f0f2c1f9a11/stream?after=0" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -346,11 +346,11 @@ currently running agents:
 
 ```bash
 # Multiplexed stream for multiple (or all running) agents
-curl -N "http://localhost:9000/events?agents=default,myfriend" \
+curl -N "http://localhost:16369/events?agents=default,myfriend" \
   -H "Authorization: Bearer $TOKEN"
 
 # Single-agent stream
-curl -N "http://localhost:9000/agents/myfriend/events" \
+curl -N "http://localhost:16369/agents/myfriend/events" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -398,7 +398,7 @@ data: {"agent":"myfriend","active_runs":1,"busy":true,"channel":"api","scope":"k
 `EventSource` cannot send a POST body, so use `fetch` with `ReadableStream`:
 
 ```js
-const response = await fetch(`http://localhost:9000/agents/${selectedAgent}/chat/stream`, {
+const response = await fetch(`http://localhost:16369/agents/${selectedAgent}/chat/stream`, {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
@@ -442,7 +442,7 @@ and `approval_resolved`; non-streaming chat returns
 `{"status":"approval_required","approval":{...}}`. Answer with:
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/approvals/<id>/decision \
+curl -X POST http://localhost:16369/agents/myfriend/approvals/<id>/decision \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"decision":"allow_once"}'
@@ -493,11 +493,11 @@ Editing an agent's instructions:
 
 ```bash
 # Read
-curl "http://localhost:9000/agents/myfriend/fs/read?path=/home/AGENTS.md" \
+curl "http://localhost:16369/agents/myfriend/fs/read?path=/home/AGENTS.md" \
   -H "Authorization: Bearer $TOKEN"
 
 # Write
-curl -X POST "http://localhost:9000/agents/myfriend/fs/write" \
+curl -X POST "http://localhost:16369/agents/myfriend/fs/write" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"path":"/home/AGENTS.md","content":"# Updated instructions\n"}'
@@ -505,7 +505,7 @@ curl -X POST "http://localhost:9000/agents/myfriend/fs/write" \
 
 Limits: reads and writes are capped at 2 MiB, binary files return `415`, and the virtual roots cannot be deleted or renamed.
 
-`fs/raw` bypasses the text limits: it streams the file with its real `Content-Type`, supports `Range` (so `<video>` can seek), sends `X-Content-Type-Options: nosniff`, and adds `Content-Security-Policy: sandbox` for `svg`/`html`/`xml`. Pass `download=1` for `Content-Disposition: attachment`, e.g. `curl -OJ "http://localhost:9000/agents/myfriend/fs/raw?path=/home/pixel.png&download=1" -H "Authorization: Bearer $TOKEN"`.
+`fs/raw` bypasses the text limits: it streams the file with its real `Content-Type`, supports `Range` (so `<video>` can seek), sends `X-Content-Type-Options: nosniff`, and adds `Content-Security-Policy: sandbox` for `svg`/`html`/`xml`. Pass `download=1` for `Content-Disposition: attachment`, e.g. `curl -OJ "http://localhost:16369/agents/myfriend/fs/raw?path=/home/pixel.png&download=1" -H "Authorization: Bearer $TOKEN"`.
 
 Browser media elements cannot send an `Authorization` header, so clients may sign a path first and then load it without the session token:
 
@@ -532,15 +532,15 @@ Any `.md` file under `home/memory/` (including nested folders) is also allowed. 
 
 ```bash
 # List the allowlisted root files plus every .md file under memory/
-curl "http://localhost:9000/agents/myfriend/context" \
+curl "http://localhost:16369/agents/myfriend/context" \
   -H "Authorization: Bearer $TOKEN"
 
 # Read memory/RULES.md
-curl "http://localhost:9000/agents/myfriend/context/file?path=memory/RULES.md" \
+curl "http://localhost:16369/agents/myfriend/context/file?path=memory/RULES.md" \
   -H "Authorization: Bearer $TOKEN"
 
 # Update it (missing parent folders under memory/ are created)
-curl -X PUT "http://localhost:9000/agents/myfriend/context/file" \
+curl -X PUT "http://localhost:16369/agents/myfriend/context/file" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"path":"memory/RULES.md","content":"# Updated rules\n"}'
@@ -597,15 +597,15 @@ Skills live in `~/.myaaw/agents/<agent>/skills/<skill>/SKILL.md`. The enabled st
 | `DELETE` | `/agents/:name/skills/:skill/config` | remove only the `skills.json` override (folder untouched, idempotent) |
 
 ```bash
-curl "http://localhost:9000/agents/myfriend/skills" \
+curl "http://localhost:16369/agents/myfriend/skills" \
   -H "Authorization: Bearer $TOKEN"
 
-curl -X PATCH "http://localhost:9000/agents/myfriend/skills/weather" \
+curl -X PATCH "http://localhost:16369/agents/myfriend/skills/weather" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"enabled": false}'
 
-curl -X DELETE "http://localhost:9000/agents/myfriend/skills/weather" \
+curl -X DELETE "http://localhost:16369/agents/myfriend/skills/weather" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -631,7 +631,7 @@ List response:
 `POST /agents/:name/skills/:skill/install` copies one of the templates embedded in the binary — the names listed in `GET /capabilities` — into the agent's `skills/` directory, records it as enabled in `skills.json`, and returns the same detail as `GET /agents/:name/skills/:skill`. An existing folder is never overwritten, so repeating the call is safe (`200`). A name that is not embedded returns `400`, because the route only installs built-ins; use the filesystem routes for a skill shipped some other way. `POST /agents/:name/onboard` uses the same installer for the `skills` list.
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/skills/weather/install \
+curl -X POST http://localhost:16369/agents/myfriend/skills/weather/install \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -640,7 +640,7 @@ curl -X POST http://localhost:9000/agents/myfriend/skills/weather/install \
 Skill detail:
 
 ```bash
-curl "http://localhost:9000/agents/myfriend/skills/weather" \
+curl "http://localhost:16369/agents/myfriend/skills/weather" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -668,7 +668,7 @@ curl "http://localhost:9000/agents/myfriend/skills/weather" \
 Reading a file inside a skill:
 
 ```bash
-curl "http://localhost:9000/agents/myfriend/skills/weather/file?path=scripts/weather.py" \
+curl "http://localhost:16369/agents/myfriend/skills/weather/file?path=scripts/weather.py" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -702,7 +702,7 @@ Tools are configured in `~/.myaaw/agents/<agent>/tools/tools.json` with three se
 Create a custom tool:
 
 ```bash
-curl -X POST "http://localhost:9000/agents/myfriend/tools/custom" \
+curl -X POST "http://localhost:16369/agents/myfriend/tools/custom" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"hello_helper","command":"node","args":["/path/script.js"],"enabled":true}'
@@ -711,7 +711,7 @@ curl -X POST "http://localhost:9000/agents/myfriend/tools/custom" \
 Create an MCP server:
 
 ```bash
-curl -X POST "http://localhost:9000/agents/myfriend/tools/mcp" \
+curl -X POST "http://localhost:16369/agents/myfriend/tools/mcp" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"playwright","command":"npx","args":["-y","@playwright/mcp"],"env":{"TOKEN":"secret"}}'
@@ -756,7 +756,7 @@ Contacts are other A2A agents this agent may delegate tasks to. They live in `~/
 | `DELETE` | `/agents/:name/contacts/:contact` | remove a contact |
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/contacts \
+curl -X POST http://localhost:16369/agents/myfriend/contacts \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"research","url":"https://other-host/a2a","token":"remote-token"}'
@@ -804,12 +804,12 @@ There is no agent yet while the create wizard runs, so the model lookup is not s
 
 ```bash
 # before the agent exists
-curl -X POST http://localhost:9000/providers/models \
+curl -X POST http://localhost:16369/providers/models \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"type":"openai","base_url":"https://api.deepseek.com","api_key":"sk-..."}'
 
 # for a provider that is already saved (key stays server-side)
-curl http://localhost:9000/agents/myfriend/providers/openai/models \
+curl http://localhost:16369/agents/myfriend/providers/openai/models \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -820,7 +820,7 @@ Both return `{"models": [...], "source": "live"|"default", "warning": "..."}`. F
 `GET /models/capabilities` returns the global catalog read from `~/.myaaw/config/model_capabilities.json`. The endpoint is not agent-scoped and has no per-agent override: the embedded template seeds the global file once, then the dashboard reads that file. Each model entry carries `provider`, `status`, `capabilities` (boolean or `null` when unverified), `thinking` (`can_disable`, `effort_values`), modalities, `context_window_tokens`, and `builtin_tools`.
 
 ```bash
-curl http://localhost:9000/models/capabilities -H "Authorization: Bearer $TOKEN"
+curl http://localhost:16369/models/capabilities -H "Authorization: Bearer $TOKEN"
 ```
 
 The response shape is `{"version": 1, "models": {"<model-id>": {...}}, "warning": "..."}`. Gemini API ids use the `models/` prefix while catalog keys do not; clients should try the exact key first and then the id without the prefix.
@@ -897,7 +897,7 @@ Use `POST /providers/models` with `{ "type": "openai_chatgpt", "auth_mode": "oau
 `PATCH /config` covers `runtime`, `bot` (`type`, `owner_ids`, and every tuning field), `heartbeat` (`active`, `channel`, `to`, `thread_id`, `session_id`, `chat_type`, `every`), `cron.active`, `transcriber`, `synthesizer`, `observability`, and `approvals`. Omitted fields are left untouched, so a key is never deleted:
 
 ```bash
-curl -X PATCH http://localhost:9000/agents/myfriend/config \
+curl -X PATCH http://localhost:16369/agents/myfriend/config \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"bot":{"type":"public","max_iterations":50},"heartbeat":{"active":false}}'
 ```
@@ -940,7 +940,7 @@ applies to that agent alone; `model_capabilities.json` is global only and has no
 per-agent layer.
 
 ```bash
-curl -X PATCH http://localhost:9000/agents/myfriend/config \
+curl -X PATCH http://localhost:16369/agents/myfriend/config \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{
     "observability": {
@@ -1010,7 +1010,7 @@ someone else.
 ### List
 
 ```bash
-curl "http://localhost:9000/agents/myfriend/conversations?limit=20&search=report" \
+curl "http://localhost:16369/agents/myfriend/conversations?limit=20&search=report" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -1046,7 +1046,7 @@ client reads as unread. `updated_at > read_at` is the unread rule — see
 ### Detail
 
 ```bash
-curl "http://localhost:9000/agents/myfriend/conversations/conv-id?limit=20&offset=0" \
+curl "http://localhost:16369/agents/myfriend/conversations/conv-id?limit=20&offset=0" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -1068,7 +1068,7 @@ uploads outside `/user/uploads/` (which would also leak host paths). The same
 path appearing in several turns collapses to the first turn it appeared in.
 
 ```bash
-curl "http://localhost:9000/agents/myfriend/conversations/conv-id/attachments?limit=50&offset=0&kind=image,video" \
+curl "http://localhost:16369/agents/myfriend/conversations/conv-id/attachments?limit=50&offset=0&kind=image,video" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -1118,7 +1118,7 @@ curl "http://localhost:9000/agents/myfriend/conversations/conv-id/attachments?li
 ### Rename
 
 ```bash
-curl -X PATCH http://localhost:9000/agents/myfriend/conversations/conv-id \
+curl -X PATCH http://localhost:16369/agents/myfriend/conversations/conv-id \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"title":"Workspace cleanup"}'
@@ -1133,7 +1133,7 @@ The title is trimmed and must not be empty (`400`).
 ### Delete
 
 ```bash
-curl -X DELETE http://localhost:9000/agents/myfriend/conversations/conv-id \
+curl -X DELETE http://localhost:16369/agents/myfriend/conversations/conv-id \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -1146,7 +1146,7 @@ Conversations come from the agent's own SQLite database. Legacy traces are migra
 ### Pin and unpin
 
 ```bash
-curl -X PUT http://localhost:9000/agents/myfriend/conversations/conv-id/pin \
+curl -X PUT http://localhost:16369/agents/myfriend/conversations/conv-id/pin \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"pinned":true}'
@@ -1161,7 +1161,7 @@ curl -X PUT http://localhost:9000/agents/myfriend/conversations/conv-id/pin \
 ### Move to a folder
 
 ```bash
-curl -X PUT http://localhost:9000/agents/myfriend/conversations/conv-id/folder \
+curl -X PUT http://localhost:16369/agents/myfriend/conversations/conv-id/folder \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"folder_id":"folder-id"}'
@@ -1176,7 +1176,7 @@ curl -X PUT http://localhost:9000/agents/myfriend/conversations/conv-id/folder \
 ### Mark read
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/conversations/conv-id/read \
+curl -X POST http://localhost:16369/agents/myfriend/conversations/conv-id/read \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"at":"2026-11-06T15:00:00Z"}'
@@ -1207,7 +1207,7 @@ the unread marker on the others the next time they load the list.
 Names are trimmed, 1–64 characters, unique per user ignoring case, and a user may keep up to 100 folders. Errors: `400` invalid name, `409` duplicate name or too many folders, `404` unknown folder or agent.
 
 ```bash
-curl -X POST http://localhost:9000/agents/myfriend/chat-folders \
+curl -X POST http://localhost:16369/agents/myfriend/chat-folders \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"Workspace cleanup"}'
@@ -1228,7 +1228,7 @@ curl -X POST http://localhost:9000/agents/myfriend/chat-folders \
 Deleting a folder also deletes its conversations, in one transaction:
 
 ```bash
-curl -X DELETE http://localhost:9000/agents/myfriend/chat-folders/folder-id \
+curl -X DELETE http://localhost:16369/agents/myfriend/chat-folders/folder-id \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -1243,7 +1243,7 @@ curl -X DELETE http://localhost:9000/agents/myfriend/chat-folders/folder-id \
 `GET /agents/:name/conversations/activity?from=&to=` returns how many conversations the authenticated user created per local day; the dashboard activity map reads it. `?user_id=` works here too, like the other conversation routes.
 
 ```bash
-curl "http://localhost:9000/agents/myfriend/conversations/activity?from=1761955200000&to=1764547199999" \
+curl "http://localhost:16369/agents/myfriend/conversations/activity?from=1761955200000&to=1764547199999" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -1684,10 +1684,10 @@ The session is a real PTY running `$SHELL` as the **same OS user as `myaaw api`*
 
 ```bash
 # Open, then read the stream in one terminal and type into it from another
-curl -X POST localhost:9000/agents/myfriend/terminal -H "Authorization: Bearer $TOKEN" \
+curl -X POST localhost:16369/agents/myfriend/terminal -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"cols":100,"rows":30}'
-curl -N localhost:9000/agents/myfriend/terminal/$ID/stream -H "Authorization: Bearer $TOKEN"
-curl -X POST localhost:9000/agents/myfriend/terminal/$ID/input -H "Authorization: Bearer $TOKEN" \
+curl -N localhost:16369/agents/myfriend/terminal/$ID/stream -H "Authorization: Bearer $TOKEN"
+curl -X POST localhost:16369/agents/myfriend/terminal/$ID/input -H "Authorization: Bearer $TOKEN" \
   --data-binary $'ls -la\n'
 ```
 
@@ -1711,11 +1711,11 @@ Host-level archives on disk: `~/.myaaw-backups` by default, overridable with `MY
 
 ```bash
 # Create, list, download, restore
-curl -X POST localhost:9000/backups -H "Authorization: Bearer $TOKEN" \
+curl -X POST localhost:16369/backups -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"agents":["myfriend"]}'
-curl localhost:9000/backups -H "Authorization: Bearer $TOKEN"
-curl -OJ localhost:9000/backups/<name> -H "Authorization: Bearer $TOKEN"
-curl -X POST localhost:9000/backups/<name>/restore -H "Authorization: Bearer $TOKEN" \
+curl localhost:16369/backups -H "Authorization: Bearer $TOKEN"
+curl -OJ localhost:16369/backups/<name> -H "Authorization: Bearer $TOKEN"
+curl -X POST localhost:16369/backups/<name>/restore -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"force":true,"start":true}'
 ```
 
@@ -1763,28 +1763,28 @@ Host-level multi-agent chat rooms coordinated by the control plane. Rooms, membe
 
 ```bash
 # Create a group
-curl -X POST http://localhost:9000/groups \
+curl -X POST http://localhost:16369/groups \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"name":"Architecture Council","description":"Review system design trade-offs.","members":["default","myfriend"],"discussion_mode":"autonomous","max_turns":8}'
 
 # List groups
-curl http://localhost:9000/groups -H "Authorization: Bearer $TOKEN"
+curl http://localhost:16369/groups -H "Authorization: Bearer $TOKEN"
 
 # Fetch the latest 50 messages, then page backwards with before_id
-curl "http://localhost:9000/groups/$GROUP_ID?limit=50&offset=-1" -H "Authorization: Bearer $TOKEN"
-curl "http://localhost:9000/groups/$GROUP_ID?limit=50&before_id=$OLDEST_MSG_ID" -H "Authorization: Bearer $TOKEN"
+curl "http://localhost:16369/groups/$GROUP_ID?limit=50&offset=-1" -H "Authorization: Bearer $TOKEN"
+curl "http://localhost:16369/groups/$GROUP_ID?limit=50&before_id=$OLDEST_MSG_ID" -H "Authorization: Bearer $TOKEN"
 
 # Send a message (with optional WhatsApp-style reply_to_id and selection quotes)
-curl -X POST http://localhost:9000/groups/$GROUP_ID/messages \
+curl -X POST http://localhost:16369/groups/$GROUP_ID/messages \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"text":"@myfriend what do you think?","reply_to_id":"prev-msg-id"}'
 
 # Subscribe to live events
-curl -N http://localhost:9000/groups/$GROUP_ID/stream -H "Authorization: Bearer $TOKEN"
+curl -N http://localhost:16369/groups/$GROUP_ID/stream -H "Authorization: Bearer $TOKEN"
 
 # Stop or continue a paused run
-curl -X POST http://localhost:9000/groups/$GROUP_ID/stop -H "Authorization: Bearer $TOKEN"
-curl -X POST http://localhost:9000/groups/$GROUP_ID/continue \
+curl -X POST http://localhost:16369/groups/$GROUP_ID/stop -H "Authorization: Bearer $TOKEN"
+curl -X POST http://localhost:16369/groups/$GROUP_ID/continue \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"extra_turns":5}'
 ```
@@ -1956,7 +1956,7 @@ Dashboard preferences are stored in `~/.myaaw/controlplane/controlplane.db` (`se
 - **Bots Mode Sidebar (`bots_sidebar`):** persists custom mixed sections (Agents + Groups) and section ordering across devices.
 
 ```bash
-curl -X PATCH http://localhost:9000/settings \
+curl -X PATCH http://localhost:16369/settings \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{

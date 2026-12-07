@@ -16,7 +16,7 @@
 		Sparkles,
 		Wrench
 	} from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
 	import TopBarButton from '$lib/components/app/TopBarButton.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -184,7 +184,7 @@
 					<div
 						class="relative grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-muted/60 ring-1 ring-border/50"
 					>
-						<Bloub mood="attentif" size={54} tight color={agentSelection.color} />
+						<Myaaw mood="attentif" size={54} tight color={agentSelection.color} />
 						<span
 							aria-hidden="true"
 							class={[

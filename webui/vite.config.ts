@@ -3,6 +3,12 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { SvelteKitPWA } from '@vite-pwa/sveltekit';
 
+const controlPlaneTarget = (process.env.MYAAW_API_BASE_URL || 'http://localhost:16369').replace(
+	/\/+$/,
+	''
+);
+const wailsPort = Number(process.env.WAILS_VITE_PORT) || undefined;
+
 export default defineConfig({
 	plugins: [
 		tailwindcss(),
@@ -31,6 +37,22 @@ export default defineConfig({
 			}
 		})
 	],
+	server: {
+		...(wailsPort
+			? {
+					host: '127.0.0.1',
+					port: wailsPort,
+					strictPort: true
+				}
+			: {}),
+		proxy: {
+			'/api': {
+				target: controlPlaneTarget,
+				changeOrigin: true,
+				rewrite: (path) => path.replace(/^\/api/, '')
+			}
+		}
+	},
 	build: {
 		sourcemap: false
 	}

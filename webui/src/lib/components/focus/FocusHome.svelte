@@ -16,7 +16,7 @@
 		RefreshCw,
 		Sparkles
 	} from 'lucide-svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
 	import TopBarButton from '$lib/components/app/TopBarButton.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -138,7 +138,7 @@
 		<Card class="overflow-hidden">
 			<CardContent class="flex flex-col items-center gap-3 px-6 py-7 text-center">
 				<div class="relative">
-					<Bloub framing="full" mood="attentif" size={84} tight color={agentSelection.color} />
+					<Myaaw framing="full" mood="attentif" size={84} tight color={agentSelection.color} />
 					<span
 						aria-hidden="true"
 						class={[

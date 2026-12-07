@@ -31,9 +31,11 @@
 	} from 'lucide-svelte';
 	import AgentMoreMenuItems from '$lib/components/app/AgentMoreMenuItems.svelte';
 	import BotsSectionDialog from '$lib/components/bots/BotsSectionDialog.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import MascotProfile from '$lib/components/common/MascotProfile.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
+	import { colorOf } from '$lib/bloub';
 	import { groupAccent } from '$lib/components/groups/accent';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { agentSelection, groupsStore, toastStore } from '$lib/stores';
@@ -1026,7 +1028,15 @@
 			<span
 				class="relative grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-muted/60 ring-1 ring-border/40"
 			>
-				<MascotProfile size={30} color={bot.agent_color} />
+				{#if !bot.running}
+					<Myaaw mood="attentif" cycle="sleep" size={30} color={colorOf(bot.agent_color)} />
+				{:else if approvals > 0}
+					<Myaaw mood="attentif" cycle="notification" size={30} color={colorOf(bot.agent_color)} />
+				{:else if streaming}
+					<Myaaw mood="typing" size={30} color={colorOf(bot.agent_color)} />
+				{:else}
+					<Myaaw mood="attentif" cycle="idle" size={30} color={colorOf(bot.agent_color)} />
+				{/if}
 				<RuntimeBadge runtimeType={bot.runtime_type} runtimePreset={bot.runtime_preset} />
 				{#if busy}
 					<span
@@ -1438,7 +1448,15 @@
 				<span class="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary"></span>
 			{/if}
 			<span class="relative inline-flex items-center justify-center">
-				<MascotProfile size={28} color={bot.agent_color} />
+				{#if !bot.running}
+					<Myaaw mood="attentif" cycle="sleep" size={28} color={colorOf(bot.agent_color)} />
+				{:else if approvals > 0}
+					<Myaaw mood="attentif" cycle="notification" size={28} color={colorOf(bot.agent_color)} />
+				{:else if streaming}
+					<Myaaw mood="typing" size={28} color={colorOf(bot.agent_color)} />
+				{:else}
+					<Myaaw mood="attentif" cycle="idle" size={28} color={colorOf(bot.agent_color)} />
+				{/if}
 				<RuntimeBadge
 					runtimeType={bot.runtime_type}
 					runtimePreset={bot.runtime_preset}

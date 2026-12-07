@@ -316,3 +316,33 @@ func TestWebUIUpToDate(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveStaticBundleDir(t *testing.T) {
+	// Nested build/index.html layout
+	nested := t.TempDir()
+	buildDir := filepath.Join(nested, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(buildDir, "index.html"), []byte("<html></html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := resolveStaticBundleDir(nested); !ok || got != buildDir {
+		t.Fatalf("resolveStaticBundleDir(nested) = (%q, %v), want (%q, true)", got, ok, buildDir)
+	}
+
+	// Flat index.html layout
+	flat := t.TempDir()
+	if err := os.WriteFile(filepath.Join(flat, "index.html"), []byte("<html></html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := resolveStaticBundleDir(flat); !ok || got != flat {
+		t.Fatalf("resolveStaticBundleDir(flat) = (%q, %v), want (%q, true)", got, ok, flat)
+	}
+
+	// Missing index.html
+	empty := t.TempDir()
+	if _, ok := resolveStaticBundleDir(empty); ok {
+		t.Fatal("resolveStaticBundleDir(empty) = true, want false")
+	}
+}

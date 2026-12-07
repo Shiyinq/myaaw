@@ -19282,7 +19282,7 @@ const docTemplatecontrolplane = `{
 // SwaggerInfocontrolplane holds exported Swagger Info so clients can modify it
 var SwaggerInfocontrolplane = &swag.Spec{
 	Version:          "0.1.0",
-	Host:             "localhost:9000",
+	Host:             "localhost:16369",
 	BasePath:         "/",
 	Schemes:          []string{},
 	Title:            "Myaaw Control Plane API",

@@ -307,7 +307,7 @@ Notes:
   logs/
 ```
 
-`PORT` is assigned once: the first agent (whatever its name) gets `8080`, the next ones get the lowest free port. Re-running onboarding keeps the existing port, so a running daemon is not moved. An explicit `--port` is rejected when another agent already owns it or something else is listening on it, and port assignment is serialized through `~/.myaaw/.ports.lock` so two onboarding runs cannot pick the same number.
+`PORT` is assigned once: the first agent (whatever its name) gets `26369`, the next ones get the lowest free port. Re-running onboarding keeps the existing port, so a running daemon is not moved. An explicit `--port` is rejected when another agent already owns it or something else is listening on it, and port assignment is serialized through `~/.myaaw/.ports.lock` so two onboarding runs cannot pick the same number.
 
 ## A2A wiring
 

@@ -498,7 +498,7 @@
 		"login": {
 			"subtitle": "Masuk ke Myaaw.",
 			"server_url": "Server URL (opsional)",
-			"server_url_placeholder": "http://localhost:9000 atau URL tunnel",
+			"server_url_placeholder": "http://localhost:16369 atau URL tunnel",
 			"server_url_hint": "Biarkan kosong untuk memakai control plane di mesin ini.",
 			"setup_link": "Pertama kali? Siapkan Myaaw",
 			"submit": "Masuk",
@@ -535,7 +535,7 @@
 			"custom": "URL kustom…",
 			"add": "Simpan koneksi",
 			"remove": "Hapus koneksi",
-			"placeholder": "http://localhost:9000 atau URL tunnel",
+			"placeholder": "http://localhost:16369 atau URL tunnel",
 			"hint": "Pilih koneksi atau tambah URL tunnel."
 		},
 		"fleet": {
@@ -1087,7 +1087,7 @@
 			"connection": "Koneksi",
 			"connection_desc": "Control plane yang dipakai browser ini.",
 			"server_url": "Server URL",
-			"server_url_placeholder": "http://localhost:9000 atau URL tunnel",
+			"server_url_placeholder": "http://localhost:16369 atau URL tunnel",
 			"server_url_hint": "Biarkan kosong untuk memakai control plane di mesin ini.",
 			"save_reconnect": "Simpan & sambungkan ulang",
 			"connection_local": "Dashboard ini memakai control plane di mesin ini.",
@@ -2171,7 +2171,7 @@
 			"missing_badge": "Hilang",
 			"filter_files": "Filter file…",
 			"no_matches": "Tidak ada file yang cocok.",
-			"open_terminal": "Buka/tutup terminal proyek",
+			"open_terminal": "Buka Terminal",
 			"open_file": "Buka file",
 			"file_saved": "File tersimpan.",
 			"binary_preview_unavailable": "File biner tidak dapat dipratinjau secara langsung.",

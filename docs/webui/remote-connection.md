@@ -8,7 +8,7 @@ This document describes the remote connection feature: the dashboard (frontend) 
 
 ## 1. Summary
 
-- The **control plane stays on loopback** (`127.0.0.1:9000`) — safe from direct access.
+- The **control plane stays on loopback** (`127.0.0.1:16369`) — safe from direct access.
 - Remote access goes through a **tunnel** (Tailscale/Cloudflare/ngrok) or **SSH port-forward**.
 - **Option A (direct)**: the browser fetches the control-plane URL **directly** (no server-side WebUI proxy).
 - The user types the URL on the **login/settings page** — no manual config-file editing.
@@ -21,11 +21,11 @@ A single `api_url` value is the control-plane address the browser calls.
 
 | Mode | `api_url` |
 | :--- | :--- |
-| Local (all-in-one) | `http://localhost:9000` |
-| Remote via Tailscale | `http://100.x.y.z:9000` |
+| Local (all-in-one) | `http://localhost:16369` |
+| Remote via Tailscale | `http://100.x.y.z:16369` |
 | Remote via Cloudflare | `https://panel.example.com` |
 | Remote via ngrok | `https://abc.ngrok-free.app` |
-| Remote via SSH forward | `http://localhost:9000` (forwarded) |
+| Remote via SSH forward | `http://localhost:16369` (forwarded) |
 
 The value is stored in the browser's `localStorage`, seeded from `~/.myaaw/webui/config.json`.
 
@@ -35,7 +35,7 @@ The value is stored in the browser's `localStorage`, seeded from `~/.myaaw/webui
 
 ```
 # Local (all-in-one)
-browser → http://localhost:9000 (control plane, loopback)
+browser → http://localhost:16369 (control plane, loopback)
 
 # Remote
 browser (laptop) → tunnel/SSH URL → control plane (server A, loopback)
@@ -51,13 +51,13 @@ The browser always fetches `api_url` directly. The control plane must allow the 
 
 1. Install Tailscale on the laptop and the server, join the same tailnet.
 2. Note the server's IP/name, e.g. `100.64.1.10` or `myserver.ts.net`.
-3. In the WebUI login, set Server URL to `http://100.64.1.10:9000`.
+3. In the WebUI login, set Server URL to `http://100.64.1.10:16369`.
 
 Safe without TLS (WireGuard encrypts the connection).
 
 ### 4.2 Cloudflare Tunnel
 
-1. Run `cloudflared` on the server, pointing at `http://localhost:9000`.
+1. Run `cloudflared` on the server, pointing at `http://localhost:16369`.
 2. You get `https://panel.example.com`.
 3. In the WebUI login, set Server URL to `https://panel.example.com`.
 
@@ -65,7 +65,7 @@ Can add Cloudflare Access for an extra login layer.
 
 ### 4.3 ngrok
 
-1. Run `ngrok http 9000` on the server.
+1. Run `ngrok http 16369` on the server.
 2. You get `https://abc.ngrok-free.app`.
 3. In the WebUI login, set Server URL to `https://abc.ngrok-free.app`.
 
@@ -74,10 +74,10 @@ Free URLs may change; good for testing.
 ### 4.4 SSH port-forward (zero code)
 
 ```bash
-ssh -L 9000:localhost:9000 user@server
+ssh -L 16369:localhost:16369 user@server
 ```
 
-Then set Server URL to `http://localhost:9000` in the WebUI login (the default).
+Then set Server URL to `http://localhost:16369` in the WebUI login (the default).
 
 ### 4.5 Allow the dashboard origin (CORS)
 
@@ -135,8 +135,8 @@ sends the origin of the page it runs on. `--allowed-origins` also works with
 
 ```json
 {
-  "port": 5050,
-  "api_url": "http://localhost:9000",
+  "port": "6369",
+  "api_url": "http://localhost:16369",
   "version": "v2026.11.9",
   "public": true
 }

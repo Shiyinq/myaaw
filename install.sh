@@ -38,7 +38,7 @@ while [ "$#" -gt 0 ]; do
             echo "  --webui-only     Install only the dashboard (no binary)"
             echo "  --no-onboard     Skip the onboarding wizard"
             echo "  --connect URL    Dashboard: use a remote control plane URL"
-            echo "  --webui-port N   Dashboard port (default 5050)"
+            echo "  --webui-port N   Dashboard port (default 6369)"
             echo "  --webui-version  Dashboard release tag (default: latest)"
             echo "  --public         Dashboard: disable /setup and host hints (public hosting)"
             exit 0

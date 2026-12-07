@@ -21,7 +21,7 @@
 	} from 'lucide-svelte';
 	import { currentMascotColor } from '$lib/theme';
 	import type { BloubColor, BloubCycle, BloubMood } from '$lib/bloub';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import RunPreview from '$lib/components/landing/RunPreview.svelte';
@@ -422,7 +422,7 @@
 									accent.ring
 								]}
 							>
-								<Bloub mood={bloub.mood} cycle={bloub.cycle} size={44} tight color={bloubColor} />
+								<Myaaw mood={bloub.mood} cycle={bloub.cycle} size={44} tight color={bloubColor} />
 								<RuntimeBadge
 									runtimeType={agent.runtimeType}
 									runtimePreset={agent.runtimePreset}
@@ -683,7 +683,7 @@
 							<div
 								class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted/70 ring-1 ring-border/50"
 							>
-								<Bloub mood={msg.mood} size={24} tight color={msg.color} />
+								<Myaaw mood={msg.mood} size={24} tight color={msg.color} />
 							</div>
 
 							<div class="min-w-0 flex-1">

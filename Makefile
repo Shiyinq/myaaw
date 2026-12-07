@@ -1,4 +1,4 @@
-.PHONY: all build build-all install uninstall clean check run help swagger swagger-controlplane sign codesign-setup
+.PHONY: all build build-all install uninstall clean check run help swagger swagger-controlplane sign codesign-setup webui-build desktop-sync desktop-build desktop-dmg desktop-run
 
 # Build variables
 BINARY_NAME=myaaw
@@ -158,6 +158,42 @@ check:
 run: build
 	@echo "▶️  Running $(BINARY_NAME)..."
 	@$(BINARY_PATH) $(ARGS)
+
+## webui-build: Build static PWA bundle in webui/build
+webui-build:
+	@echo "🌐 Building static PWA bundle..."
+	@npm --prefix webui run build
+	@echo "✅ WebUI built in webui/build"
+
+## desktop-sync: Copy built webui/build assets into desktop/assets for embedding
+desktop-sync:
+	@rm -rf desktop/assets/*
+	@cp -R webui/build/. desktop/assets/
+
+## desktop-build: Build the native Wails v3 desktop application
+desktop-build: webui-build desktop-sync
+	@echo "🖥️  Building Myaaw Desktop (Wails v3) for $(PLATFORM)/$(ARCH)..."
+	@mkdir -p $(BUILD_DIR)
+	@if [ "$(UNAME_S)" = "Darwin" ]; then \
+		bash desktop/scripts/package-macos.sh; \
+	elif [ "$(UNAME_S)" = "Linux" ]; then \
+		bash desktop/scripts/package-linux.sh; \
+	else \
+		$(GO) -C desktop build -ldflags "-s -w -X main.Version=$(VERSION)" -o ../$(BUILD_DIR)/Myaaw$(BINARY_EXT) .; \
+		echo "✅ Desktop build complete: $(BUILD_DIR)/Myaaw$(BINARY_EXT)"; \
+	fi
+
+## desktop-dmg: Build macOS Myaaw.app and package distributable .dmg
+desktop-dmg: webui-build desktop-sync
+	@bash desktop/scripts/package-macos.sh --dmg
+
+## desktop-run: Build and launch the Wails v3 desktop application
+desktop-run: desktop-build
+	@if [ "$(UNAME_S)" = "Darwin" ]; then \
+		open $(BUILD_DIR)/Myaaw.app; \
+	else \
+		./$(BUILD_DIR)/Myaaw$(BINARY_EXT); \
+	fi
 
 ## help: Show help
 help:

@@ -77,7 +77,7 @@ A2A_TRUSTED_KEYS=peer-name:base64url-public-key
 ## 2. Agent Card (discovery)
 
 ```bash
-curl http://localhost:8080/.well-known/agent-card.json
+curl http://localhost:26369/.well-known/agent-card.json
 ```
 
 ```json
@@ -86,12 +86,12 @@ curl http://localhost:8080/.well-known/agent-card.json
   "description": "Myaaw agent myfriend",
   "supportedInterfaces": [
     {
-      "url": "http://localhost:8080/a2a",
+      "url": "http://localhost:26369/a2a",
       "protocolBinding": "JSONRPC",
       "protocolVersion": "1.0"
     },
     {
-      "url": "http://localhost:8080",
+      "url": "http://localhost:26369",
       "protocolBinding": "HTTP+JSON",
       "protocolVersion": "1.0"
     }
@@ -126,7 +126,7 @@ curl http://localhost:8080/.well-known/agent-card.json
 All calls go to `POST /a2a` with a JSON-RPC 2.0 envelope and the `A2A-Version: 1.0` header.
 
 ```bash
-curl -X POST http://localhost:8080/a2a \
+curl -X POST http://localhost:26369/a2a \
   -H "Authorization: Bearer $A2A_TOKEN" \
   -H "A2A-Version: 1.0" \
   -H 'Content-Type: application/json' \
@@ -177,7 +177,7 @@ Response:
 Set `configuration.returnImmediately` to return immediately while the task runs in the background. Optionally set `configuration.taskPushNotificationConfig` to receive updates over HTTP POST.
 
 ```bash
-curl -X POST http://localhost:8080/a2a \
+curl -X POST http://localhost:26369/a2a \
   -H "Authorization: Bearer $A2A_TOKEN" \
   -H "A2A-Version: 1.0" \
   -H 'Content-Type: application/json' \
@@ -247,7 +247,7 @@ The `a2a_contact` tool downloads file artifacts (both `raw` and `url` parts) int
 Use `SendStreamingMessage` to receive status and artifact updates over SSE (`data:` lines):
 
 ```bash
-curl -N -X POST http://localhost:8080/a2a \
+curl -N -X POST http://localhost:26369/a2a \
   -H "Authorization: Bearer $A2A_TOKEN" \
   -H "A2A-Version: 1.0" \
   -H 'Content-Type: application/json' \
@@ -292,19 +292,19 @@ Subscribing to a task in a terminal state returns `-32004` (`UnsupportedOperatio
 
 ```bash
 # Get a task
-curl -X POST http://localhost:8080/a2a \
+curl -X POST http://localhost:26369/a2a \
   -H "Authorization: Bearer $A2A_TOKEN" -H "A2A-Version: 1.0" \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":2,"method":"GetTask","params":{"id":"TASK_ID"}}'
 
 # List tasks (optional filters: contextId, status, pageSize, pageToken, statusTimestampAfter, includeArtifacts)
-curl -X POST http://localhost:8080/a2a \
+curl -X POST http://localhost:26369/a2a \
   -H "Authorization: Bearer $A2A_TOKEN" -H "A2A-Version: 1.0" \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":2,"method":"ListTasks","params":{"pageSize":10}}'
 
 # Cancel a non-terminal task
-curl -X POST http://localhost:8080/a2a \
+curl -X POST http://localhost:26369/a2a \
   -H "Authorization: Bearer $A2A_TOKEN" -H "A2A-Version: 1.0" \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":3,"method":"CancelTask","params":{"id":"TASK_ID"}}'
@@ -354,9 +354,9 @@ A gRPC server exposing `lf.a2a.v1.A2AService` (the official proto, all 11 operat
 
 ```bash
 # ~/.myaaw/agents/<agent>/.env
-A2A_GRPC_PORT=8082
+A2A_GRPC_PORT=26371
 # optional: full bind address (overrides A2A_GRPC_PORT)
-# A2A_GRPC_ADDR=0.0.0.0:8082
+# A2A_GRPC_ADDR=0.0.0.0:26371
 # optional: TLS
 # A2A_GRPC_TLS_CERT=/path/to/server.crt
 # A2A_GRPC_TLS_KEY=/path/to/server.key
@@ -391,23 +391,23 @@ Manage contacts through the control plane:
 
 ```bash
 # List (tokens masked)
-curl http://localhost:9000/agents/myfriend/contacts \
+curl http://localhost:16369/agents/myfriend/contacts \
   -H "Authorization: Bearer $TOKEN"
 
 # Create
-curl -X POST http://localhost:9000/agents/myfriend/contacts \
+curl -X POST http://localhost:16369/agents/myfriend/contacts \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"research","url":"https://other-host/a2a","token":"remote-token"}'
 
 # Update (rename, change the endpoint, or clear the token)
-curl -X PATCH http://localhost:9000/agents/myfriend/contacts/research \
+curl -X PATCH http://localhost:16369/agents/myfriend/contacts/research \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"url":"https://new-host/a2a","clear_token":true}'
 
 # Delete
-curl -X DELETE http://localhost:9000/agents/myfriend/contacts/research \
+curl -X DELETE http://localhost:16369/agents/myfriend/contacts/research \
   -H "Authorization: Bearer $TOKEN"
 ```
 

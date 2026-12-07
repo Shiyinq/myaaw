@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import Logo from '$lib/components/common/Logo.svelte';
 	import AgentField from '$lib/components/landing/AgentField.svelte';
 </script>
@@ -11,11 +11,11 @@
 		<AgentField class="mask-[radial-gradient(125%_115%_at_50%_46%,black_38%,transparent_94%)]" />
 	</div>
 	<div class="relative z-10 flex flex-col items-center justify-center gap-2">
-		<Bloub framing="full" cycle="idle2" size={128} eager tight>
+		<Myaaw framing="full" cycle="idle2" size={128} eager tight>
 			{#snippet fallback()}
 				<Logo class="h-24 w-24" />
 			{/snippet}
-		</Bloub>
+		</Myaaw>
 		<span class="text-2xl font-bold tracking-tight">Myaaw</span>
 	</div>
 </div>

@@ -12,12 +12,13 @@
 		ShieldAlert
 	} from 'lucide-svelte';
 	import SidebarBrand from '$lib/components/app/SidebarBrand.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import KanbanProjectsList from '$lib/components/kanban/KanbanProjectsList.svelte';
 	import KanbanSidebar from '$lib/components/kanban/KanbanSidebar.svelte';
 	import TeamsSidebar from '$lib/components/teams/TeamsSidebar.svelte';
-	import { colorOf } from '$lib/bloub';
+	import { resolveAgentActivity } from '$lib/components/teams/activity';
+	import { colorOf, type BloubCycle, type BloubMood } from '$lib/bloub';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { agentSelection, toastStore } from '$lib/stores';
 	import { approvalQueue } from '$lib/stores/approvalQueue.svelte';
@@ -42,6 +43,14 @@
 	} = $props();
 
 	const { t } = useTranslation();
+
+	function agentMotion(name: string, running: boolean): { mood: BloubMood; cycle?: BloubCycle } {
+		if (!running) return { mood: 'attentif', cycle: 'sleep' };
+		const activity = resolveAgentActivity(name);
+		if (activity.status === 'approval') return { mood: 'attentif', cycle: 'notification' };
+		if (activity.status === 'working') return { mood: 'typing' };
+		return { mood: 'attentif', cycle: 'idle' };
+	}
 
 	let mainAgentsCollapsed = $state(false);
 
@@ -255,6 +264,7 @@
 				{@const pendingApprovals = approvalQueue.list(agent.name).length}
 				{@const unread = unreadChats.count(agent.name)}
 				{@const compactTotal = pendingApprovals + unread}
+				{@const motion = agentMotion(agent.name, agent.running)}
 				<button
 					type="button"
 					onclick={() => openRootAgentChat(agent.name)}
@@ -271,7 +281,7 @@
 					]}
 				>
 					<span class="relative grid size-7 shrink-0 place-items-center">
-						<Bloub mood="attentif" size={28} color={agent.color} />
+						<Myaaw mood={motion.mood} cycle={motion.cycle} size={28} color={agent.color} />
 						<RuntimeBadge
 							runtimeType={agent.runtimeType}
 							runtimePreset={agent.runtimePreset}
@@ -280,7 +290,7 @@
 						<span
 							aria-hidden="true"
 							class={[
-								'absolute right-0 bottom-0 size-2.5 rounded-full ring-2 ring-card',
+								'absolute -right-0.5 bottom-0 z-10 size-2 rounded-full ring-[1.5px] ring-card',
 								agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
 							]}
 						></span>
@@ -352,6 +362,7 @@
 						{@const active = isCockpitChat && agentSelection.selected === agent.name}
 						{@const pendingApprovals = approvalQueue.list(agent.name).length}
 						{@const unread = unreadChats.count(agent.name)}
+						{@const motion = agentMotion(agent.name, agent.running)}
 						<button
 							type="button"
 							onclick={() => openRootAgentChat(agent.name)}
@@ -368,7 +379,7 @@
 							]}
 						>
 							<span class="relative grid size-7 shrink-0 place-items-center">
-								<Bloub mood="attentif" size={28} color={agent.color} />
+								<Myaaw mood={motion.mood} cycle={motion.cycle} size={28} color={agent.color} />
 								<RuntimeBadge
 									runtimeType={agent.runtimeType}
 									runtimePreset={agent.runtimePreset}
@@ -377,7 +388,7 @@
 								<span
 									aria-hidden="true"
 									class={[
-										'absolute right-0 bottom-0 size-2.5 rounded-full ring-2 ring-card',
+										'absolute -right-0.5 bottom-0 z-10 size-2 rounded-full ring-[1.5px] ring-card',
 										agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
 									]}
 								></span>
@@ -423,6 +434,7 @@
 		<ul class="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-2 py-2.5">
 			{#each agentSelection.agents as agent (agent.name)}
 				{@const added = teamsStore.hasAgent(agent.name)}
+				{@const motion = agentMotion(agent.name, agent.running)}
 				<li>
 					<button
 						type="button"
@@ -450,7 +462,13 @@
 						}}
 					>
 						<span class="relative inline-flex items-center justify-center">
-							<Bloub mood="attentif" size={26} tight color={colorOf(agent.agent_color)} />
+							<Myaaw
+								mood={motion.mood}
+								cycle={motion.cycle}
+								size={26}
+								tight
+								color={colorOf(agent.agent_color)}
+							/>
 							<RuntimeBadge
 								runtimeType={agent.runtime_type}
 								runtimePreset={agent.runtime_preset}
@@ -459,7 +477,7 @@
 							<span
 								aria-hidden="true"
 								class={[
-									'absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-card',
+									'absolute -right-0.5 -bottom-0.5 z-10 size-2 rounded-full ring-2 ring-card',
 									agent.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
 								]}
 							></span>

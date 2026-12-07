@@ -34,7 +34,7 @@
 	import ExtraMessages from '$lib/components/extra/ExtraMessages.svelte';
 	import InteractionBadge from '$lib/components/extra/InteractionBadge.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
-	import Bloub from '$lib/components/common/Bloub.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
 	import CopyButton from '$lib/components/common/CopyButton.svelte';
@@ -2418,7 +2418,7 @@
 												onclick={() => insertStarterMention(member.name)}
 												class="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 											>
-												<Bloub
+												<Myaaw
 													mood="attentif"
 													size={16}
 													tight
@@ -2595,7 +2595,13 @@
 										<div
 											class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-muted/70 ring-1 ring-border/50"
 										>
-											<Bloub mood="attentif" size={26} tight color={colorOf(agentColor)} />
+											<Myaaw
+												mood="attentif"
+												cycle="idle"
+												size={26}
+												tight
+												color={colorOf(agentColor)}
+											/>
 										</div>
 
 										<div class="min-w-0 flex-1">
@@ -2779,11 +2785,20 @@
 							{#if activeTurn}
 								{@const liveAccent = groupAccent(activeTurn.agentColor)}
 								{@const visibleLiveTimeline = stepsOf(activeTurn.timeline)}
+								{@const liveNeedsApproval = groupApprovals.some(
+									(a) => a.agent === activeTurn?.agent
+								)}
 								<div class="flex items-start gap-2.5" in:fade={{ duration: 120 }}>
 									<div
 										class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-muted/70 ring-1 ring-primary/40"
 									>
-										<Bloub mood="attentif" size={26} tight color={colorOf(activeTurn.agentColor)} />
+										<Myaaw
+											mood={liveNeedsApproval ? 'attentif' : 'typing'}
+											cycle={liveNeedsApproval ? 'notification' : undefined}
+											size={26}
+											tight
+											color={colorOf(activeTurn.agentColor)}
+										/>
 									</div>
 
 									<div class="min-w-0 flex-1">
@@ -3058,7 +3073,7 @@
 											</span>
 										{:else}
 											<span class="relative shrink-0">
-												<Bloub
+												<Myaaw
 													mood="attentif"
 													size={22}
 													tight
