@@ -29,7 +29,7 @@
 		<AccountMenu />
 	</div>
 	<div
-		class="absolute inset-0 flex min-w-0 items-center px-3 transition-opacity duration-200 {compact
+		class="absolute inset-0 flex min-w-0 items-center justify-center px-2 transition-opacity duration-200 {compact
 			? 'opacity-100 delay-200'
 			: 'pointer-events-none opacity-0 delay-0'}"
 		data-account-compact

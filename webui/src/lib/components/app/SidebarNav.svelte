@@ -76,7 +76,7 @@
 	});
 </script>
 
-<nav class={['flex-1 overflow-y-auto', compact ? 'space-y-2 p-2' : 'space-y-4 p-3']}>
+<nav class={['min-h-0 flex-1 overflow-y-auto', compact ? 'space-y-2 p-2' : 'space-y-4 p-3']}>
 	{#each groups as group, groupIndex (group.label)}
 		{@const open = compact || isGroupOpen(group)}
 		<div class="space-y-1">
@@ -125,7 +125,7 @@
 							aria-current={active ? 'page' : undefined}
 							class={[
 								'relative flex items-center rounded-md text-sm transition-colors list-row',
-								compact ? 'gap-0 py-2 pr-0 pl-3' : 'gap-2 px-2 py-1.5',
+								compact ? 'h-10 w-full justify-center gap-0 px-0' : 'gap-2 px-2 py-1.5',
 								active
 									? 'bg-accent font-medium text-accent-foreground'
 									: 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -137,7 +137,7 @@
 							<Icon class="h-4 w-4 shrink-0" />
 							<span
 								class="truncate transition-all duration-200 {compact
-									? 'max-w-0 opacity-0 delay-0'
+									? 'w-0 max-w-0 overflow-hidden opacity-0 delay-0'
 									: 'max-w-full opacity-100 delay-200'}"
 							>
 								{t(item.label)}

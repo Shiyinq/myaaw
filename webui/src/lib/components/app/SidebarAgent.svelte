@@ -35,28 +35,30 @@
 		compact ? 'px-2' : 'px-3'
 	]}
 >
-	<div class="flex w-54 shrink-0 items-center gap-2">
+	<div class={['flex items-center', compact ? 'w-full justify-center' : 'w-54 shrink-0 gap-2']}>
 		<div class="min-w-0 flex-1">
 			<AgentPicker {compact} />
 		</div>
-		{#if fleet}
-			{@const FleetIcon = fleet.icon}
-			<a
-				href={fleet.href}
-				class={[
-					'flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors',
-					fleetActive
-						? 'border-transparent bg-accent text-accent-foreground'
-						: 'text-muted-foreground hover:bg-muted hover:text-foreground'
-				]}
-				title={t(fleet.label)}
-				aria-label={t(fleet.label)}
-				aria-current={fleetActive ? 'page' : undefined}
-			>
-				<FleetIcon class="h-4 w-4" />
-			</a>
-		{:else if action}
-			{@render action()}
+		{#if !compact}
+			{#if fleet}
+				{@const FleetIcon = fleet.icon}
+				<a
+					href={fleet.href}
+					class={[
+						'flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors',
+						fleetActive
+							? 'border-transparent bg-accent text-accent-foreground'
+							: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+					]}
+					title={t(fleet.label)}
+					aria-label={t(fleet.label)}
+					aria-current={fleetActive ? 'page' : undefined}
+				>
+					<FleetIcon class="h-4 w-4" />
+				</a>
+			{:else if action}
+				{@render action()}
+			{/if}
 		{/if}
 	</div>
 </div>
