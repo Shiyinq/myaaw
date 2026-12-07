@@ -11,6 +11,9 @@ var embeddedAssets embed.FS
 //go:embed build/appicon.png
 var appIcon []byte
 
+//go:embed build/appicon-macos.png
+var appIconMacOS []byte
+
 //go:embed tray_icon.png
 var trayIcon []byte
 
