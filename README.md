@@ -26,6 +26,7 @@
 - [x] **Observability** shows the model requests and tool calls behind a reply, including latency, reported token usage, and estimated cost.
 - [x] **Heartbeat (Autonomous Check)**: Scheduled background checks for health and tasks via `HEARTBEAT.md`.
 - [x] **CLI Voice Chat**: Native support for Real-time Voice (Gemini Live) and Classic STT/TTS pipeline with screen/camera sharing via CLI.
+- [x] **Native Desktop App & Static PWA**: Native Wails v3 desktop app for macOS, Windows, and Ubuntu/Debian, plus a Node-free static PWA dashboard served directly by `myaaw webui`.
 - [x] **Single Binary & Zero Config**: Runs entirely locally using SQLite and Go Channels. No Docker or complex databases required!
 
 ## 🤖 Supported Providers
@@ -68,7 +69,7 @@ Myaaw can be integrated with various platforms:
 
 - 📨 **Telegram**: Integration via Bot API (Polling or Webhook).
 - 👾 **Discord**: Integration via Discord Bot.
-- 🖥 **WebUI Dashboard**: Multi-agent chat, group rooms, runtime management, files, approvals, and terminal via `myaaw api`.
+- 🖥 **Desktop App & WebUI Dashboard**: Native macOS/Windows/Linux desktop app and Node-free static PWA dashboard for multi-agent chat, group rooms, runtime management, files, approvals, and terminal via `myaaw api`.
 - 💻 **Terminal**: Interactive TUI chat and CLI management.
 - 🎙️ **Voice** via Gemini Live or the classic speech-to-text and text-to-speech pipeline.
 - 🔌 **HTTP API** for clients that send messages to an agent and stream its replies and tool events.
@@ -316,9 +317,22 @@ If you just want to use Myaaw without worrying about code, use our interactive i
     myaaw status
     ```
 
-### 🖥 Optional Dashboard (WebUI)
+### 🖥 Desktop App (macOS, Windows, Linux)
 
-The dashboard is optional and can be installed with or without the binary. It is a Node.js app that talks to the control plane (`myaaw api`).
+Prefer a native desktop window? Download **Myaaw Desktop** directly from [GitHub Releases](https://github.com/Shiyinq/myaaw/releases/latest) — it includes the full dashboard UI, system tray, single-instance focus, and connects to either a local (`127.0.0.1:16369`) or remote control plane (Tailscale, Cloudflare Tunnel, ngrok, SSH) with no CORS setup.
+
+| Platform | Download | Install |
+| :--- | :--- | :--- |
+| **macOS (Apple Silicon)** | [`Myaaw-darwin-arm64.dmg`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-darwin-arm64.dmg) | Open the `.dmg` and drag **Myaaw** into **Applications**. On first launch (unsigned/ad-hoc build), open **System Settings → Privacy & Security → Open Anyway** or run `xattr -cr /Applications/Myaaw.app`. |
+| **Windows (x64 Installer)** | [`Myaaw-windows-amd64-setup.exe`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-windows-amd64-setup.exe) | Recommended per-user NSIS installer (Start Menu + Desktop shortcut, no admin required). |
+| **Windows (x64 Portable)** | [`Myaaw-windows-amd64.exe`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-windows-amd64.exe) | Standalone portable executable — double-click to run with no installation. |
+| **Linux (Ubuntu / Debian)** | [`Myaaw-linux-amd64.deb`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-linux-amd64.deb) | Install with `sudo apt install ./Myaaw-linux-amd64.deb` and launch **Myaaw** (`myaaw-desktop`). |
+
+See the [Desktop App Guide](docs/webui/desktop.md) for remote setup, architecture, troubleshooting, and building from source.
+
+### 🌐 Optional Dashboard (WebUI / PWA)
+
+The dashboard is optional and can be installed with or without the binary. It ships as a static SPA + PWA served directly by the Go binary (`myaaw webui`, default port `6369`) — **no Node.js required at runtime**.
 
 In **Bots Lounge**, start or stop agents in bulk, open a direct chat, or create a group room. The **Artifacts** page collects uploads and agent output, including images, documents, and web project previews. The dashboard opens with the ink-blue Myaaw theme on your first visit. You can choose from all twelve mascot themes and other palettes in **Settings**.
 
@@ -362,7 +376,7 @@ myaaw webui open         # http://127.0.0.1:6369
 
 On a host without the binary, open `/setup` from the dashboard to download and install it, then continue to sign in. First-time logins are sent to the profile page to change the seeded password before continuing.
 
-Requirements: Node.js 22+. The dashboard and the control plane bind to loopback by default. To reach a remote binary, use a tunnel (Tailscale, Cloudflare, ngrok) or SSH port-forward — see [Remote WebUI Connection](docs/webui/remote-connection.md) and [WebUI Security](docs/webui/security.md). The `/setup` binary download currently supports **linux/amd64** and **darwin/arm64** only; on other platforms, install `myaaw` manually.
+The dashboard (`:6369`) and the control plane (`:16369`) bind to loopback by default — see [Default Ports](docs/api/ports.md) for the full `MEOW` (`6369`) port family. To reach a remote binary, use a tunnel (Tailscale, Cloudflare, ngrok) or SSH port-forward — see [Remote WebUI Connection](docs/webui/remote-connection.md) and [WebUI Security](docs/webui/security.md). The `/setup` binary download currently supports **linux/amd64** and **darwin/arm64** only; on other platforms, install `myaaw` manually.
 
 
 
@@ -372,7 +386,7 @@ Requirements: Node.js 22+. The dashboard and the control plane bind to loopback 
 ### Prerequisites
 
 Before you start, ensure you have:
-- [Go](https://go.dev/) **1.23.0** or later installed.
+- [Go](https://go.dev/) **1.26.0** or later installed.
 
 #### 🎤 Voice Feature Requirements (CGo)
 The `myaaw voice` feature relies on native system libraries for audio (PortAudio) and screen/camera capture. If you are building from source, you must install these dependencies:
@@ -703,14 +717,16 @@ All guides are grouped by topic. Start with the [Documentation Index](docs/READM
 
 | Document | Description |
 | :--- | :--- |
+| [Default Ports](docs/api/ports.md) | The `MEOW` (`6369`) T9 port family across WebUI, Control Plane, Agents, and Desktop, plus overrides and backward compatibility. |
 | [API](docs/api/api.md) | Per-agent `/api/chat`, `/api/chat/stream`, `/api/events`, timeline items, and SSE events. |
 | [Control Plane API](docs/api/control-plane.md) | `myaaw api`: auth, agent switching, chat proxy, external runtime management & auth PTY, group chats, files, providers, channels, logs, and cron. |
 | [Web Terminal](docs/api/terminal.md) | A real shell on the API host from the browser: `--terminal`, session lifecycle, and security. |
 
-### 🖥 WebUI
+### 🖥 WebUI & Desktop
 
 | Document | Description |
 | :--- | :--- |
+| [Desktop App](docs/webui/desktop.md) | Native Wails v3 desktop application: installation (macOS, Windows, Ubuntu), remote connections, architecture, and building from source. |
 | [Security](docs/webui/security.md) | Threat model, loopback, transport, tokens, CORS, terminal, and tunnel vs SSH. |
 | [Remote Connection](docs/webui/remote-connection.md) | Server URL, Tailscale/Cloudflare/ngrok/SSH, and the direct (Option A) connection. |
 
