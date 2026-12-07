@@ -11,6 +11,7 @@
 	import { Checkbox } from '$lib/components/ui/checkbox';
 	import { Button } from '$lib/components/ui/button';
 	import ConnectionPicker from '$lib/components/common/ConnectionPicker.svelte';
+	import MascotProfile from '$lib/components/common/MascotProfile.svelte';
 	import SidebarHeader from '$lib/components/app/SidebarHeader.svelte';
 	import ExternalRuntimesSettings from '$lib/components/settings/ExternalRuntimesSettings.svelte';
 	import {
@@ -299,10 +300,20 @@
 			class="relative flex h-8 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md"
 			style:background={option.swatch.bg}
 		>
-			<span
-				class="h-3.5 w-5 rounded-sm ring-1 ring-neutral-400/40"
-				style:background={option.swatch.card}
-			></span>
+			{#if option.mascotColor}
+				<MascotProfile
+					color={option.mascotColor}
+					size={26}
+					class={option.mode === 'dark'
+						? 'drop-shadow-[0_0_0.6px_#fff0cd]'
+						: 'dark:drop-shadow-none'}
+				/>
+			{:else}
+				<span
+					class="h-3.5 w-5 rounded-sm ring-1 ring-neutral-400/40"
+					style:background={option.swatch.card}
+				></span>
+			{/if}
 			<span
 				class="absolute right-1.5 bottom-1.5 h-1.5 w-1.5 rounded-full"
 				style:background={option.swatch.accent}
