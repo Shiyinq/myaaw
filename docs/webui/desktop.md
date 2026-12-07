@@ -1,0 +1,165 @@
+# Myaaw Desktop Application
+
+Myaaw Desktop is a native desktop application built with **Wails v3** (Go + OS WebView) that renders the exact same Svelte 5 interface as the Myaaw WebUI (`webui/`) without bundling Chromium or requiring Node.js at runtime.
+
+It is designed for **Option A (client–server) deployments**: install Myaaw Desktop on your laptop and connect either to a local Myaaw control plane (`http://localhost:9000`) or to a remote control plane running on another server (VPS, Tailscale, Cloudflare Tunnel, ngrok, or SSH forward).
+
+---
+
+## Architecture
+
+Myaaw Desktop and the Web/PWA dashboard share a single frontend build (`webui/build`, built with `@sveltejs/adapter-static`) and a single Go HTTP server package (`internal/webuiserver`):
+
+```text
+webui/build (static SPA + PWA)
+       │
+       ▼
+internal/webuiserver (Go net/http)
+  ├── Static assets & SPA fallback (index.html)
+  ├── /api/* reverse proxy (SSE & PTY streaming with immediate flush)
+  ├── /_webui/config runtime metadata
+  ├── /_webui/proxy/<scheme>/<host>/... (desktop-only dynamic remote proxy)
+  └── /setup/* host bootstrap endpoints (install & start local myaaw CLI)
+       │
+       ├──► myaaw webui (Web / PWA over HTTP :5050, Service Worker active)
+       └──► Myaaw Desktop (Wails v3, loopback 127.0.0.1:47505, Service Worker disabled)
+```
+
+Key design points:
+
+- **Deterministic loopback origin (`http://127.0.0.1:47505`):** At startup, the desktop app binds a loopback-only HTTP server on port `47505` (falling back through `47506–47520` if busy). Keeping a fixed loopback origin preserves `localStorage` (saved connections, theme, and session state) across app restarts while avoiding custom-scheme WebView limitations (such as macOS `WKURLSchemeHandler` dropping `POST`/`PUT` request bodies).
+- **Zero-CORS remote connections:** When you connect to a remote control plane URL in Myaaw Desktop, requests are routed through the same-origin local Go proxy (`/_webui/proxy/<scheme>/<host>/...`). Because the outbound call is made by Go rather than the browser engine, you do **not** need to configure `ALLOWED_ORIGINS` on the remote control plane. Cross-origin requests from other browser tabs to `/_webui/proxy/...` are rejected with `403 Forbidden`.
+- **Isolated Go module (`desktop/go.mod`):** Wails v3 and its platform GUI/CGO dependencies live in a separate submodule (`myaaw/desktop`), keeping the headless `myaaw` CLI binary free of GTK/WebKit/AppKit dependencies.
+- **No Node.js runtime:** Neither Myaaw Desktop nor `myaaw webui` requires Node.js on the user's machine.
+
+### Why a Loopback Port Instead of Zero-Port `wails://`?
+
+Wails v3 supports zero-port asset loading (`wails://`) when the frontend communicates with Go exclusively through Wails IPC service bindings. Myaaw intentionally binds a local loopback-only HTTP server (`127.0.0.1:47505`) instead for four practical reasons:
+
+1. **1:1 shared web codebase:** The desktop app embeds the exact same `webui/` build as the Web/PWA dashboard, which relies on standard HTTP `fetch()`, multipart file uploads, chunked SSE chat/event streams, PTY terminal streams, and HTTP `Range` (`206 Partial Content`) video previews.
+2. **macOS `WKURLSchemeHandler` limitations:** Apple's `WKWebView` drops `POST`/`PUT` request bodies sent via `fetch()` to custom URL schemes (`wails://`) and treats custom schemes as opaque origins (`Origin: null`), which breaks standard REST and upload requests unless every API call is rewritten onto custom IPC bridges.
+3. **Persistent storage:** Using a deterministic loopback port (`47505`, falling back to `47506–47520`) keeps the browser origin stable so `localStorage` (saved connections, theme, and auth state) persists across restarts.
+4. **Loopback-only scope:** The listener binds strictly to `127.0.0.1` (unreachable from LAN/external interfaces), shuts down automatically when the app exits, and rejects cross-origin requests to `/_webui/proxy/...` with `403 Forbidden`.
+
+---
+
+## Installation
+
+Download the installer for your operating system from the [GitHub Releases](https://github.com/Shiyinq/myaaw/releases) page. All release files are listed in `SHA256SUMS`.
+
+### macOS (Apple Silicon — `arm64`)
+
+1. Download **`Myaaw-darwin-arm64.dmg`**.
+2. Open the `.dmg` and drag **`Myaaw.app`** into **Applications**.
+3. Launch **Myaaw** from Applications or Spotlight.
+
+> **First launch on unsigned builds (Gatekeeper):**
+> If the release was not signed with an Apple Developer ID certificate, macOS flags browser-downloaded apps with quarantine on first launch:
+> - **Via System Settings (macOS Sequoia 15+):** Try opening `Myaaw.app` once, click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+> - **Via Terminal:** Remove the download quarantine attribute once:
+>   ```bash
+>   xattr -cr /Applications/Myaaw.app
+>   ```
+> After the first launch, Myaaw opens normally.
+
+### Windows (`x64`)
+
+Two options are provided on each release:
+
+- **Installer (recommended):** Download and run **`Myaaw-windows-amd64-setup.exe`**. Installs per-user into `%LOCALAPPDATA%\Programs\Myaaw` (no administrator privileges required), adds Start Menu and Desktop shortcuts, and registers a standard uninstaller.
+- **Portable:** Download and run **`Myaaw-windows-amd64.exe`** directly from any folder.
+
+**Requirements & Notes:**
+
+- Uses the built-in **Microsoft Edge WebView2** runtime (pre-installed on Windows 11 and updated Windows 10).
+- If Windows SmartScreen warns about an unrecognized publisher on unsigned builds, click **More info → Run anyway**.
+
+### Linux (Ubuntu 22.04 / 24.04+ — `amd64`)
+
+1. Download **`Myaaw-linux-amd64.deb`**.
+2. Install with `apt` so runtime GTK and WebKitGTK libraries (`libgtk-3-0` / `libgtk-3-0t64`, `libwebkit2gtk-4.1-0`) are resolved automatically:
+   ```bash
+   sudo apt update
+   sudo apt install ./Myaaw-linux-amd64.deb
+   ```
+3. Launch **Myaaw** from your application launcher or by running `myaaw-desktop`.
+
+To uninstall:
+
+```bash
+sudo apt remove myaaw-desktop
+```
+
+---
+
+## Connecting to a Control Plane
+
+### Local Control Plane
+
+- If `myaaw api` is already running locally on port `9000`, leave **Server URL** on `Local — localhost` and sign in.
+- If this machine does not have the `myaaw` CLI binary installed yet (macOS / Linux), click **First run? Set up Myaaw** on the login page (`/setup`). Myaaw Desktop downloads the matching `myaaw` release binary, verifies `SHA256SUMS`, installs it to `~/.local/bin/myaaw`, and starts `myaaw api start --port 9000`.
+
+### Remote Control Plane
+
+To run Myaaw Desktop on your laptop while your agents run on a remote server:
+
+1. Expose your remote control plane over Tailscale, Cloudflare Tunnel, ngrok, SSH port forwarding, or HTTPS (see [Remote Connection](remote-connection.md)).
+2. In Myaaw Desktop's login screen (or **Settings → Connection**), add the remote URL (for example `https://myaaw.example.com`).
+3. Sign in with your control-plane credentials. Closing Myaaw Desktop leaves all remote agents, channels, and scheduled jobs running untouched.
+
+---
+
+## Desktop-Specific Features
+
+- **System Tray:** Minimizing or closing the window keeps quick access in the system tray (**Open Myaaw**, **Hide Window**, **Quit**).
+- **Single Instance:** Launching Myaaw while it is already open focuses the existing window instead of spawning a duplicate instance.
+- **Native macOS Chrome:** Uses a hidden titlebar with inset traffic-light controls integrated directly into the left navigation rail (`MiniRail` and `FocusRail`), plus native Edit/Window menus for standard clipboard shortcuts (`Cmd+C`, `Cmd+V`, `Cmd+X`, `Cmd+A`, `Cmd+Z`).
+- **Service Worker Disabled in Desktop:** Embedded assets load directly from memory, so the PWA Service Worker is disabled inside the desktop WebView (while remaining active when you open the dashboard in a regular web browser).
+
+---
+
+## Building from Source
+
+### Prerequisites
+
+- **Go 1.26+**
+- **Node.js 22+** (build time only, to compile `webui/build`)
+- **Platform build tools:**
+  - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+  - **Linux (Ubuntu):** `sudo apt install gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`
+  - **Windows:** Standard Go toolchain (optional: `makensis` for building the NSIS setup installer)
+
+### Commands
+
+```bash
+# Build static WebUI + sync into desktop/assets + package for current OS
+make desktop-build
+
+# Build and launch immediately
+make desktop-run
+
+# macOS: build Myaaw.app and create distributable .dmg
+make desktop-dmg
+```
+
+Platform packaging scripts can also be invoked directly after `make webui-build desktop-sync`:
+
+- **macOS:** `bash desktop/scripts/package-macos.sh [--dmg]` → `bin/Myaaw.app` and `bin/Myaaw-darwin-<arch>.dmg`
+- **Linux:** `bash desktop/scripts/package-linux.sh` → `bin/Myaaw-linux-amd64.deb`
+- **Windows:** `pwsh -File desktop/scripts/package-windows.ps1` → `bin/Myaaw-windows-amd64.exe` and `bin/Myaaw-windows-amd64-setup.exe`
+
+---
+
+## Troubleshooting
+
+- **macOS says "Myaaw is damaged and can't be opened":**
+  Run `xattr -cr /Applications/Myaaw.app` once. Official builds from `package-macos.sh` are ad-hoc signed to prevent this on Apple Silicon.
+- **Blank window or GPU glitches on Linux (NVIDIA / Wayland):**
+  Launch with WebKitGTK DMABUF rendering disabled:
+  ```bash
+  WEBKIT_DISABLE_DMABUF_RENDERER=1 myaaw-desktop
+  ```
+- **Local port `47505` is already in use:**
+  Myaaw Desktop automatically tries ports `47505` through `47520` on `127.0.0.1` (and falls back to an ephemeral port if all are occupied). Note that switching to a different fallback port uses a separate `localStorage` origin for that session.
+- **WebUI browser version:**
+  The browser/PWA version remains fully supported via `myaaw webui start` (or `myaaw webui run --dir webui/build --port 5050` during local development) and requires no Node.js runtime.

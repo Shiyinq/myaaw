@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build on ${{ matrix.os }} (${{ matrix.goarch }})
+    name: Build CLI on ${{ matrix.os }} (${{ matrix.goarch }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -92,7 +92,7 @@ jobs:
           path: bin/myaaw-*
 
   webui:
-    name: Build WebUI bundle
+    name: Build Static WebUI PWA bundle
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -110,29 +110,126 @@ jobs:
         run: |
           npm ci
           npm run build
-          # Keep only runtime dependencies in the shipped bundle.
-          rm -rf node_modules
-          npm ci --omit=dev
 
       - name: Package WebUI
         run: |
-          tar -czf "myaaw-webui-${{ github.ref_name }}.tar.gz" \
-            -C webui build node_modules package.json package-lock.json
+          tar -czf "myaaw-webui-${{ github.ref_name }}.tar.gz" -C webui build
 
-      - name: Upload WebUI artifact
+      - name: Upload WebUI release archive
         uses: actions/upload-artifact@v4
         with:
           name: myaaw-webui
           path: myaaw-webui-${{ github.ref_name }}.tar.gz
 
-  release:
-    name: Create GitHub Release
-    needs: [build, webui]
-    runs-on: ubuntu-latest
+      - name: Upload WebUI static assets for desktop builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: webui-build
+          path: webui/build/
+          include-hidden-files: true
+
+  desktop:
+    name: Build Desktop on ${{ matrix.os }} (${{ matrix.goarch }})
+    needs: [webui]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
     steps:
-      - name: Download all artifacts
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.0'
+
+      - name: Download WebUI static assets
         uses: actions/download-artifact@v4
         with:
+          name: webui-build
+          path: desktop/assets
+
+      - name: Install Linux desktop dependencies (Ubuntu)
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Import macOS signing certificate (optional)
+        if: matrix.goos == 'darwin'
+        continue-on-error: true
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ]; then
+            echo "No Developer ID certificate configured; package script will ad-hoc sign."
+            exit 0
+          fi
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p actions build.keychain
+          security list-keychains -d user -s build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p actions build.keychain
+          security import "$RUNNER_TEMP/cert.p12" -k build.keychain -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k actions build.keychain
+
+      - name: Package macOS Desktop (.dmg)
+        if: matrix.goos == 'darwin'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOARCH: ${{ matrix.goarch }}
+          MACOS_CERT_IDENTITY: ${{ secrets.MACOS_CERT_IDENTITY }}
+        run: bash desktop/scripts/package-macos.sh --dmg
+
+      - name: Package Windows Desktop (.exe & NSIS setup)
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: ./desktop/scripts/package-windows.ps1 -Version "${{ github.ref_name }}" -Arch "${{ matrix.goarch }}"
+
+      - name: Package Linux Desktop (.deb)
+        if: matrix.goos == 'linux'
+        env:
+          VERSION: ${{ github.ref_name }}
+          GOARCH: ${{ matrix.goarch }}
+        run: bash desktop/scripts/package-linux.sh
+
+      - name: Upload Desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            bin/Myaaw-*.dmg
+            bin/Myaaw-*.exe
+            bin/Myaaw-*.deb
+
+  release:
+    name: Create GitHub Release
+    needs: [build, webui, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download CLI and WebUI release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: myaaw-*
+          path: bin/
+          merge-multiple: true
+
+      - name: Download Desktop release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
           path: bin/
           merge-multiple: true
 

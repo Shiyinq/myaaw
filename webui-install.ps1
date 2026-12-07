@@ -1,4 +1,7 @@
-# Install the Myaaw WebUI (dashboard) without the myaaw binary (Windows).
+# Install and start the Myaaw WebUI static PWA bundle on Windows (no Node.js required).
+#
+# Note: For most Windows users, the native Myaaw Desktop installer
+# (`Myaaw-windows-amd64-setup.exe` on GitHub Releases) is recommended.
 #
 # Usage (PowerShell):
 #   irm https://raw.githubusercontent.com/Shiyinq/myaaw/main/webui-install.ps1 -OutFile webui-install.ps1
@@ -33,19 +36,6 @@ Write-Host "================================================="
 Write-Host "Welcome to Myaaw WebUI Setup"
 Write-Host "================================================="
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-    Write-Host "Node.js 22+ is required but was not found in PATH." -ForegroundColor Red
-    Write-Host "Install it from https://nodejs.org and re-run this script."
-    exit 1
-}
-$NodeVersion = (& node --version 2>$null)
-$NodeMajor = 0
-if ($NodeVersion) { $NodeMajor = [int]($NodeVersion.TrimStart('v') -split '\.')[0] }
-if ($NodeMajor -lt 22) {
-    Write-Host "Node.js 22+ is required, found $NodeVersion." -ForegroundColor Red
-    Write-Host "Install it from https://nodejs.org and re-run this script."
-    exit 1
-}
 if (-not (Get-Command tar -ErrorAction SilentlyContinue)) {
     Write-Host "tar is required but was not found. Use Windows 10 (1803+) or install bsdtar." -ForegroundColor Red
     exit 1
@@ -109,22 +99,38 @@ $Config = @{
 } | ConvertTo-Json
 Set-Content -Path (Join-Path $WebUIDir "config.json") -Value $Config -Encoding UTF8
 
-Write-Host "WebUI installed at $Current" -ForegroundColor Green
+Write-Host "WebUI static bundle installed at $Current ($($Release.tag_name))" -ForegroundColor Green
 
-$env:PORT = "$Port"
-$env:HOST = "127.0.0.1"
-$env:MYAAW_API_BASE_URL = $ApiUrl
-if ($Public) { $env:MYAAW_WEBUI_PUBLIC = "1" }
-$Log = Join-Path $WebUIDir "webui.log"
-$ErrLog = Join-Path $WebUIDir "webui.err.log"
+# Locate myaaw.exe to serve the static bundle without Node.js.
+$MyaawExe = $null
+$Cmd = Get-Command myaaw -ErrorAction SilentlyContinue
+if ($Cmd) {
+    $MyaawExe = $Cmd.Source
+} else {
+    $DefaultExe = Join-Path ($env:LOCALAPPDATA) "Programs\myaaw\myaaw.exe"
+    if (Test-Path $DefaultExe) { $MyaawExe = $DefaultExe }
+}
 
-Start-Process -FilePath "node" -ArgumentList "build/index.js" -WorkingDirectory $Current `
-    -RedirectStandardOutput $Log -RedirectStandardError $ErrLog -WindowStyle Hidden
+if ($MyaawExe) {
+    $Log = Join-Path $WebUIDir "webui.log"
+    $ErrLog = Join-Path $WebUIDir "webui.err.log"
+    $ArgsList = @("webui", "run", "--port", "$Port", "--api-url", $ApiUrl)
+    if ($Public) { $ArgsList += "--public" }
 
-Write-Host "WebUI started on http://127.0.0.1:$Port (control plane: $ApiUrl)" -ForegroundColor Green
-Write-Host "Logs: $Log"
-Write-Host ""
-Write-Host "Open http://127.0.0.1:$Port in your browser."
-if ($Public) {
-    Write-Host "Public hosting: /setup and the login host hints are disabled."
+    Start-Process -FilePath $MyaawExe -ArgumentList $ArgsList -WorkingDirectory $Current `
+        -RedirectStandardOutput $Log -RedirectStandardError $ErrLog -WindowStyle Hidden
+
+    Write-Host "WebUI started on http://127.0.0.1:$Port (control plane: $ApiUrl)" -ForegroundColor Green
+    Write-Host "Logs: $Log"
+    Write-Host ""
+    Write-Host "Open http://127.0.0.1:$Port in your browser."
+    if ($Public) {
+        Write-Host "Public hosting: /setup and the login host hints are disabled."
+    }
+} else {
+    Write-Host ""
+    Write-Host "myaaw.exe was not found on this machine." -ForegroundColor Yellow
+    Write-Host "For Windows, install the native Myaaw Desktop app (Myaaw-windows-amd64-setup.exe) from:"
+    Write-Host "  https://github.com/$Repo/releases"
+    Write-Host "Or serve the extracted static PWA folder ($Current\build) with any static web server."
 }

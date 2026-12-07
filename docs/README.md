@@ -76,6 +76,7 @@ Start with the [main README](../README.md) for installation and a feature overvi
 
 | Document | Description |
 | :--- | :--- |
+| [Desktop App](webui/desktop.md) | Native Wails v3 desktop application: installation (macOS, Windows, Ubuntu), remote connections, architecture, and building from source. |
 | [Security](webui/security.md) | Threat model, loopback, transport, tokens, CORS, terminal, and tunnel vs SSH. |
 | [Remote Connection](webui/remote-connection.md) | Server URL, Tailscale/Cloudflare/ngrok/SSH, and the direct (Option A) connection. |
 | [Myaaw Mascot Design Brief](mascot/mascot-brief.md) | The twelve cats, their seated and waving profile pictures, and the full-body and head-only movement library. |
