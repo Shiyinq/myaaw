@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -467,6 +468,12 @@ func loadWebUIConfig() (webUIConfig, error) {
 
 func effectiveWebUIConfig() webUIConfig {
 	cfg, _ := loadWebUIConfig()
+	if envAPI := strings.TrimSpace(os.Getenv("MYAAW_API_BASE_URL")); envAPI != "" {
+		cfg.APIURL = envAPI
+	}
+	if envPub := strings.TrimSpace(strings.ToLower(os.Getenv("MYAAW_WEBUI_PUBLIC"))); envPub != "" {
+		cfg.Public = envPub == "1" || envPub == "true" || envPub == "yes"
+	}
 	if webuiPort != "" {
 		cfg.Port = webuiPort
 	}
@@ -697,7 +704,11 @@ func serveStaticWebUI(staticDir string, cfg webUIConfig) error {
 		WebUIVersion: strings.TrimSpace(cfg.Version),
 	})
 
-	addr := "127.0.0.1:" + cfg.Port
+	host := strings.TrimSpace(os.Getenv("HOST"))
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	addr := net.JoinHostPort(host, cfg.Port)
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           handler,

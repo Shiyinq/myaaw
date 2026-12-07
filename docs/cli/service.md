@@ -44,7 +44,7 @@ Services
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Agent: default (default)
   Gateway      OPERATIONAL
-  Server       Running (PID: 1236, Port: 8080)
+  Server       Running (PID: 1236, Port: 26369)
   SQLite DB    Online (Path: ~/.myaaw/agents/default/database/myaaw.db)
   Telegram     Configured (polling)
   Discord      Configured
@@ -80,10 +80,10 @@ myaaw server status --all-agent
 
 ```text
 Agent server status
-  agent "default"  running (PID: 1234, Port: 8080)
-  agent "agent-b"  running (PID: 1235, Port: 8082)
+  agent "default"  running (PID: 1234, Port: 26369)
+  agent "agent-b"  running (PID: 1235, Port: 26370)
   agent "agent-c"  stopped
-  agent "agent-d"  running (PID: 1236, Port: 8083)
+  agent "agent-d"  running (PID: 1236, Port: 26371)
 ```
 
 ## Behavior

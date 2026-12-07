@@ -74,25 +74,23 @@ curl -fsSL .../install.sh | bash -s -- --webui       # binary + dashboard
 ```text
 ~/.myaaw/
   webui/
-    current/             # extracted bundle (build/, node_modules/, package.json)
+    current/             # extracted static bundle (index.html, _app/, manifest, sw.js)
     versions/<tag>/      # previous bundles kept for rollback (last three)
-    config.json          # {"port":"5050","api_url":"http://localhost:16369","version":"...","node_path":"/path/to/node"}
+    config.json          # {"port":"6369","api_url":"http://localhost:16369","version":"..."}
   pids/myaaw-webui.pid
   logs/myaaw-webui.log
 ```
 
 ## How it runs
 
-`myaaw webui start` daemonizes `myaaw webui run` as `myaaw-webui`. `webui run`
-executes `node build/index.js` with:
+`myaaw webui start` daemonizes `myaaw webui run` as `myaaw-webui`. For static
+bundles (`index.html`), `webui run` serves the dashboard and reverse-proxies
+`/api/*` directly from the Go binary (`internal/webuiserver`) with no Node.js
+required — listening on `127.0.0.1:<port>` (override the bind host with `HOST`)
+and forwarding `/api/*` to `<api-url>`.
 
-- `PORT=<port>`
-- `HOST=127.0.0.1`
-- `MYAAW_API_BASE_URL=<api-url>`
-- `MYAAW_WEBUI_PUBLIC=1` when `public` is enabled
-
-On Unix the process is replaced with Node (`exec`), so the daemon's PID is the
-Node server and `webui stop` terminates it cleanly.
+Legacy Node bundles (`build/index.js`) are still supported as a fallback when
+present.
 
 `webui start` also resolves the Node.js binary in your shell and saves its
 absolute path as `node_path` in `config.json`. launchd and systemd start the

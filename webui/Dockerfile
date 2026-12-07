@@ -1,45 +1,52 @@
-# Stage 1: Build
-FROM node:24-alpine AS builder
+# Build from the repository root:
+#   docker build -f webui/Dockerfile -t myaaw-webui .
+#   docker run -p 6369:6369 -e MYAAW_API_BASE_URL=http://host.docker.internal:16369 myaaw-webui
 
-WORKDIR /app
+# Stage 1: Build the static SvelteKit + PWA bundle
+FROM node:24-alpine AS webui-builder
 
-# Copy package.json and package-lock.json first to leverage layer caching
-COPY package*.json ./
+WORKDIR /src/webui
 
-# Install dependencies using npm ci and cache mounts for speed
+COPY webui/package*.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci
 
-# Copy the rest of the application code
-COPY . .
-
-# Define build arguments
-ARG PUBLIC_CLIENT_SIDE_API_BASE_URL
-ARG PUBLIC_SERVER_SIDE_API_BASE_URL
-
-# Set environment variables for the build
-ENV PUBLIC_CLIENT_SIDE_API_BASE_URL=$PUBLIC_CLIENT_SIDE_API_BASE_URL
-ENV PUBLIC_SERVER_SIDE_API_BASE_URL=$PUBLIC_SERVER_SIDE_API_BASE_URL
-
-# Build the Svelte application
+COPY webui/ ./
 RUN NODE_OPTIONS="--max-old-space-size=1536" npm run build
 
-# Stage 2: Runtime
-FROM node:24-alpine AS runtime
+# Stage 2: Build the Myaaw Go binary (serves static WebUI + /api reverse proxy)
+FROM golang:1.26-bookworm AS go-builder
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    libportaudio2 \
+    portaudio19-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+RUN CGO_ENABLED=1 go build -ldflags "-s -w" -o /out/myaaw ./cmd/myaaw
+
+# Stage 3: Minimal runtime (no Node.js required)
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    libportaudio2 \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Copy only the necessary files from the builder stage
-COPY --from=builder /app/build ./build
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/package-lock.json ./package-lock.json
+COPY --from=go-builder /out/myaaw /usr/local/bin/myaaw
+COPY --from=webui-builder /src/webui/build /app/webui
 
-# Install only production dependencies
-RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=dev
+ENV HOST=0.0.0.0
+ENV MYAAW_API_BASE_URL=http://localhost:16369
 
-# Expose port 5050
-EXPOSE 5050
+EXPOSE 6369
 
-# Command to run the app
-CMD ["node", "build/index.js"]
+CMD ["myaaw", "webui", "run", "--dir", "/app/webui", "--port", "6369"]

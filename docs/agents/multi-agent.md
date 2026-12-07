@@ -383,9 +383,9 @@ Ports are read from `PORT` in:
 New agents receive the lowest port that is not used by another registered agent. The first agent gets `26369` whatever it is called:
 
 ```text
-first agent  → 8080
-second agent → 8081
-third agent  → 8082
+first agent  → 26369
+second agent → 26370
+third agent  → 26371
 ```
 
 The port is written once and preserved on later onboarding runs. `myaaw onboard --port N` (headless) is rejected when `N` is already assigned to another agent or something else is listening on it. Port selection is serialized with a lock in `~/.myaaw/.ports.lock`, so two onboarding runs at the same time cannot pick the same port.

@@ -65,7 +65,7 @@ Can add Cloudflare Access for an extra login layer.
 
 ### 4.3 ngrok
 
-1. Run `ngrok http 9000` on the server.
+1. Run `ngrok http 16369` on the server.
 2. You get `https://abc.ngrok-free.app`.
 3. In the WebUI login, set Server URL to `https://abc.ngrok-free.app`.
 
@@ -74,7 +74,7 @@ Free URLs may change; good for testing.
 ### 4.4 SSH port-forward (zero code)
 
 ```bash
-ssh -L 9000:localhost:16369 user@server
+ssh -L 16369:localhost:16369 user@server
 ```
 
 Then set Server URL to `http://localhost:16369` in the WebUI login (the default).
@@ -135,7 +135,7 @@ sends the origin of the page it runs on. `--allowed-origins` also works with
 
 ```json
 {
-  "port": 5050,
+  "port": "6369",
   "api_url": "http://localhost:16369",
   "version": "v2026.11.9",
   "public": true

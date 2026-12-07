@@ -68,7 +68,7 @@ While the task is `TASK_STATE_SUBMITTED`/`TASK_STATE_WORKING` the result is anot
 
 ```text
 Contacts (1):
-- myfriend: Agent myfriend di server lokal (port 8081) (http://localhost:8081/a2a) [token configured]
+- myfriend: Agent myfriend di server lokal (port 26370) (http://localhost:26370/a2a) [token configured]
 ```
 
 ### Inspect one contact
@@ -79,8 +79,8 @@ Contacts (1):
 
 ```text
 Contact: myfriend
-URL: http://localhost:8081/a2a
-Description: Agent myfriend di server lokal (port 8081)
+URL: http://localhost:26370/a2a
+Description: Agent myfriend di server lokal (port 26370)
 Token: configured
 Agent card: myfriend - Myaaw agent myfriend
 Card signature: verified (short-key-id)
@@ -159,7 +159,7 @@ Resuming sends `message.taskId`, matching the A2A v1.0 `SendMessage` shape. A `t
 [
   {
     "name": "myfriend",
-    "url": "http://localhost:8081/a2a",
+    "url": "http://localhost:26370/a2a",
     "token": "remote-agent-token",
     "description": "Agent myfriend"
   }
@@ -225,14 +225,14 @@ A remote agent can still use these capabilities; they are reachable over JSON-RP
 
 ```bash
 # Cancel a task
-curl -s http://localhost:8081/a2a \
+curl -s http://localhost:26370/a2a \
   -H 'A2A-Version: 1.0' \
   -H 'Authorization: Bearer <remote-token>' \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":"1","method":"CancelTask","params":{"id":"<taskId>"}}'
 
 # Stream a task
-curl -N http://localhost:8081/message:stream \
+curl -N http://localhost:26370/message:stream \
   -H 'A2A-Version: 1.0' \
   -H 'Authorization: Bearer <remote-token>' \
   -H 'Content-Type: application/json' \
