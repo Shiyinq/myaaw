@@ -10,6 +10,7 @@
 	} from 'lucide-svelte';
 	import { filesStore } from '$lib/stores/files.svelte';
 	import { ensureSigned } from '$lib/stores/mediaSign.svelte';
+	import { videoPreviewSrc } from '$lib/utils/media';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import type { ExtraMediaBlockData, ExtraMediaItem, LightboxImage } from '$lib/types';
 	import LightBox from '$lib/components/app/LightBox.svelte';
@@ -216,15 +217,25 @@
 			</button>
 		</div>
 	{:else}
-		<!-- svelte-ignore a11y_media_has_caption -->
-		<video
-			src={srcOf(item)}
-			controls
-			preload="metadata"
-			class={strip
-				? 'block h-72 w-auto max-w-none rounded-xl border bg-black object-contain'
-				: 'block max-h-[70vh] max-w-full rounded-xl border bg-black object-contain'}
-		></video>
+		{@const videoSrc = videoPreviewSrc(srcOf(item))}
+		{#if videoSrc}
+			<!-- svelte-ignore a11y_media_has_caption -->
+			<video
+				src={videoSrc}
+				controls
+				playsinline
+				preload="metadata"
+				class={strip
+					? 'block h-72 w-auto max-w-none rounded-xl border bg-black object-contain'
+					: 'block max-h-[70vh] max-w-full rounded-xl border bg-black object-contain'}
+			></video>
+		{:else}
+			<div
+				class={strip
+					? 'h-72 w-48 rounded-xl border bg-black/80'
+					: 'h-48 w-80 max-w-full rounded-xl border bg-black/80'}
+			></div>
+		{/if}
 	{/if}
 {/snippet}
 

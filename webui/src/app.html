@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-booting="1">
 	<head>
 		<meta charset="utf-8" />
 		<link rel="icon" href="/favicon.ico" type="image/x-icon" sizes="48x48" />
@@ -18,8 +18,8 @@
 			rel="stylesheet"
 		/>
 		<style>
-			html,
-			body {
+			html[data-booting='1'],
+			html[data-booting='1'] body {
 				background-color: var(--boot-bg, #171d30);
 			}
 			#boot-splash {

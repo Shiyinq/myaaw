@@ -18,6 +18,7 @@
 	import { toastStore } from '$lib/stores';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { detectPreview } from '$lib/utils/filePreview';
+	import { videoPreviewSrc } from '$lib/utils/media';
 	import { getErrorMessage } from '$lib/utils/api';
 
 	interface Props {
@@ -284,7 +285,13 @@
 		{:else if preview.kind === 'video'}
 			<div class="flex h-full items-center justify-center bg-muted/20 p-4">
 				<!-- svelte-ignore a11y_media_has_caption -->
-				<video src={mediaUrl} controls class="max-h-full max-w-full rounded-lg"></video>
+				<video
+					src={videoPreviewSrc(mediaUrl)}
+					controls
+					playsinline
+					preload="metadata"
+					class="max-h-full max-w-full rounded-lg bg-black"
+				></video>
 			</div>
 		{:else if preview.kind === 'audio'}
 			<div class="flex h-full items-center justify-center p-6">

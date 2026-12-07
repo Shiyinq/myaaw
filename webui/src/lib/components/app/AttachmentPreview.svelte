@@ -14,6 +14,7 @@
 	import LightBox from '$lib/components/app/LightBox.svelte';
 	import { filesStore } from '$lib/stores/files.svelte';
 	import { ensureSigned } from '$lib/stores/mediaSign.svelte';
+	import { videoPreviewSrc } from '$lib/utils/media';
 	import { toastStore } from '$lib/stores';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import type { ConversationAttachment, LightboxImage } from '$lib/types';
@@ -263,8 +264,9 @@
 				<!-- svelte-ignore a11y_media_has_caption -->
 				<video
 					controls
+					playsinline
 					preload="metadata"
-					{src}
+					src={videoPreviewSrc(src)}
 					class="max-h-[calc(100vh-9rem)] max-w-full rounded-xl border bg-black"
 				></video>
 			</div>
