@@ -5,6 +5,7 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { Search, ServerCrash, ShieldAlert, WifiOff, Home, RefreshCw } from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
+	import { isDesktopApp } from '$lib/constants/api';
 
 	const { t } = useTranslation();
 
@@ -109,7 +110,11 @@
 			class="flex flex-col sm:flex-row gap-4 justify-center items-center pt-4"
 			in:fly={{ y: 10, delay: 800, duration: 600 }}
 		>
-			<Button href="/" size="lg" class="w-full sm:w-auto px-8 rounded-full font-bold">
+			<Button
+				href={isDesktopApp() ? '/app' : '/'}
+				size="lg"
+				class="w-full sm:w-auto px-8 rounded-full font-bold"
+			>
 				<Home class="mr-2 w-5 h-5" />
 				{t('errors.goHome')}
 			</Button>

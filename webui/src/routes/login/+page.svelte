@@ -18,11 +18,13 @@
 	import { Label } from '$lib/components/ui/label';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import AgentField from '$lib/components/landing/AgentField.svelte';
+	import { isDesktopApp } from '$lib/constants/api';
 	import { logger } from '$lib/utils/logger';
 
 	const { t } = useTranslation();
 
 	let { data }: { data: PageData } = $props();
+	let desktopApp = $derived(Boolean(data?.desktop) || isDesktopApp());
 
 	let username = $state('');
 	let password = $state('');
@@ -72,13 +74,19 @@
 	<div class="relative z-10 w-full max-w-md" in:fade={{ duration: 200 }}>
 		<Card class="border-border">
 			<CardHeader class="space-y-2 text-center pb-8">
-				<a
-					href="/"
-					aria-label={t('common.home')}
-					class="mx-auto block w-fit rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-				>
-					<Myaaw framing="full" mood="attentif" size={72} tight class="block" />
-				</a>
+				{#if desktopApp}
+					<div class="mx-auto block w-fit">
+						<Myaaw framing="full" mood="attentif" size={72} tight class="block" />
+					</div>
+				{:else}
+					<a
+						href="/"
+						aria-label={t('common.home')}
+						class="mx-auto block w-fit rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						<Myaaw framing="full" mood="attentif" size={72} tight class="block" />
+					</a>
+				{/if}
 				<CardTitle class="text-3xl font-bold tracking-tight">Myaaw</CardTitle>
 				<CardDescription>{t('myaaw.login.subtitle')}</CardDescription>
 			</CardHeader>
