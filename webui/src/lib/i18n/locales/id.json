@@ -1938,6 +1938,8 @@
 			"new_section": "Section baru",
 			"list_label": "Daftar agen",
 			"select_agent": "Pilih Agent",
+			"back_to_chats": "Kembali ke Chat",
+			"back_to_cockpit": "Kembali ke Cockpit",
 			"search": "Cari...",
 			"no_matches": "Tidak ada agen atau grup yang cocok.",
 			"thinking": "Sedang berpikir…",

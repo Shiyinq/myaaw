@@ -106,6 +106,15 @@ export interface AppearanceOption {
 	aliases: string[];
 	icon: LucideIcon;
 	swatch: ThemeSwatch;
+	/** Mascot coat key (`profile.svg`) for Myaaw-family themes. */
+	mascotColor?: BloubColor;
+}
+
+function mascotColorForTheme(id: MascotThemeId): BloubColor {
+	return (
+		BLOUB_COLORS.find((color) => mascotPalette[color].name.toLowerCase() === id) ??
+		BLOUB_DEFAULT_COLOR
+	);
 }
 
 function mascotTheme(
@@ -121,6 +130,7 @@ function mascotTheme(
 		mode,
 		swatch,
 		icon: PawPrint,
+		mascotColor: mascotColorForTheme(id),
 		aliases: [id, ...aliases]
 	};
 }

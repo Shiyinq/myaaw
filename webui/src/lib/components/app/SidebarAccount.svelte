@@ -26,7 +26,7 @@
 		inert={compact}
 		aria-hidden={compact}
 	>
-		<AccountMenu />
+		<AccountMenu side="top" />
 	</div>
 	<div
 		class="absolute inset-0 flex min-w-0 items-center justify-center px-2 transition-opacity duration-200 {compact
@@ -36,6 +36,6 @@
 		inert={!compact}
 		aria-hidden={!compact}
 	>
-		<AccountMenu compact align="start" />
+		<AccountMenu compact side="top" align="start" />
 	</div>
 </div>

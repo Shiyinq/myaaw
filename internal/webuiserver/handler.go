@@ -28,9 +28,13 @@ func NewHandler(opts Options) http.Handler {
 		p := r.URL.Path
 
 		// Desktop app serves embedded assets from memory; never expose a PWA
-		// service worker there so updates take effect immediately.
+		// service worker or the marketing landing page there.
 		if opts.Desktop && (p == "/service-worker.js" || p == "/sw.js") {
 			http.NotFound(w, r)
+			return
+		}
+		if opts.Desktop && p == "/" {
+			http.Redirect(w, r, "/login", http.StatusFound)
 			return
 		}
 

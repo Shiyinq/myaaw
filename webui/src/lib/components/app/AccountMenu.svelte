@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Info, Keyboard, LogOut, Network, Settings2 } from 'lucide-svelte';
+	import { ChevronsUpDown, Info, Keyboard, LogOut, Network, Settings2 } from 'lucide-svelte';
 	import AboutDialog from '$lib/components/app/AboutDialog.svelte';
-	import { Button } from '$lib/components/ui/button';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { authStore, shortcutHelp } from '$lib/stores';
 	import { useTranslation } from '$lib/i18n/useTranslation';
@@ -60,35 +59,35 @@
 					</span>
 				</button>
 			{:else if compact}
-				<Button
+				<button
 					{...props}
-					variant="outline"
-					size="icon"
-					class="rounded-full"
+					type="button"
+					class="grid size-10 shrink-0 place-items-center rounded-full border bg-card text-[11px] font-bold text-foreground uppercase shadow-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none frost-card"
 					aria-label={t('myaaw.nav.profile')}
 				>
-					<span class="text-[10px] font-bold uppercase">{initials}</span>
-				</Button>
+					{initials}
+				</button>
 			{:else}
-				<Button
+				<button
 					{...props}
-					variant="outline"
-					class="h-auto w-full justify-start gap-2 py-2 text-left"
+					type="button"
+					class="flex h-12 w-full items-center gap-2.5 rounded-full border bg-card pr-3 pl-2 text-left shadow-sm transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none frost-card"
 				>
 					<span
-						class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold uppercase"
+						class="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-[11px] font-bold text-foreground uppercase ring-1 ring-border/60"
 					>
 						{initials}
 					</span>
 					<span class="flex min-w-0 flex-1 flex-col items-start text-left leading-tight">
-						<span class="w-full truncate text-sm font-medium">
+						<span class="w-full truncate text-sm font-medium text-foreground">
 							{authStore.profile?.username ?? '—'}
 						</span>
 						<span class="w-full truncate text-[10px] text-muted-foreground">
 							user #{authStore.profile?.user_id ?? '—'}
 						</span>
 					</span>
-				</Button>
+					<ChevronsUpDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+				</button>
 			{/if}
 		{/snippet}
 	</DropdownMenu.Trigger>

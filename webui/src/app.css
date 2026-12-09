@@ -1631,6 +1631,13 @@ html[data-desktop-macos='1']
 	top: 3.375rem;
 }
 
+html[data-desktop-macos='1']
+	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
+	[data-desktop-sidebar]
+	[data-brand-logo][data-compact='true'] {
+	translate: -1px 0;
+}
+
 html[data-desktop-macos='1'] [data-desktop-header] {
 	padding-top: 0.75rem;
 	height: 4.25rem;

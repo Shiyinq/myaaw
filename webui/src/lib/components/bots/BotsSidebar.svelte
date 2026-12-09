@@ -11,6 +11,7 @@
 		Bot,
 		Check,
 		ChevronDown,
+		DoorOpen,
 		FolderInput,
 		FolderPlus,
 		GripVertical,
@@ -92,12 +93,14 @@
 		compact?: boolean;
 		/** On agent-scoped pages, select a bot without navigating to its chat. */
 		onSelectAgent?: (name: string) => void;
+		/** Previous origin (Bots chat list or Cockpit) for the footer return button when MiniRail is hidden. */
+		returnTarget?: { href: string; from: 'cockpit' | 'bots' };
 		showAppNavRail: boolean;
 		/** Dismisses the phone drawer; desktop never shows the close button. */
 		onClose: () => void;
 	}
 
-	let { compact = false, onClose, onSelectAgent, showAppNavRail }: Props = $props();
+	let { compact = false, onClose, onSelectAgent, returnTarget, showAppNavRail }: Props = $props();
 
 	let query = $state('');
 	let filter = $state<BotFilter>('all');
@@ -1510,11 +1513,33 @@
 
 {#if onSelectAgent}
 	<BotsAgentList
-		{compact}
+		compact={contentCompact}
 		onSelect={onSelectAgent}
 		{onClose}
 		actions={showAppNavRail ? undefined : botActions}
 	/>
+	{#if !showAppNavRail && returnTarget}
+		{@const backLabel = t(
+			returnTarget.from === 'cockpit' ? 'myaaw.bots.back_to_cockpit' : 'myaaw.bots.back_to_chats'
+		)}
+		<div class={['mt-auto shrink-0', contentCompact ? 'p-2' : 'p-3']}>
+			<a
+				href={returnTarget.href}
+				onclick={onClose}
+				title={backLabel}
+				aria-label={backLabel}
+				class={[
+					'flex items-center rounded-lg border border-border/70 bg-background text-sm font-medium text-foreground shadow-xs transition-colors hover:bg-muted',
+					contentCompact ? 'h-10 w-full justify-center' : 'gap-2 px-3 py-2'
+				]}
+			>
+				<DoorOpen class="size-4 shrink-0 text-muted-foreground" />
+				{#if !contentCompact}
+					<span class="truncate">{backLabel}</span>
+				{/if}
+			</a>
+		</div>
+	{/if}
 {:else if contentCompact}
 	<div class="flex shrink-0 flex-col items-center gap-1 px-2 py-1.5">
 		<DropdownMenu.Root>

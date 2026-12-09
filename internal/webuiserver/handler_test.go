@@ -344,6 +344,21 @@ func TestDesktopSameOriginPOSTAndGuards(t *testing.T) {
 		t.Fatalf("desktop /service-worker.js = %d, want 404", swResp.StatusCode)
 	}
 
+	// Root landing page redirects to /login in desktop mode across all OSes.
+	noFollow := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	rootResp, err := noFollow.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = rootResp.Body.Close()
+	if rootResp.StatusCode != http.StatusFound || rootResp.Header.Get("Location") != "/login" {
+		t.Fatalf("desktop / = (%d, %q), want (302, /login)", rootResp.StatusCode, rootResp.Header.Get("Location"))
+	}
+
 	// Cross-origin dynamic proxy request is rejected.
 	host := strings.TrimPrefix(upstream.URL, "http://")
 	badReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/_webui/proxy/http/"+host+"/auth/login", strings.NewReader(`{}`))

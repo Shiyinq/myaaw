@@ -32,6 +32,7 @@
 		Network,
 		RotateCw,
 		PanelLeft,
+		PanelsTopLeft,
 		Puzzle,
 		UserRound,
 		Users
@@ -454,7 +455,27 @@
 	// Routes that have a title in the top bar but no sidebar entry. Profile and
 	// settings are reachable from the account menu instead of the agent-scoped
 	// navigation.
-	const hiddenNav = [
+	const hiddenNav: Array<{
+		href: string;
+		label: string;
+		description: string;
+		icon: Command['icon'];
+		aliases?: string[];
+	}> = [
+		{
+			href: '/app/cockpit/teams',
+			label: 'myaaw.nav.teams',
+			description: 'myaaw.teams.subtitle',
+			icon: Network,
+			aliases: ['cockpit', 'teams', 'team', 'tim', 'delegation']
+		},
+		{
+			href: '/app/cockpit/kanban',
+			label: 'myaaw.cockpit.kanban',
+			description: 'myaaw.cockpit.kanban_subtitle',
+			icon: PanelsTopLeft,
+			aliases: ['cockpit', 'kanban', 'board', 'papan', 'project', 'proyek', 'tasks', 'tugas']
+		},
 		{
 			href: '/app/plugins',
 			label: 'myaaw.plugins.title',
@@ -505,9 +526,18 @@
 			href: string,
 			labelKey: string,
 			descriptionKey: string,
-			icon: Command['icon']
+			icon: Command['icon'],
+			aliases?: string[]
 		) => {
-			list.push({ id: `nav:${href}`, labelKey, descriptionKey, icon, group: 'navigate', href });
+			list.push({
+				id: `nav:${href}`,
+				labelKey,
+				descriptionKey,
+				aliases,
+				icon,
+				group: 'navigate',
+				href
+			});
 		};
 
 		navigate(fleet.href, fleet.label, fleet.description, fleet.icon);
@@ -517,7 +547,7 @@
 			}
 		}
 		for (const item of hiddenNav) {
-			navigate(item.href, item.label, item.description, item.icon);
+			navigate(item.href, item.label, item.description, item.icon, item.aliases);
 		}
 
 		list.push({
@@ -745,6 +775,59 @@
 				(isActive('/app/new') && Boolean(page.url.searchParams.get('agent')?.trim())))
 	);
 
+	const BOTS_UTILITY_RETURN_KEY = 'myaaw.botsUtilityReturn';
+	let botsUtilityReturn = $state<{ href: string; from: 'cockpit' | 'bots' }>({
+		href: '/app',
+		from: 'bots'
+	});
+
+	$effect(() => {
+		const pathname = page.url.pathname;
+		const search = page.url.search;
+		let next: { href: string; from: 'cockpit' | 'bots' } | null = null;
+		if (pathname === '/app/cockpit' || pathname.startsWith('/app/cockpit/')) {
+			next = { href: `${pathname}${search}`, from: 'cockpit' };
+		} else if (
+			pathname === '/app' ||
+			pathname === '/app/chat' ||
+			pathname.startsWith('/app/chat/') ||
+			pathname.startsWith('/app/groups/')
+		) {
+			next = { href: `${pathname}${search}`, from: 'bots' };
+		}
+		if (!next) return;
+		untrack(() => {
+			if (botsUtilityReturn.href !== next.href || botsUtilityReturn.from !== next.from) {
+				botsUtilityReturn = next;
+			}
+			try {
+				sessionStorage.setItem(BOTS_UTILITY_RETURN_KEY, JSON.stringify(next));
+			} catch {
+				// Ignore storage quota or private-mode restrictions.
+			}
+		});
+	});
+
+	onMount(() => {
+		try {
+			const raw = sessionStorage.getItem(BOTS_UTILITY_RETURN_KEY);
+			if (!raw) return;
+			const parsed = JSON.parse(raw) as { href?: unknown; from?: unknown };
+			if (
+				typeof parsed.href === 'string' &&
+				parsed.href.startsWith('/app') &&
+				(parsed.from === 'cockpit' || parsed.from === 'bots')
+			) {
+				// Only restore if the current route did not already record a fresher origin.
+				if (isBotsUtility) {
+					botsUtilityReturn = { href: parsed.href, from: parsed.from };
+				}
+			}
+		} catch {
+			// Ignore malformed storage entries.
+		}
+	});
+
 	$effect(() => {
 		if (!isBotsUtility) return;
 		const requested = page.url.searchParams.get('agent');
@@ -891,6 +974,7 @@
 						compact={compactSidebar}
 						{showAppNavRail}
 						onSelectAgent={isBotsUtility ? selectAgent : undefined}
+						returnTarget={isBotsUtility ? botsUtilityReturn : undefined}
 						onClose={() => (drawerOpen = false)}
 					/>
 				{:else}
@@ -901,9 +985,9 @@
 						onClose={() => (drawerOpen = false)}
 					/>
 				{/if}
-				<!-- Without the app rail (always the case in focus mode), the cockpit
-				     footer is just "Keluar Cockpit"; the account menu lives in the app. -->
-				{#if !showAppNavRail && !isCockpit}
+				<!-- Without the app rail (always the case in focus mode), Cockpit and
+				     Bots utility pages replace the account footer with their return button. -->
+				{#if !showAppNavRail && !isCockpit && !isBotsUtility}
 					<SidebarAccount compact={compactSidebar} />
 				{/if}
 			</aside>

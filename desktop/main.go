@@ -108,7 +108,7 @@ func main() {
 		Height:           820,
 		MinWidth:         900,
 		MinHeight:        600,
-		URL:              localOrigin + "/",
+		URL:              localOrigin + "/login",
 		JS:               fmt.Sprintf("window.__MYAAW_DESKTOP__ = true; window.__MYAAW_PLATFORM__ = %q;", runtime.GOOS),
 		EnableFileDrop:   true,
 		BackgroundType:   application.BackgroundTypeSolid,

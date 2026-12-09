@@ -76,7 +76,12 @@
 	});
 </script>
 
-<nav class={['min-h-0 flex-1 overflow-y-auto', compact ? 'space-y-2 p-2' : 'space-y-4 p-3']}>
+<nav
+	class={[
+		'min-h-0 flex-1 overflow-x-hidden overflow-y-auto',
+		compact ? 'space-y-2 p-2' : 'space-y-4 p-3'
+	]}
+>
 	{#each groups as group, groupIndex (group.label)}
 		{@const open = compact || isGroupOpen(group)}
 		<div class="space-y-1">

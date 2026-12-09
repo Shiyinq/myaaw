@@ -25,10 +25,11 @@
 
 	import ReloadPrompt from '$lib/components/ReloadPrompt.svelte';
 	import { modeForTheme } from '$lib/theme';
+	import { isDesktopApp } from '$lib/constants/api';
 	import { documentDescription, documentTitle } from '$lib/utils/pageTitle';
 
 	interface Props {
-		data: { locale: string };
+		data: { locale: string; desktop?: boolean };
 		children: import('svelte').Snippet;
 	}
 
@@ -119,8 +120,10 @@
 		};
 	});
 
+	let desktopApp = $derived(Boolean(data?.desktop) || isDesktopApp());
+
 	let isPublicPage = $derived(
-		page.url.pathname === '/' ||
+		(!desktopApp && page.url.pathname === '/') ||
 			page.url.pathname === '/login' ||
 			page.url.pathname.startsWith('/offline') ||
 			page.url.pathname.startsWith('/setup')
@@ -177,7 +180,7 @@
 <ReloadPrompt />
 
 <div class="min-h-screen flex flex-col relative overflow-x-clip">
-	{#if !mounted || (isAuthenticated.value && isGuestRoute)}
+	{#if !mounted || (isAuthenticated.value && isGuestRoute) || (desktopApp && page.url.pathname === '/')}
 		<SplashScreen />
 	{:else}
 		<LoadingBar />
