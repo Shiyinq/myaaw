@@ -47,6 +47,16 @@ func main() {
 		WebUIVersion:             Version,
 	})
 
+	// app is assigned below; the open-external route only runs once the window
+	// (and therefore the app) exists.
+	var app *application.App
+	handler = withOpenExternal(handler, localOrigin, func(target string) error {
+		if app == nil {
+			return errors.New("desktop app is not ready")
+		}
+		return app.Browser.OpenURL(target)
+	})
+
 	httpServer := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -69,7 +79,7 @@ func main() {
 		iconBytes = appIconMacOS
 	}
 
-	app := application.New(application.Options{
+	app = application.New(application.Options{
 		Name:        "Myaaw",
 		Description: "Myaaw Desktop",
 		Icon:        iconBytes,
@@ -101,6 +111,9 @@ func main() {
 	appMenu.AddRole(application.WindowMenu)
 	app.Menu.Set(appMenu)
 
+	// EnableFileDrop stays off: Wails' native file drop lays an overlay over the
+	// WebView (macOS) that swallows OS drags and only reports file paths to Go,
+	// so the HTML5 drop events the chat composer uploads from never fire.
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "Myaaw",
@@ -110,7 +123,7 @@ func main() {
 		MinHeight:        600,
 		URL:              localOrigin + "/login",
 		JS:               fmt.Sprintf("window.__MYAAW_DESKTOP__ = true; window.__MYAAW_PLATFORM__ = %q;", runtime.GOOS),
-		EnableFileDrop:   true,
+		EnableFileDrop:   false,
 		BackgroundType:   application.BackgroundTypeSolid,
 		BackgroundColour: application.NewRGB(23, 29, 48),
 		Mac: application.MacWindow{

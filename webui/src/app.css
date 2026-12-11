@@ -1644,6 +1644,14 @@ html[data-desktop-macos='1'] [data-desktop-header] {
 }
 
 /*
+ * Full-screen overlays (e.g. the project preview) cover the hidden titlebar, so
+ * their header starts after the 78px traffic-light area instead of under it.
+ */
+html[data-desktop-macos='1'] [data-desktop-overlay-header] {
+	padding-left: 5.25rem;
+}
+
+/*
  * Hide visible scrollbars inside the left app sidebar (Bots, Studio, Classic,
  * Cockpit, Focus — compact & expanded) while keeping vertical scrolling intact,
  * matching MiniRail.

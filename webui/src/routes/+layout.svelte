@@ -27,6 +27,7 @@
 	import { modeForTheme } from '$lib/theme';
 	import { isDesktopApp } from '$lib/constants/api';
 	import { documentDescription, documentTitle } from '$lib/utils/pageTitle';
+	import { interceptExternalLinks } from '$lib/utils/openExternal';
 
 	interface Props {
 		data: { locale: string; desktop?: boolean };
@@ -113,7 +114,10 @@
 		if (!navigator.onLine) markOffline();
 		window.addEventListener('offline', markOffline);
 		window.addEventListener('online', markOnline);
+		// The desktop WebView ignores target="_blank"; hand those links to the OS.
+		const stopExternalLinks = isDesktopApp() ? interceptExternalLinks() : undefined;
 		return () => {
+			stopExternalLinks?.();
 			window.clearTimeout(badgeTimer);
 			window.removeEventListener('offline', markOffline);
 			window.removeEventListener('online', markOnline);

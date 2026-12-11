@@ -181,6 +181,18 @@
 		});
 	});
 
+	function hasFiles(event: DragEvent) {
+		return Array.from(event.dataTransfer?.types ?? []).includes('Files');
+	}
+
+	// The desktop WebView's runtime listens on <html> and forces dropEffect to
+	// "none" for file drags; claim the drag here so the composer stays a drop zone.
+	function acceptFileDrag(event: DragEvent) {
+		event.preventDefault();
+		event.stopPropagation();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+	}
+
 	function toggleMaximized() {
 		maximized = !maximized;
 		if (!maximized && textarea) {
@@ -199,16 +211,24 @@
 <div
 	role="group"
 	class={cn('mx-auto flex w-full max-w-4xl flex-col', maximized && 'min-h-0 flex-1')}
+	ondragenter={(event) => {
+		if (!hasFiles(event)) return;
+		acceptFileDrag(event);
+	}}
 	ondragover={(event) => {
-		event.preventDefault();
+		if (!hasFiles(event)) return;
+		acceptFileDrag(event);
 		dragOver = true;
 	}}
 	ondragleave={(event) => {
 		event.preventDefault();
+		const next = event.relatedTarget as Node | null;
+		if (next && event.currentTarget.contains(next)) return;
 		dragOver = false;
 	}}
 	ondrop={(event) => {
 		event.preventDefault();
+		event.stopPropagation();
 		dragOver = false;
 		onFilesDrop?.(event.dataTransfer?.files);
 	}}
@@ -227,8 +247,12 @@
 	{#if tray && showTray}
 		<div
 			class={cn(
-				'order-2 mb-2 rounded-2xl border bg-card shadow-sm terminal:rounded-none frost-card',
-				trayFullWidth ? 'w-full' : 'w-fit max-w-full'
+				// Inset by the attach/send button (size-11|12) plus the row gap so the
+				// tray lines up with the composer box instead of the + button.
+				'order-2 mb-2 ml-[3.125rem] rounded-2xl border bg-card shadow-sm terminal:rounded-none sm:ml-[3.5rem] frost-card',
+				trayFullWidth
+					? 'mr-[3.125rem] sm:mr-[3.5rem]'
+					: 'w-fit max-w-[calc(100%-6.25rem)] sm:max-w-[calc(100%-7rem)]'
 			)}
 		>
 			{@render tray()}
