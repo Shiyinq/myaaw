@@ -40,8 +40,8 @@ func (t *CustomTool) CallTool(arguments string, ctx *ToolsContext) string {
 	ctxTimeout, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctxTimeout, resolveCommand(t.command), cmdArgs...)
-	cmd.Env = getUserEnv()
+	cmd := exec.CommandContext(ctxTimeout, ResolveCommand(t.command), cmdArgs...)
+	cmd.Env = UserEnv()
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

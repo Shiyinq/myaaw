@@ -3,12 +3,18 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
+
+// userPathResolveTimeout bounds the login-shell probe so a slow .zshrc
+// (nvm, conda, plugin managers) cannot stall the first tool call.
+const userPathResolveTimeout = 5 * time.Second
 
 var (
 	userPath     string
@@ -43,7 +49,9 @@ func resolveUserPath() string {
 		// Use -ilc (interactive + login) to source .zshrc/.bashrc which often contain nvm/npx paths.
 		// cmd.Stdin = strings.NewReader("") prevents SIGTTIN (suspended tty input) hangs.
 		marker := "__MYAAW_PATH__"
-		cmd := exec.Command(shell, "-ilc", "echo "+marker+"=$PATH")
+		ctx, cancel := context.WithTimeout(context.Background(), userPathResolveTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, shell, "-ilc", "echo "+marker+"=$PATH")
 		cmd.Stdin = strings.NewReader("")
 
 		out, err := cmd.Output()
@@ -67,9 +75,11 @@ func resolveUserPath() string {
 	return userPath
 }
 
-// resolveCommand resolves a command name to its absolute path using the user's
-// full PATH. If the command is already an absolute path, it is returned as-is.
-func resolveCommand(command string) string {
+// ResolveCommand resolves a command name to its absolute path using the user's
+// full login-shell PATH. If the command is already an absolute path, it is
+// returned as-is, and an unresolvable name is returned unchanged so exec.Command
+// can report the usual error.
+func ResolveCommand(command string) string {
 	if filepath.IsAbs(command) {
 		return command
 	}
@@ -86,9 +96,11 @@ func resolveCommand(command string) string {
 	return command
 }
 
-// getUserEnv returns the current process environment with PATH patched
-// to include the user's full shell PATH.
-func getUserEnv() []string {
+// UserEnv returns the current process environment with PATH replaced by the
+// user's full login-shell PATH. Daemons started by launchd/systemd inherit a
+// minimal PATH, so tools that spawn shells, scripts, or CLIs must use this
+// instead of os.Environ() directly.
+func UserEnv() []string {
 	fullPath := resolveUserPath()
 	env := os.Environ()
 

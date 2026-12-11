@@ -221,9 +221,9 @@ func runSchemaCommand(command string, args []string) ([]byte, error) {
 	cmdArgs := append([]string{}, args...)
 	cmdArgs = append(cmdArgs, "--schema")
 
-	resolvedCmd := resolveCommand(command)
+	resolvedCmd := ResolveCommand(command)
 	cmd := exec.CommandContext(ctxTimeout, resolvedCmd, cmdArgs...)
-	cmd.Env = getUserEnv()
+	cmd.Env = UserEnv()
 	cmd.Stdin = strings.NewReader("")
 	return cmd.Output()
 }
@@ -246,13 +246,13 @@ func mcpWorkingDir() (string, error) {
 
 func startMCPServer(ms MCPServerConfig) {
 	// Build environment with user's full PATH
-	env := getUserEnv()
+	env := UserEnv()
 	for k, v := range ms.Env {
 		env = append(env, fmt.Sprintf("%s=%s", k, v))
 	}
 
 	// Resolve command to absolute path using user's PATH
-	resolvedCmd := resolveCommand(ms.Command)
+	resolvedCmd := ResolveCommand(ms.Command)
 	cmd := exec.Command(resolvedCmd, ms.Args...)
 	cmd.Env = env
 

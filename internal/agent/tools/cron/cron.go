@@ -254,16 +254,23 @@ func (t *CronTool) CallTool(arguments string, ctx *tools.ToolsContext) string {
 		return fmt.Sprintf("Unknown action: %s", action)
 	}
 
-	// Execute command
-	// Relies on 'myaaw' being in PATH or the current running binary
+	// Execute command. The current PATH wins (tests and direct CLI runs put a
+	// shim there); ResolveCommand falls back to the login-shell PATH, which a
+	// daemon does not inherit.
 	bin := "myaaw"
+	if resolved, err := exec.LookPath(bin); err == nil {
+		bin = resolved
+	} else {
+		bin = tools.ResolveCommand(bin)
+	}
 
 	cmd := exec.Command(bin, cmdArgs...)
 
-	// Fallback to finding executable if 'myaaw' not in path
+	// Fallback to the running binary if 'myaaw' cannot be resolved.
 	if _, err := exec.LookPath(bin); err != nil {
 		if exe, err := os.Executable(); err == nil {
 			if strings.Contains(exe, "myaaw") {
+				bin = exe
 				cmd = exec.Command(exe, cmdArgs...)
 			}
 		}
@@ -271,7 +278,7 @@ func (t *CronTool) CallTool(arguments string, ctx *tools.ToolsContext) string {
 
 	// Set the environment after the binary is chosen: reassigning cmd drops Env,
 	// and the child must resolve the same agent as the running server.
-	cmd.Env = tools.SetEnv(os.Environ(), "MYAAW_AGENT", agentdir.Active())
+	cmd.Env = tools.SetEnv(tools.UserEnv(), "MYAAW_AGENT", agentdir.Active())
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {
