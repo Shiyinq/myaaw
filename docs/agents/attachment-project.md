@@ -184,8 +184,9 @@ point or a known web build manifest is classified `source` and is **not** built.
 
 The language (Python, Go, Node, Rust, …) does not decide anything; detection is
 purely file-based. A backend API **never starts**: the preview only serves files.
-If a frontend exists it can render, but its API calls fail because (a) no backend
-process is running and (b) `connect-src 'none'` blocks `fetch`/XHR/WebSocket.
+If a frontend exists it can render, but calls to its API fail because (a) no
+backend process is running and (b) `connect-src` only allows the preview's own
+signed root.
 
 To preview a full-stack UI, produce a static build of the frontend and attach
 the output directory (`dist/`, `build/`, …). For a static-site generator (Hugo,
@@ -205,8 +206,9 @@ Svelte with a Node/Python/Go API follows the same rule:
 | Monorepo root (`frontend/` + `backend/`) | `source` | no preview; attach `frontend/` or its build output instead |
 
 Even when a frontend renders, API-backed features fail: there is no backend
-process and `connect-src 'none'` blocks `fetch`/XHR/WebSocket. A preview must
-contain its data statically (SSG/prerender, baked JSON) or use mock data.
+process and `connect-src` only allows the preview's own signed root. A preview
+must contain its data statically (SSG/prerender, baked JSON) or bundle the data
+as project files that it can fetch.
 
 For `source`, `GET /project/status` returns:
 
@@ -361,7 +363,8 @@ A tree larger than **500 files / 50 MB** is reported as `failed` with
 
 The preview route is the only endpoint that does not require a bearer token. It
 validates the token that is part of the path, resolves the virtual project root,
-and streams the requested file.
+and serves the requested file. HTML is read and rewritten so a small storage
+shim runs before the project's own scripts; everything else is streamed.
 
 - `/preview/:token` maps to `index.html`.
 - `/preview/:token/` also maps to `index.html`.
@@ -392,23 +395,37 @@ Serving rules:
   font-src http: https: data:;
   media-src http: https: data: blob:;
   worker-src http: https: blob:;
-  connect-src 'none';
+  connect-src http://127.0.0.1:16369/agents/default/project/preview/<token>/;
   frame-src 'none';
   form-action 'none'
   ```
 
   `'self'` is not used: in an opaque origin it matches no URL. Scheme sources
   (`http:` / `https:`) let the document load its own scripts, styles, images, and
-  linked webfonts. `connect-src 'none'` is deliberate and still blocks
-  `fetch`, XHR, WebSocket, and EventSource.
+  linked webfonts. `connect-src` is built per request from the scheme and host
+  plus this preview's signed route (the example port varies by deployment); a
+  path source ending in `/` matches by prefix, so only files under this preview
+  are reachable. If the host, scheme, or token is not safe to embed, the
+  directive falls back to `'none'`.
 
-- `Range` requests are supported, so media inside a static project can seek.
+- Before serving HTML, the handler inserts
+  `<script data-myaaw-preview-shim>` right after the first `<head>` opening tag
+  (falling back to `<html>` or the doctype, or the top of the file). The opaque
+  origin makes `localStorage`, `sessionStorage`, and `document.cookie` throw
+  `SecurityError`, which breaks stateful demos, so the shim installs in-memory
+  stand-ins for those three APIs. Nothing is written to disk, sent over the
+  network, or shared with the dashboard.
 
-`connect-src 'none'` is deliberate: a preview may run scripts, but it cannot
-call network APIs. Network-backed demos will show a blocked fetch in the browser
-console. Stylesheets, images, media, and webfonts may still load from http(s)
-origins (including Google Fonts) because asset loading is governed by
-`style-src`/`img-src`/`font-src`, not `connect-src`.
+- `Range` requests are supported for non-HTML files, so media inside a static
+  project can seek.
+
+`connect-src` is scoped rather than disabled: a preview may run scripts and
+`fetch` data files that ship with the project, but `fetch`/XHR/WebSocket/
+EventSource to any other origin is still blocked, so it cannot call network APIs
+or exfiltrate data. Network-backed demos against real APIs still show a blocked
+request in the browser console. Stylesheets, images, media, and webfonts may
+still load from http(s) origins (including Google Fonts) because asset loading
+is governed by `style-src`/`img-src`/`font-src`, not `connect-src`.
 
 ---
 
@@ -656,8 +673,11 @@ opaque origin and cannot:
 - call the control plane with the dashboard's session;
 - remove its own sandbox.
 
-The trade-off is that `localStorage`, cookies, and IndexedDB are unavailable
-inside a preview. A demo that persists state client-side will not work fully.
+IndexedDB is unavailable inside a preview. The injected storage shim keeps
+`localStorage`, `sessionStorage`, and `document.cookie` usable, but only in
+memory: their contents live for the page lifetime, are not shared with the
+dashboard, and do not survive a reload. A demo that persists state client-side
+will reset.
 
 Because the origin is opaque, a Vite build's `type="module"` script and
 `crossorigin` stylesheet are cross-origin requests from the browser's point of
@@ -711,8 +731,9 @@ drawer shows the reason instead of a preview.
 | Empty iframe, console shows `blocked by CORS policy` from origin `null` | The preview response is missing `Access-Control-Allow-Origin`. Rebuild/restart so the handler sends it. |
 | Assets 404 after upgrading from an older build | The cache schema changed. Delete `<agent>/cache/projects` or let the new build write a `-v2` entry. |
 | Preview iframe is blank | Open the same signed URL directly; check CSP, CORS, and the browser console |
-| `fetch()` inside the preview fails | `connect-src 'none'` is intentional |
-| `localStorage` throws inside the preview | The iframe has no `allow-same-origin` |
+| `fetch()` inside the preview fails | `connect-src` only allows this preview's signed root; calls to other origins are blocked by design |
+| Preview state resets on reload | `localStorage`, `sessionStorage`, and cookies are in-memory shims; nothing persists |
+| `localStorage` throws inside the preview | The control plane predates the storage shim — rebuild and `myaaw api restart` |
 | Preview returns `401` after being idle | The 15-minute token expired; reopen the drawer to sign again |
 | Build always restarts | The project tree changed (mtime/content), invalidating the cache hash |
 
