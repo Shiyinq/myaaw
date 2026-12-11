@@ -441,8 +441,16 @@ func TestRouterProjectPreview(t *testing.T) {
 	if resp.StatusCode != fiber.StatusOK || !strings.Contains(string(body), "preview") {
 		t.Fatalf("preview status = %d, body = %s", resp.StatusCode, body)
 	}
-	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") || !strings.Contains(csp, "connect-src 'none'") {
+	// connect-src is pinned to this preview's signed root, never a wildcard.
+	previewRoot := strings.TrimSuffix(status.URL, "index.html")
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") ||
+		!strings.Contains(csp, "connect-src http://") || !strings.Contains(csp, previewRoot+";") ||
+		strings.Contains(csp, "connect-src *") || strings.Contains(csp, "allow-same-origin") {
 		t.Fatalf("csp = %q", csp)
+	}
+	// The opaque-origin storage shim runs before the project's own markup.
+	if !strings.HasPrefix(string(body), "<script data-myaaw-preview-shim>") || !strings.HasSuffix(string(body), "<h1>preview</h1>") {
+		t.Fatalf("preview body = %s", body)
 	}
 	if allowOrigin := resp.Header.Get("Access-Control-Allow-Origin"); allowOrigin != "*" {
 		t.Fatalf("access-control-allow-origin = %q", allowOrigin)
