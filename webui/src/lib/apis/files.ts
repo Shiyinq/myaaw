@@ -1,7 +1,6 @@
 import { getRequestBase } from '$lib/constants';
-import { accessToken } from '$lib/stores/accessToken.svelte';
-import { ensureSigned, mediaFallbackAllowed, signedSuffix } from '$lib/stores/mediaSign.svelte';
-import { agentPath, client } from './client';
+import { signedSuffix } from '$lib/stores/mediaSign.svelte';
+import { agentPath, client, request, toApiError } from './client';
 import type { FileContent, FileListResponse, OKResponse, SearchResponse } from '$lib/types';
 
 /**
@@ -71,8 +70,8 @@ export const files = {
 	},
 	/**
 	 * URL for the raw bytes. Media elements cannot send an Authorization header,
-	 * so a short-lived per-path signature is used when /fs/sign has answered;
-	 * the session token remains only as the cold-cache fallback.
+	 * so a short-lived per-path signature is used once /fs/sign has answered;
+	 * never exposes the session access token in the URL.
 	 */
 	rawUrl: (
 		agent: string,
@@ -86,20 +85,25 @@ export const files = {
 		if (suffix) {
 			return `${getRequestBase()}${agentPath(agent, `/fs/raw?${query.toString()}&${suffix}`)}`;
 		}
-		// While signing is still in flight, render a blank data URL: it issues no
-		// request and never exposes the session token. The reactive cache then swaps
-		// in the signed URL once /fs/sign answers.
-		if (!mediaFallbackAllowed(agent)) return 'data:,';
-		if (convId) query.set('conversation_id', convId);
-		if (accessToken.value) query.set('token', accessToken.value);
-		return `${getRequestBase()}${agentPath(agent, `/fs/raw?${query.toString()}`)}`;
+		// While signing is pending or unavailable, render a blank data URL so
+		// no unauthenticated request is issued and the session token never travels in URLs.
+		return 'data:,';
 	},
 	download: async (agent: string, path: string, conversationId = '') => {
-		await ensureSigned(agent, [path], conversationId);
-		await saveUrl(
-			files.rawUrl(agent, path, { download: true, conversationId }),
-			path.split('/').pop() || 'download'
-		);
+		const query = new URLSearchParams({ path, download: '1' });
+		if (conversationId) query.set('conversation_id', conversationId);
+		const response = await request(agentPath(agent, `/fs/raw?${query.toString()}`));
+		if (!response.ok) {
+			throw await toApiError(response);
+		}
+		const objectUrl = URL.createObjectURL(await response.blob());
+		const anchor = document.createElement('a');
+		anchor.href = objectUrl;
+		anchor.download = path.split('/').pop() || 'download';
+		document.body.append(anchor);
+		anchor.click();
+		anchor.remove();
+		setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 	},
 	downloadUrl: saveUrl
 };

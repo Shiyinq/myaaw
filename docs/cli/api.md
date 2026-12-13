@@ -61,8 +61,12 @@ myaaw api restart --allowed-origins https://panel.example.com
 
 The flag is passed on to the daemon (`myaaw api run ... --allowed-origins ...`),
 because daemon units carry no environment. An exported `ALLOWED_ORIGINS` is
-forwarded for `api start` too, and `api run` reads it directly. Use
-`ALLOWED_ORIGINS=*` only for local development.
+forwarded for `api start` too, and `api run` reads it directly. Avoid
+`ALLOWED_ORIGINS=*` when you want persistent browser sessions: wildcard `*`
+disables CORS `AllowCredentials`, preventing cross-origin `myaaw_refresh` cookie
+requests. For nginx, Cloudflare, ngrok, or Tailscale deployments, prefer the
+same-origin `/api` proxy and configure `MYAAW_TRUSTED_PROXIES` (default
+`127.0.0.1/32,::1/128`); see the [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md).
 
 ## `api run` (and bare `api`)
 
@@ -95,7 +99,7 @@ Stops the `myaaw-api` daemon and removes its PID file. It is safe to run when th
 
 ## `api restart`
 
-Stops the daemon, waits one second, then starts it again with the same port. Use it after changing control plane credentials or rebuilding the binary. `--terminal` is not sticky: it is recorded only when you pass it, so `myaaw api restart` also revokes web terminal access.
+Stops the daemon, waits one second, then starts it again with the same port. Use it after rebuilding the binary or changing flags. Active web and desktop logins **survive `myaaw api restart`** via the `HttpOnly` `myaaw_refresh` cookie backed by `~/.myaaw/controlplane/controlplane.db` (clients automatically refresh their short-lived in-memory access tokens once the API is back online). `--terminal` is not sticky: it is recorded only when you pass it, so `myaaw api restart` also revokes web terminal access.
 
 ## `api status`
 
@@ -130,13 +134,15 @@ myaaw api restart
 - **Loopback by default.** `--host` defaults to `127.0.0.1`, so the control plane is only reachable from the same machine. Expose it with a tunnel or SSH rather than binding `0.0.0.0` directly; see [Remote WebUI Connection](../webui/remote-connection.md).
 - **Port must match.** `start`, `stop`, `restart`, and `status` each read `--port` independently. Use the same value you started with, otherwise `status` reports the wrong endpoint.
 - **Agents must be running.** Chat is proxied, so the selected agent needs its own `myaaw server --agent <name> start`.
-- **Authentication is not optional.** Credentials live in `~/.myaaw/controlplane/controlplane.db` (bcrypt hash, never plaintext) and clients send `Authorization: Bearer <token>`.
+- **Authentication is not optional.** Credentials and persistent login/refresh records live in `~/.myaaw/controlplane/controlplane.db` (bcrypt password hash and SHA-256 refresh token hashes, never plaintext). Clients send `Authorization: Bearer <token>` on API calls; web and desktop clients stay signed in across `myaaw api restart` via the rotated `HttpOnly` `myaaw_refresh` cookie.
+- **Trusted proxies (`MYAAW_TRUSTED_PROXIES`).** Defaults to `127.0.0.1/32,::1/128`. Only proxies in this list are trusted for `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto` (used for login IP attribution, rate limiting, and cookie `Secure` flags). Never set `0.0.0.0/0`. See [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md) and [Control Plane API — Authentication](../api/control-plane.md#3-authentication) for `MYAAW_AUTH_*` tuning variables.
 - **`--terminal` is a host credential.** Whoever can log into the dashboard can run anything as the user that started the daemon. Leave it off unless the control plane stays on loopback.
 - **Daemon ports are independent.** The control plane on `16369` and agent servers on `26369`, `26370`, ... are separate processes with separate logs.
 
 ## Related
 
 - [Control Plane API guide](../api/control-plane.md)
+- [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md)
 - [Web Terminal](../api/terminal.md)
 - [WebUI Command](webui.md)
 - [Remote WebUI Connection](../webui/remote-connection.md)

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"net/url"
 	"strings"
 
 	"myaaw/internal/services/controlplane/service"
@@ -8,20 +9,24 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-// RequireAuth validates the bearer token issued by POST /auth/login.
+// RequireAuth validates the bearer token issued by POST /auth/login or POST /auth/refresh.
+// Subresource routes (/agents/:name/fs/raw, /groups/:id/uploads/:msgId/:file, and
+// /agents/:name/project/preview/:token/...) may instead authenticate via short-lived
+// HMAC-signed parameters. Raw bearer tokens in URL query strings (?token=) are not accepted.
 func RequireAuth(auth *service.AuthService) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		token := BearerToken(c)
 		if token == "" {
-			// Media elements cannot send a header; accept a valid per-path signature
-			// instead of a bearer token for GET /fs/raw.
 			if mediaSignatureAllowed(c, auth) {
+				return c.Next()
+			}
+			if groupUploadSignatureAllowed(c, auth) {
 				return c.Next()
 			}
 			if projectPreviewAllowed(c, auth) {
 				return c.Next()
 			}
-			if isRawMediaPath(c) && (c.Query("exp") != "" || c.Query("sig") != "") {
+			if (isRawMediaPath(c) || isGroupUploadPath(c)) && (c.Query("exp") != "" || c.Query("sig") != "") {
 				return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
 					"error": "invalid or expired media signature",
 				})
@@ -30,10 +35,13 @@ func RequireAuth(auth *service.AuthService) fiber.Handler {
 				"error": "missing bearer token",
 			})
 		}
-		if token != "" && auth.Validate(token) {
+		if auth.Validate(token) {
 			return c.Next()
 		}
 		if mediaSignatureAllowed(c, auth) {
+			return c.Next()
+		}
+		if groupUploadSignatureAllowed(c, auth) {
 			return c.Next()
 		}
 		if projectPreviewAllowed(c, auth) {
@@ -61,11 +69,40 @@ func mediaSignatureAllowed(c fiber.Ctx, auth *service.AuthService) bool {
 		return false
 	}
 	parts := strings.Split(strings.Trim(c.Path(), "/"), "/")
-	scopeKey := parts[1]
+	agentName, err := url.PathUnescape(parts[1])
+	if err != nil {
+		return false
+	}
+	scopeKey := agentName
 	if convID := strings.TrimSpace(c.Query("conversation_id")); convID != "" {
 		scopeKey = scopeKey + ":" + convID
 	}
 	return auth.ValidateMediaSignature(scopeKey, c.Query("path"), c.Query("exp"), c.Query("sig"))
+}
+
+// isGroupUploadPath reports whether the request targets GET /groups/:id/uploads/:msgId/:file.
+func isGroupUploadPath(c fiber.Ctx) bool {
+	if c.Method() != fiber.MethodGet {
+		return false
+	}
+	parts := strings.Split(strings.Trim(c.Path(), "/"), "/")
+	return len(parts) == 5 && parts[0] == "groups" && parts[2] == "uploads"
+}
+
+// groupUploadSignatureAllowed accepts a per-upload HMAC signature on GET
+// /groups/:id/uploads/:msgId/:file, so media elements can load without a bearer token.
+func groupUploadSignatureAllowed(c fiber.Ctx, auth *service.AuthService) bool {
+	if !isGroupUploadPath(c) {
+		return false
+	}
+	parts := strings.Split(strings.Trim(c.Path(), "/"), "/")
+	groupID, err1 := url.PathUnescape(parts[1])
+	msgID, err2 := url.PathUnescape(parts[3])
+	file, err3 := url.PathUnescape(parts[4])
+	if err1 != nil || err2 != nil || err3 != nil {
+		return false
+	}
+	return auth.ValidateGroupUploadSignature(groupID, msgID, file, c.Query("exp"), c.Query("sig"))
 }
 
 // projectPreviewAllowed accepts a signed preview token in the path on GET
@@ -83,14 +120,11 @@ func projectPreviewAllowed(c fiber.Ctx, auth *service.AuthService) bool {
 	return ok
 }
 
+// BearerToken extracts the bearer token exclusively from the Authorization header.
 func BearerToken(c fiber.Ctx) string {
 	header := strings.TrimSpace(c.Get("Authorization"))
 	if header == "" {
-		// Subresources (<img>, <video>, <iframe>, <a download>) cannot send an
-		// Authorization header, so the file endpoints accept the session token as
-		// a query parameter. The token is a 24-hour local session, and these
-		// requests never become history entries.
-		return strings.TrimSpace(c.Query("token"))
+		return ""
 	}
 
 	// Swagger UI's apiKey auth sends the raw value. Accept both forms so the

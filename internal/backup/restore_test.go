@@ -302,6 +302,10 @@ func TestRestoreGlobalArchive(t *testing.T) {
 	if err := restoredDB.QueryRow(`SELECT name FROM groups WHERE id = 'grp-1'`).Scan(&groupName); err != nil || groupName != "Council" {
 		t.Fatalf("restored group = (%q, %v), want Council", groupName, err)
 	}
+	var rtCount int
+	if err := restoredDB.QueryRow(`SELECT COUNT(*) FROM auth_refresh_tokens`).Scan(&rtCount); err != nil || rtCount != 0 {
+		t.Fatalf("restored auth_refresh_tokens count = %d, err = %v, want 0 (stale tokens must not revive)", rtCount, err)
+	}
 }
 
 func TestRestoreGlobalNoSecretsPreservesSettingsAndGroups(t *testing.T) {

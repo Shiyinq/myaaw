@@ -25,23 +25,23 @@ func NewApp() (*fiber.App, error) {
 }
 
 func newApp(version string) (*fiber.App, error) {
-	app, _, _, _, _, err := newAppWithServices(version)
+	app, _, _, _, _, _, err := newAppWithServices(version)
 	return app, err
 }
 
-func newAppWithServices(version string) (*fiber.App, *service.GroupService, *service.RuntimeManageService, *service.ConfigService, *service.CockpitService, error) {
+func newAppWithServices(version string) (*fiber.App, *service.AuthService, *service.GroupService, *service.RuntimeManageService, *service.ConfigService, *service.CockpitService, error) {
 	if err := agentdir.EnsureLayout(); err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 
 	cpdb, err := service.OpenControlPlaneDB()
 	if err != nil {
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	auth, err := service.NewAuthServiceWithDB(cpdb)
 	if err != nil {
 		_ = cpdb.Close()
-		return nil, nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	agents := service.NewAgentService()
 	proxy := service.NewProxyService(agents)
@@ -92,6 +92,8 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 		Title:        "Myaaw Control Plane API",
 	}))
 	app.Post("/auth/login", h.Login)
+	app.Post("/auth/refresh", h.Refresh)
+	app.Post("/auth/logout", h.Logout)
 
 	app.Use(cpMiddleware.RequireAuth(auth))
 
@@ -100,7 +102,10 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 	})
 
 	app.Get("/auth/me", h.Me)
-	app.Post("/auth/logout", h.Logout)
+	app.Get("/auth/logins", h.ListLogins)
+	app.Get("/auth/logins/:id", h.GetLogin)
+	app.Delete("/auth/logins/:id", h.LogoutLogin)
+	app.Post("/auth/logout-all", h.LogoutAll)
 	app.Post("/auth/change-password", h.ChangePassword)
 	app.Put("/auth/username", h.ChangeUsername)
 
@@ -298,6 +303,7 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 	app.Post("/groups/:id/stop", h.StopGroupRun)
 	app.Post("/groups/:id/continue", h.ContinueGroupRun)
 	app.Get("/groups/:id/attachments", h.ListGroupAttachments)
+	app.Post("/groups/:id/uploads/sign", h.SignGroupUploads)
 	app.Get("/groups/:id/uploads/:msgId/:file", h.DownloadGroupUpload)
 	app.Get("/groups/:id/stream", h.StreamGroup)
 
@@ -326,16 +332,17 @@ func newAppWithServices(version string) (*fiber.App, *service.GroupService, *ser
 	app.Post("/cockpit/kanban/cards/:cardId/dispatch", h.DispatchKanbanCard)
 	app.Post("/cockpit/kanban/cards/:cardId/stop", h.StopKanbanCard)
 
-	return app, groupsSvc, runtimeMgr, configSvc, cockpitSvc, nil
+	return app, auth, groupsSvc, runtimeMgr, configSvc, cockpitSvc, nil
 }
 
 func Run(addr, version string) error {
-	app, groupsSvc, runtimeMgr, configSvc, cockpitSvc, err := newAppWithServices(version)
+	app, auth, groupsSvc, runtimeMgr, configSvc, cockpitSvc, err := newAppWithServices(version)
 	if err != nil {
 		return err
 	}
 	bridgeCtx, cancelBridge := context.WithCancel(context.Background())
 	defer cancelBridge()
+	auth.StartMaintenance(bridgeCtx)
 	groupsSvc.StartEventBridge(bridgeCtx)
 	cockpitSvc.StartDispatcher(bridgeCtx)
 	runtimeMgr.Warmup(bridgeCtx)
@@ -349,17 +356,28 @@ func Run(addr, version string) error {
 func corsConfig() cors.Config {
 	cfg := cors.Config{
 		AllowMethods: []string{"GET", "POST", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"},
-		AllowHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization"},
+		AllowHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Myaaw-Client", "X-Myaaw-Device"},
 	}
 
 	raw := strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS"))
 	switch {
 	case raw == "*":
 		cfg.AllowOrigins = []string{"*"}
+		cfg.AllowCredentials = false
 	case raw != "":
-		cfg.AllowOrigins = utils.ParseAllowedOrigins(raw)
+		origins := utils.ParseAllowedOrigins(raw)
+		cfg.AllowOrigins = origins
+		hasWildcard := false
+		for _, o := range origins {
+			if o == "*" {
+				hasWildcard = true
+				break
+			}
+		}
+		cfg.AllowCredentials = !hasWildcard
 	default:
 		cfg.AllowOriginsFunc = utils.IsLoopbackOrigin
+		cfg.AllowCredentials = true
 	}
 	return cfg
 }

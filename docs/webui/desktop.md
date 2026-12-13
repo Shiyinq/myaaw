@@ -29,8 +29,12 @@ For the full list of Myaaw's `MEOW` (`6369`) default ports across WebUI, Control
 
 Key design points:
 
-- **Deterministic loopback origin (`http://127.0.0.1:36369`):** At startup, the desktop app binds a loopback-only HTTP server on port `36369` (falling back through `36370–36379` if busy). Keeping a fixed loopback origin preserves `localStorage` (saved connections, theme, and session state) across app restarts while avoiding custom-scheme WebView limitations (such as macOS `WKURLSchemeHandler` dropping `POST`/`PUT` request bodies).
-- **Zero-CORS remote connections:** When you connect to a remote control plane URL in Myaaw Desktop, requests are routed through the same-origin local Go proxy (`/_webui/proxy/<scheme>/<host>/...`). Because the outbound call is made by Go rather than the browser engine, you do **not** need to configure `ALLOWED_ORIGINS` on the remote control plane. Cross-origin requests from other browser tabs to `/_webui/proxy/...` are rejected with `403 Forbidden`.
+- **Deterministic loopback origin (`http://127.0.0.1:36369`):** At startup, the desktop app binds a loopback-only HTTP server on port `36369` (falling back through `36370–36379` if busy, then an ephemeral port `127.0.0.1:0`). Keeping a fixed loopback origin preserves both the OS WebView's persistent cookie jar (`HttpOnly` `myaaw_refresh` cookies across macOS `WKWebView` `defaultDataStore`, Windows `WebView2` `%APPDATA%` user data directory, and Linux `WebKitGTK` persistent cookie storage) and `localStorage` (saved connections and UI preferences) across app restarts, while avoiding custom-scheme WebView limitations (such as macOS `WKURLSchemeHandler` dropping `POST`/`PUT` request bodies).
+- **Zero-CORS remote connections & per-host cookie isolation:** When you connect to a remote control plane URL in Myaaw Desktop, requests are routed through the same-origin local Go proxy (`/_webui/proxy/<scheme>/<host>/...`). Because the outbound call is made by Go rather than the browser engine, you do **not** need to configure `ALLOWED_ORIGINS` on the remote control plane. Cross-origin requests from other browser tabs to `/_webui/proxy/...` are rejected with `403 Forbidden`. To prevent cookies from leaking across servers sharing `http://127.0.0.1:36369`, `internal/webuiserver` rewrites every upstream `Set-Cookie` header to be host-only (stripping `Domain`) with an isolated `Path`:
+  - Local control plane (`/api/*`): rewritten to `Path=/api/`.
+  - Remote control planes (`/_webui/proxy/<scheme>/<host>/...`): rewritten to `Path=/_webui/proxy/<scheme>/<host>/`.
+  - Because the local desktop listener serves plain HTTP on loopback, `webuiserver` also strips the `Secure` cookie attribute on HTTP loopback responses so `WKWebView` / `WebView2` / `WebKitGTK` store and resend the refresh cookie when talking to HTTPS remote servers.
+- **Desktop client & device identity headers:** On every proxied request, `desktop/main.go` passes the machine hostname (from `os.Hostname()`, with any trailing `.local` mDNS suffix and control characters stripped, capped at 64 characters) into `webuiserver.Options{Desktop: true, DeviceName: ...}`. `webuiserver` overwrites `X-Myaaw-Client: desktop` and `X-Myaaw-Device: <hostname>` before forwarding to the control plane, so desktop logins remain independent from web logins and show your computer name in **Profile → Manage logins** (`/app/profile?logins=1`).
 - **Isolated Go module (`desktop/go.mod`):** Wails v3 and its platform GUI/CGO dependencies live in a separate submodule (`myaaw/desktop`), keeping the headless `myaaw` CLI binary free of GTK/WebKit/AppKit dependencies.
 - **No Node.js runtime:** Neither Myaaw Desktop nor `myaaw webui` requires Node.js on the user's machine.
 
@@ -40,7 +44,7 @@ Wails v3 supports zero-port asset loading (`wails://`) when the frontend communi
 
 1. **1:1 shared web codebase:** The desktop app embeds the exact same `webui/` build as the Web/PWA dashboard, which relies on standard HTTP `fetch()`, multipart file uploads, chunked SSE chat/event streams, PTY terminal streams, and HTTP `Range` (`206 Partial Content`) video previews.
 2. **macOS `WKURLSchemeHandler` limitations:** Apple's `WKWebView` drops `POST`/`PUT` request bodies sent via `fetch()` to custom URL schemes (`wails://`) and treats custom schemes as opaque origins (`Origin: null`), which breaks standard REST and upload requests unless every API call is rewritten onto custom IPC bridges.
-3. **Persistent storage:** Using a deterministic loopback port (`36369`, falling back to `36370–36379`) keeps the browser origin stable so `localStorage` (saved connections, theme, and auth state) persists across restarts.
+3. **Persistent storage & cookies:** Using a deterministic loopback port (`36369`, falling back to `36370–36379`) keeps the WebView origin stable so persistent `HttpOnly` refresh cookies (`myaaw_refresh`) and `localStorage` (saved connections and UI preferences) survive quit/relaunch and `myaaw api restart`.
 4. **Loopback-only scope:** The listener binds strictly to `127.0.0.1` (unreachable from LAN/external interfaces), shuts down automatically when the app exits, and rejects cross-origin requests to `/_webui/proxy/...` with `403 Forbidden`.
 
 ---
@@ -162,6 +166,6 @@ Platform packaging scripts can also be invoked directly after `make webui-build 
   WEBKIT_DISABLE_DMABUF_RENDERER=1 myaaw-desktop
   ```
 - **Local port `36369` is already in use:**
-  Myaaw Desktop automatically tries ports `36369` through `36379` on `127.0.0.1` (and falls back to an ephemeral port if all are occupied). Note that switching to a different fallback port uses a separate `localStorage` origin for that session.
+  Myaaw Desktop automatically tries ports `36369` through `36379` on `127.0.0.1` (and falls back to an ephemeral port if all are occupied). Note that switching to a different fallback port changes the loopback origin, so cookies (`myaaw_refresh`) and `localStorage` from port `36369` will not be sent for that session and you will be prompted to sign in on the new port.
 - **WebUI browser version:**
   The browser/PWA version remains fully supported via `myaaw webui start` (or `myaaw webui run --dir webui/build --port 6369` during local development) and requires no Node.js runtime.

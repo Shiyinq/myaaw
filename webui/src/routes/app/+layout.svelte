@@ -495,6 +495,22 @@
 			icon: UserRound
 		},
 		{
+			href: '/app/profile?logins=1',
+			label: 'myaaw.security.title',
+			description: 'myaaw.security.subtitle',
+			icon: ShieldCheck,
+			aliases: [
+				'security',
+				'keamanan',
+				'login',
+				'logins',
+				'sessions',
+				'sesi',
+				'devices',
+				'perangkat'
+			]
+		},
+		{
 			href: '/app/settings',
 			label: 'myaaw.nav.settings',
 			description: 'myaaw.settings.subtitle',

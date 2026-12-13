@@ -7,8 +7,11 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"runtime"
+	"strings"
 	"time"
+	"unicode"
 
 	"myaaw/internal/ports"
 	"myaaw/internal/webuiserver"
@@ -20,9 +23,11 @@ import (
 var Version = "dev"
 
 // listenDesktopLoopback binds a deterministic loopback port so the desktop
-// WebView keeps a stable origin (preserving localStorage/session across
-// launches) while serving everything over real same-origin HTTP/TCP (avoiding
-// macOS WKURLSchemeHandler POST body drops and opaque `wails://` origins).
+// WebView keeps a stable origin (preserving HttpOnly refresh cookies and
+// localStorage across launches on macOS WKWebView defaultDataStore, Windows
+// WebView2 %APPDATA% user data dir, and Linux WebKitGTK persistent storage)
+// while serving everything over real same-origin HTTP/TCP (avoiding macOS
+// WKURLSchemeHandler POST body drops and opaque `wails://` origins).
 func listenDesktopLoopback() (net.Listener, error) {
 	for port := ports.DesktopBase; port <= ports.DesktopMax; port++ {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -31,6 +36,30 @@ func listenDesktopLoopback() (net.Listener, error) {
 		}
 	}
 	return net.Listen("tcp", "127.0.0.1:0")
+}
+
+func desktopDeviceName() string {
+	host, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return formatDesktopDeviceName(host)
+}
+
+func formatDesktopDeviceName(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range raw {
+		if !unicode.IsControl(r) {
+			b.WriteRune(r)
+		}
+	}
+	name := strings.TrimSpace(b.String())
+	const mdnsSuffix = ".local"
+	if len(name) >= len(mdnsSuffix) && strings.EqualFold(name[len(name)-len(mdnsSuffix):], mdnsSuffix) {
+		name = name[:len(name)-len(mdnsSuffix)]
+	}
+	return webuiserver.SanitizeDeviceName(name)
 }
 
 func main() {
@@ -43,6 +72,7 @@ func main() {
 	handler := webuiserver.NewHandler(webuiserver.Options{
 		Assets:                   webAssetsFS(),
 		Desktop:                  true,
+		DeviceName:               desktopDeviceName(),
 		EnableDynamicRemoteProxy: true,
 		WebUIVersion:             Version,
 	})

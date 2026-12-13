@@ -1,6 +1,7 @@
 package service
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -108,5 +109,66 @@ func TestOpenControlPlaneDBSchemaPermsCascadeAndConcurrency(t *testing.T) {
 	close(errCh)
 	for err := range errCh {
 		t.Fatalf("concurrent write error: %v", err)
+	}
+}
+
+func TestControlPlaneDBV13FreshAndIncrementalMigration(t *testing.T) {
+	// Fresh DB has auth_logins + auth_refresh_tokens with ON DELETE CASCADE.
+	freshPath := filepath.Join(t.TempDir(), "fresh.db")
+	fresh, err := OpenControlPlaneDBAt(freshPath)
+	if err != nil {
+		t.Fatalf("OpenControlPlaneDBAt(fresh): %v", err)
+	}
+	defer fresh.Close()
+
+	if _, err := fresh.DB().Exec(`
+		INSERT INTO auth_logins (id, account_id, client, created_at, last_seen_at, expires_at, absolute_expires_at)
+		VALUES ('lg_test1', 1, 'web', 100, 100, 200, 300)`); err != nil {
+		t.Fatalf("insert auth_logins: %v", err)
+	}
+	if _, err := fresh.DB().Exec(`
+		INSERT INTO auth_refresh_tokens (token_hash, login_id, created_at, expires_at)
+		VALUES ('hash1', 'lg_test1', 100, 200)`); err != nil {
+		t.Fatalf("insert auth_refresh_tokens: %v", err)
+	}
+	if _, err := fresh.DB().Exec(`DELETE FROM auth_logins WHERE id = 'lg_test1'`); err != nil {
+		t.Fatalf("delete auth_logins: %v", err)
+	}
+	var tokenCount int
+	if err := fresh.DB().QueryRow(`SELECT COUNT(*) FROM auth_refresh_tokens`).Scan(&tokenCount); err != nil || tokenCount != 0 {
+		t.Fatalf("cascade delete failed: count=%d err=%v", tokenCount, err)
+	}
+
+	// Incremental migration from v12 -> v13.
+	incPath := filepath.Join(t.TempDir(), "v12.db")
+	raw, err := sql.Open("sqlite3", incPath)
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	for _, stmt := range controlPlaneSchemaV1 {
+		if _, err := raw.Exec(stmt); err != nil {
+			t.Fatalf("seed v1 table: %v", err)
+		}
+	}
+	if _, err := raw.Exec(`PRAGMA user_version = 12`); err != nil {
+		t.Fatalf("set user_version 12: %v", err)
+	}
+	_ = raw.Close()
+
+	upgraded, err := OpenControlPlaneDBAt(incPath)
+	if err != nil {
+		t.Fatalf("OpenControlPlaneDBAt(v12): %v", err)
+	}
+	defer upgraded.Close()
+
+	var version int
+	if err := upgraded.DB().QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 13 {
+		t.Fatalf("upgraded user_version = %d, err = %v, want 13", version, err)
+	}
+	for _, tbl := range []string{"auth_logins", "auth_refresh_tokens"} {
+		var name string
+		if err := upgraded.DB().QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, tbl).Scan(&name); err != nil || name != tbl {
+			t.Fatalf("table %s missing after v12->v13 migration: err=%v", tbl, err)
+		}
 	}
 }

@@ -7,19 +7,22 @@
 	import { page } from '$app/state';
 	import {
 		isAuthenticated,
+		authStatus,
 		authStore,
 		isInitialDataLoaded,
-		accessToken,
 		settingsStore
 	} from '$lib/stores';
 	import { applyPreferences, preferences } from '$lib/stores/preferences.svelte';
 	import { locale, type Locale } from '$lib/i18n';
 	import { useTranslation } from '$lib/i18n/useTranslation';
-	import { Wifi, WifiOff } from 'lucide-svelte';
+	import { RefreshCw, Wifi, WifiOff } from 'lucide-svelte';
 	import { ModeWatcher, setMode, theme, userPrefersMode } from 'mode-watcher';
 	import { Toaster } from '$lib/components/ui/sonner';
+	import { Button } from '$lib/components/ui/button';
 	import LoadingBar from '$lib/components/LoadingBar.svelte';
 	import SplashScreen from '$lib/components/SplashScreen.svelte';
+	import Myaaw from '$lib/components/common/Myaaw.svelte';
+	import Logo from '$lib/components/common/Logo.svelte';
 	import SEO from '$lib/components/common/SEO.svelte';
 	import { logger } from '$lib/utils/logger';
 
@@ -59,11 +62,38 @@
 	});
 
 	let mounted = $state(false);
+	let bootRetrying = $state(false);
 	let connectionStatus = $state<'offline' | 'restored' | null>(null);
 
 	let badgeTimer: number | undefined;
+	let bootRetryTimer: number | undefined;
+	let bootRetryAttempt = 0;
 	let previousBadgePreference = untrack(() => preferences.value.showConnectionBadge);
 	let previousBadgePreview = 0;
+
+	function clearBootRetryTimer() {
+		window.clearTimeout(bootRetryTimer);
+		bootRetryTimer = undefined;
+	}
+
+	async function runBootstrap(manual = false) {
+		clearBootRetryTimer();
+		if (manual) bootRetrying = true;
+		try {
+			const outcome = await authStore.bootstrapSession();
+			if (outcome === 'error' && !isPublicPage) {
+				bootRetryAttempt += 1;
+				const delay = Math.min(Math.round(2000 * 1.5 ** (bootRetryAttempt - 1)), 8000);
+				bootRetryTimer = window.setTimeout(() => {
+					void runBootstrap(false);
+				}, delay);
+			} else if (outcome !== 'error') {
+				bootRetryAttempt = 0;
+			}
+		} finally {
+			if (manual) bootRetrying = false;
+		}
+	}
 
 	function showConnectionBadge(status: 'offline' | 'restored', temporary = false) {
 		window.clearTimeout(badgeTimer);
@@ -88,10 +118,6 @@
 	});
 
 	onMount(() => {
-		if (accessToken.isExpired) {
-			accessToken.clear();
-			isAuthenticated.set(false);
-		}
 		mounted = true;
 
 		document.documentElement.removeAttribute('data-booting');
@@ -105,11 +131,16 @@
 			}, 180);
 		}
 
+		void runBootstrap(false);
+
 		const markOffline = () => {
 			if (preferences.value.showConnectionBadge) showConnectionBadge('offline');
 		};
 		const markOnline = () => {
 			if (preferences.value.showConnectionBadge) showConnectionBadge('restored', true);
+			if (!authStatus.ready && authStatus.bootError) {
+				void runBootstrap(false);
+			}
 		};
 		if (!navigator.onLine) markOffline();
 		window.addEventListener('offline', markOffline);
@@ -118,6 +149,7 @@
 		const stopExternalLinks = isDesktopApp() ? interceptExternalLinks() : undefined;
 		return () => {
 			stopExternalLinks?.();
+			clearBootRetryTimer();
 			window.clearTimeout(badgeTimer);
 			window.removeEventListener('offline', markOffline);
 			window.removeEventListener('online', markOnline);
@@ -131,6 +163,10 @@
 			page.url.pathname === '/login' ||
 			page.url.pathname.startsWith('/offline') ||
 			page.url.pathname.startsWith('/setup')
+	);
+
+	let skipBootGate = $derived(
+		page.url.pathname.startsWith('/offline') || page.url.pathname.startsWith('/setup')
 	);
 
 	let isGuestRoute = $derived(page.url.pathname === '/' || page.url.pathname === '/login');
@@ -154,7 +190,14 @@
 	}
 
 	$effect(() => {
-		if (!mounted) return;
+		if (authStatus.ready) {
+			clearBootRetryTimer();
+			bootRetryAttempt = 0;
+		}
+	});
+
+	$effect(() => {
+		if (!mounted || !authStatus.ready) return;
 		if (isAuthenticated.value) {
 			void fetchInitialData();
 			if (isGuestRoute) {
@@ -171,7 +214,7 @@
 	// profile page until it is changed; the login redirect is only a hint, this
 	// is the actual guard for direct navigation and reloads.
 	$effect(() => {
-		if (!mounted || !isAuthenticated.value) return;
+		if (!mounted || !authStatus.ready || !isAuthenticated.value) return;
 		if (!authStore.mustChangePassword) return;
 		if (page.url.pathname !== '/app/profile') {
 			void goto('/app/profile?force=1');
@@ -184,7 +227,36 @@
 <ReloadPrompt />
 
 <div class="min-h-screen flex flex-col relative overflow-x-clip">
-	{#if !mounted || (isAuthenticated.value && isGuestRoute) || (desktopApp && page.url.pathname === '/')}
+	{#if mounted && !authStatus.ready && authStatus.bootError && !isPublicPage}
+		<div
+			class="fixed inset-0 z-100 flex flex-col items-center justify-center gap-5 bg-background px-6 text-center"
+			role="status"
+			aria-live="polite"
+		>
+			<Myaaw framing="full" mood="attentif" size={96} tight>
+				{#snippet fallback()}
+					<Logo class="h-20 w-20" />
+				{/snippet}
+			</Myaaw>
+			<div class="max-w-sm space-y-1.5">
+				<h1 class="text-lg font-semibold tracking-tight">
+					{t('myaaw.boot.reconnecting_title')}
+				</h1>
+				<p class="text-sm text-muted-foreground">
+					{t('myaaw.boot.reconnecting_desc')}
+				</p>
+			</div>
+			<Button
+				variant="outline"
+				disabled={bootRetrying}
+				onclick={() => void runBootstrap(true)}
+				class="gap-2"
+			>
+				<RefreshCw class="size-4 {bootRetrying ? 'animate-spin' : ''}" aria-hidden="true" />
+				{bootRetrying ? t('myaaw.boot.retrying') : t('myaaw.boot.retry')}
+			</Button>
+		</div>
+	{:else if !mounted || (!authStatus.ready && !skipBootGate && !(isPublicPage && authStatus.bootError)) || (isAuthenticated.value && isGuestRoute) || (!isAuthenticated.value && !isPublicPage) || (desktopApp && page.url.pathname === '/')}
 		<SplashScreen />
 	{:else}
 		<LoadingBar />

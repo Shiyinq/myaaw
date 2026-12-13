@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"myaaw/internal/services/controlplane/middleware"
 	"myaaw/internal/services/controlplane/service"
 
 	"github.com/gofiber/fiber/v3"
@@ -280,6 +281,9 @@ func (h *Handler) StreamGroup(c fiber.Ctx) error {
 	}
 
 	ctx := c.Context()
+	loginID := h.auth.LoginIDForAccess(middleware.BearerToken(c))
+	revokedCh, unsubRevoke := h.auth.SubscribeLoginRevoke(loginID)
+
 	c.Set("Content-Type", "text/event-stream")
 	c.Set("Cache-Control", "no-cache")
 	c.Set("Connection", "keep-alive")
@@ -287,6 +291,7 @@ func (h *Handler) StreamGroup(c fiber.Ctx) error {
 
 	return c.SendStreamWriter(func(w *bufio.Writer) {
 		defer unsubscribe()
+		defer unsubRevoke()
 
 		writeEvent := func(name string, data any) error {
 			payload, err := json.Marshal(data)
@@ -312,6 +317,8 @@ func (h *Handler) StreamGroup(c fiber.Ctx) error {
 		for {
 			select {
 			case <-ctx.Done():
+				return
+			case <-revokedCh:
 				return
 			case ev, ok := <-events:
 				if !ok {
@@ -356,6 +363,39 @@ func (h *Handler) ListGroupAttachments(c fiber.Ctx) error {
 		return groupError(c, err)
 	}
 	return c.JSON(page)
+}
+
+// SignGroupUploads returns short-lived HMAC signatures for one page of group
+// upload paths ("<msgId>/<storedName>"), so <img>/<video> elements never need
+// bearer tokens in URLs.
+// @Summary      Sign group upload paths
+// @Tags         Groups
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Group ID"
+// @Param        request body SignFilesRequest true "Upload paths (<msgId>/<storedName>) to sign"
+// @Success      200 {object} SignFilesResponse
+// @Failure      400 {object} common.ErrorResponse
+// @Failure      401 {object} common.ErrorResponse
+// @Failure      503 {object} common.ErrorResponse
+// @Router       /groups/{id}/uploads/sign [post]
+func (h *Handler) SignGroupUploads(c fiber.Ctx) error {
+	var req SignFilesRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid JSON request body"})
+	}
+	if len(req.Paths) == 0 || len(req.Paths) > maxSignPaths {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "paths must contain 1-200 entries"})
+	}
+	exp, urls, err := h.auth.SignGroupUploads(c.Params("id"), req.Paths)
+	if err != nil {
+		if strings.Contains(err.Error(), "unavailable") {
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "media signing is unavailable"})
+		}
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid group upload path"})
+	}
+	return c.JSON(SignFilesResponse{ExpiresAt: exp, URLs: urls})
 }
 
 // DownloadGroupUpload serves one uploaded file or image belonging to a group message.

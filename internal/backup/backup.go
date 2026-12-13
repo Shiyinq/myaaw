@@ -384,7 +384,7 @@ func createGlobal(root, outDir string, opts Options, now time.Time) (Result, err
 		manifest.DatabaseSnapshot = "VACUUM INTO"
 	}
 	if opts.NoSecrets {
-		manifest.Excludes = []string{"auth_account"}
+		manifest.Excludes = []string{"auth_account", "auth_logins", "auth_refresh_tokens"}
 	}
 
 	build := func(tw *tar.Writer) (Manifest, error) {
@@ -422,9 +422,10 @@ func createGlobal(root, outDir string, opts Options, now time.Time) (Result, err
 	return Result{Agent: "global", Path: path, Files: len(manifest.Files) + 1, Bytes: bytes}, nil
 }
 
-// sanitizeControlPlaneSnapshot strips auth_account (password_hash) from a
-// temporary VACUUM INTO copy so --no-secrets archives retain settings and group
-// chats without leaking login credentials.
+// sanitizeControlPlaneSnapshot strips auth_account (password_hash), auth_logins
+// (IP/device/UA history), and auth_refresh_tokens (token hashes) from a temporary
+// VACUUM INTO copy so --no-secrets archives retain settings and group chats
+// without leaking login credentials or session metadata.
 func sanitizeControlPlaneSnapshot(path string) error {
 	db, err := sql.Open("sqlite3", path)
 	if err != nil {
@@ -433,8 +434,10 @@ func sanitizeControlPlaneSnapshot(path string) error {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 
-	if _, err := db.Exec(`DELETE FROM auth_account`); err != nil && !strings.Contains(err.Error(), "no such table") {
-		return err
+	for _, table := range []string{"auth_refresh_tokens", "auth_logins", "auth_account"} {
+		if _, err := db.Exec(`DELETE FROM ` + table); err != nil && !strings.Contains(err.Error(), "no such table") {
+			return err
+		}
 	}
 	_, err = db.Exec(`VACUUM`)
 	return err

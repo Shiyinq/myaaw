@@ -1,8 +1,8 @@
 # WebUI Security (Distribution, Loopback, & Remote Access)
 
-> Status: **draft** — see also [remote connection](remote-connection.md).
+> See also [Remote Connection](remote-connection.md) and [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md).
 
-This document describes the security model for the features being built: WebUI distribution, loopback binding, and remote access (tunnel/SSH, "Option A").
+This document describes the security model for the Myaaw WebUI dashboard, desktop app, loopback binding, persistent login sessions, and remote access (reverse proxy, tunnel, or SSH).
 
 ---
 
@@ -38,8 +38,9 @@ Primary threats:
 ## 3. Credentials & login
 
 - The control plane seeds default credentials `myaaw` / `myaawadmin` (`role: "admin"`) in `~/.myaaw/controlplane/controlplane.db` (bcrypt) — see `internal/services/controlplane/service/auth.go`.
-- **Required**: force a password change on first login (especially before connecting remotely).
-- **Implemented**: `/auth/login` and `/auth/me` return `must_change_password`; the dashboard keeps the reader on the profile page (route guard) until the seeded password is changed.
+- **Forced password change on first login**: `/auth/login` and `/auth/me` return `must_change_password: true` until the seeded password is changed. The dashboard routes the user to `/app/profile` until it is updated, and the backend withholds persistent refresh cookies while `must_change_password` is `true` (rejecting `POST /auth/refresh`).
+- **Brute-force & enumeration protection**: `POST /auth/login` runs a dummy bcrypt check when the username does not match (timing-safe) and enforces bounded per-IP (`15`/min) and global (`60`/min) rate limits (`429` + `Retry-After`).
+- **Password change revocation**: `POST /auth/change-password` updates the bcrypt hash and revokes every active login and refresh token in a single SQLite transaction, clears all in-memory access tokens after commit, and expires the caller's refresh cookie.
 - The password is sent via `POST /auth/login`; ensure the path is encrypted (see §4).
 
 ---
@@ -57,20 +58,42 @@ Primary threats:
 
 ---
 
-## 5. Token & session
+## 5. Token, refresh cookie & session security
 
-- Login returns a random 32-byte (hex) token with a 24-hour TTL, stored in the control plane's memory (`auth.go`).
-- The token is sent in the `Authorization: Bearer <token>` header.
-- In the frontend, the token lives in `localStorage` (see `webui/src/lib/constants/auth.ts`).
-- **Option A consequence**: the token goes directly from the browser to the control plane (not through the proxy). This is safe **as long as** the path is encrypted (tunnel/HTTPS/Tailscale). Never type a tunnel URL you do not own — that enables credential phishing.
+- **In-memory access token only (no `localStorage`)**:
+  - `POST /auth/login` and `POST /auth/refresh` issue a random 32-byte (hex) opaque access token with a **15-minute** TTL (`MYAAW_AUTH_ACCESS_TTL`).
+  - The WebUI keeps the access token strictly in JavaScript memory (`webui/src/lib/stores/accessToken.svelte.ts`). It is **never** written to `localStorage` or `sessionStorage`, and any legacy auth/token keys in `localStorage` are purged on boot and clear.
+  - Access tokens are sent exclusively via the `Authorization: Bearer <token>` header.
+- **Persistent `HttpOnly` refresh cookie (`myaaw_refresh`)**:
+  - For `web` and `desktop` logins (once the default password has been changed), the control plane sets an `HttpOnly`, `SameSite=Strict`, host-only cookie (`myaaw_refresh`) backed by SHA-256 token hashes in SQLite (`auth_refresh_tokens`). Raw refresh tokens are never readable by JavaScript, stored in SQLite, or written to logs.
+  - Lifetimes: **30-day sliding** expiry (`MYAAW_AUTH_REFRESH_TTL`), clamped to a **90-day absolute** cap (`MYAAW_AUTH_REFRESH_ABSOLUTE_TTL`). Every `POST /auth/refresh` rotates the token atomically (`BEGIN IMMEDIATE`).
+  - **Reuse detection & grace window**: replaying a rotated token within **10 seconds** returns `401` (`code: "refresh_in_progress"`) without revoking the login; replaying it after 10 seconds revokes the entire login (`revoked_reason: "reuse"`), evicts its access tokens immediately, and clears the cookie.
+  - **CSRF defense-in-depth**: `POST /auth/refresh` and cookie-bearing `POST /auth/logout` require the custom header `X-Myaaw-Client: web` or `desktop` (`403` otherwise), complementing `SameSite=Strict`.
+- **Multi-tab sync, boot gate & restart resilience**:
+  - On page load, `+layout.svelte` holds protected routes behind `<SplashScreen />` (`authStatus.ready`) until `authStore.bootstrapSession()` exchanges the `HttpOnly` refresh cookie for a fresh in-memory access token.
+  - Only HTTP `401` clears auth state and redirects to `/login`. Transient `502`/`503` or network errors (for example, while `myaaw api restart` is in progress) show a reconnecting/retry screen with automatic backoff instead of logging the user out.
+  - Across multiple tabs of the same origin/API base (`webui/src/lib/apis/client.ts`), `refreshAccessToken()` uses a per-tab single-flight promise, `navigator.locks.request('myaaw-auth-refresh', ...)` to serialize rotation, and `BroadcastChannel('myaaw-auth')` to share rotated access tokens and propagate logouts. A proactive timer refreshes ~60 seconds before expiry (with `visibilitychange` catch-up), and both `request()` and SSE streams (`webui/src/lib/utils/sse.ts`) automatically refresh and retry once on `401`.
+- **No bearer tokens in URLs (`?token=` removed)**:
+  - The control plane no longer accepts `?token=` query parameters in `RequireAuth`.
+  - Browser media elements (`<img>`, `<video>`, `<audio>`) use short-lived HMAC-SHA256 signed URLs (`POST /agents/:name/fs/sign` → `GET /agents/:name/fs/raw?exp=...&sig=...` and `POST /groups/:id/uploads/sign` → `GET /groups/:id/uploads/:msgId/:file?exp=...&sig=...`; default 10-minute `MEDIA_URL_TTL`).
+  - File and backup downloads (`backup.ts`, `groups.ts`, `files.ts`) fetch with `Authorization: Bearer <token>` and trigger a client-side Blob download so credentials never appear in browser history, `Referer` headers, or proxy logs.
+- **Manage logins modal on `/app/profile`**:
+  - Opened from the **Manage logins** button on **Profile** (`/app/profile`, also deep-linkable via `/app/profile?logins=1` and the Command Palette `Cmd+K`), the responsive `ManageLoginsDialog` opens as a centered modal on desktop and a full-screen view on mobile (`< sm`), lazily loading **Active** logins and **Login History** (cursor-paginated, 20 entries per page).
+  - Each entry displays client type (`Web`, `Desktop`, `API`), desktop device name (if desktop), parsed `Browser · OS`, client IP (mapped to `Local` / `Lokal` for loopback), `"This device"` badge, and last-seen timestamp — never raw tokens, hashes, or raw `User-Agent` strings.
+  - Users can revoke any individual login (`DELETE /auth/logins/:id`, immediately evicting its in-memory access tokens and closing active group SSE streams) or sign out of all devices (`POST /auth/logout-all`).
+- **Direct cross-origin consequence**: when using Option A (browser fetching a remote control plane directly instead of through a same-origin `/api` proxy), ensure the path is encrypted (HTTPS/Tailscale) and never enter an untrusted Server URL (which enables credential phishing).
 
 ---
 
-## 6. CORS (Option A only)
+## 6. CORS & reverse proxy trust
 
-- Because the browser fetches the control plane directly (cross-origin), the control plane must allow the WebUI origin via CORS.
-- Default: loopback origins (`localhost`, `127.0.0.1`, `::1`) are allowed, so a local dashboard works out of the box. Any other origin (a remote dashboard or a tunnel domain) must be listed in `ALLOWED_ORIGINS`; `ALLOWED_ORIGINS=*` restores the permissive behavior for development. Because daemon units carry no environment, use `myaaw api start --allowed-origins https://panel.example.com` when the control plane runs as a daemon.
-- Native desktop/mobile clients do not send an `Origin` and are unaffected by this default.
+- **Same-origin `/api` proxy (recommended for web)**: serving the dashboard and `/api/*` from the same origin (`myaaw webui` on `:6369`, optionally behind nginx) avoids cross-origin CORS and third-party cookie restrictions altogether. `webuiserver` rewrites `Set-Cookie` `Path` to `/api/` and preserves `Secure` whenever the incoming connection is HTTPS (direct TLS or trusted `X-Forwarded-Proto: https`).
+- **Cross-origin direct connections (`ALLOWED_ORIGINS`)**:
+  - Default: loopback origins (`localhost`, `127.0.0.1`, `::1`) are allowed with `AllowCredentials: true`, and `AllowHeaders` includes `Authorization`, `X-Myaaw-Client`, and `X-Myaaw-Device`.
+  - Any non-loopback dashboard origin must be listed explicitly in `ALLOWED_ORIGINS` (for daemons: `myaaw api start --allowed-origins https://panel.example.com`).
+  - **`ALLOWED_ORIGINS=*` disables credentials**: when `*` is configured, `myaaw api` sets `AllowCredentials: false` so arbitrary websites cannot make credentialed `/auth/refresh` requests. Never use `*` when you need persistent cookie-backed logins.
+  - Native desktop clients route remote requests through their local same-origin Go proxy (`/_webui/proxy/<scheme>/<host>/...`), so they do not require `ALLOWED_ORIGINS` configuration.
+- **Trusted proxies (`MYAAW_TRUSTED_PROXIES`)**: both `myaaw api` and `myaaw webui` default to trusting only loopback (`127.0.0.1/32,::1/128`) for `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`. Forwarded headers from untrusted peers are stripped/ignored to prevent IP spoofing and rate-limit bypass. See [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md).
 
 ---
 
@@ -147,14 +170,17 @@ Typical layout: the dashboard and the control plane each sit behind their own tu
 
 ---
 
-## 12. Security checklist before shipping the feature
+## 12. Security checklist
 
-- [ ] `myaaw api` defaults to loopback (`--host 127.0.0.1`).
-- [ ] The WebUI binds `127.0.0.1`.
-- [ ] Forced password change on first login.
-- [ ] Production CORS is restricted (not `*`).
-- [ ] Setup endpoints are CSRF-protected and URL-validated.
-- [ ] Public hosting disables `/setup` and the login host hints (`MYAAW_WEBUI_PUBLIC=1`).
-- [ ] Downloads use HTTPS + checksums.
-- [ ] `--terminal` defaults off and its risk is documented.
-- [ ] This document is linked from the README.
+- [x] `myaaw api` defaults to loopback (`--host 127.0.0.1`).
+- [x] The WebUI binds `127.0.0.1`.
+- [x] Forced password change on first login (and no persistent refresh cookie until changed).
+- [x] Access tokens kept in memory only; refresh tokens stored as SHA-256 hashes with `HttpOnly` `SameSite=Strict` cookie rotation and reuse detection.
+- [x] Zero `?token=` query-parameter bearer authentication; media uses short-lived HMAC signed URLs and downloads use `Authorization` header fetches.
+- [x] Bounded per-IP + global login rate limiting and `MYAAW_TRUSTED_PROXIES` enforcement in both `myaaw api` and `myaaw webui`.
+- [x] Production CORS is restricted (`ALLOWED_ORIGINS=*` disables `AllowCredentials`).
+- [x] Setup endpoints are CSRF-protected and URL-validated.
+- [x] Public hosting disables `/setup` and the login host hints (`MYAAW_WEBUI_PUBLIC=1`).
+- [x] Downloads use HTTPS + checksums.
+- [x] `--terminal` defaults off and its risk is documented.
+- [x] This document is linked from the README.

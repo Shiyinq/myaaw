@@ -350,6 +350,52 @@ definitions:
           $ref: '#/definitions/service.AgentInfo'
         type: array
     type: object
+  handler.AuthLoginItem:
+    properties:
+      absolute_expires_at:
+        type: string
+      browser:
+        type: string
+      client:
+        type: string
+      created_at:
+        type: string
+      created_ip:
+        type: string
+      current:
+        type: boolean
+      device_name:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      is_local:
+        type: boolean
+      last_ip:
+        type: string
+      last_seen_at:
+        type: string
+      os:
+        type: string
+      revoked_at:
+        type: string
+      revoked_reason:
+        type: string
+      status:
+        type: string
+      user_agent:
+        type: string
+    type: object
+  handler.AuthLoginsResponse:
+    properties:
+      logins:
+        items:
+          $ref: '#/definitions/handler.AuthLoginItem'
+        type: array
+      next_cursor:
+        type: string
+    type: object
   handler.BotsSummaryResponse:
     properties:
       bots:
@@ -632,6 +678,11 @@ definitions:
         type: string
       user_id:
         example: 0
+        type: integer
+    type: object
+  handler.LogoutAllResponse:
+    properties:
+      revoked:
         type: integer
     type: object
   handler.LogsResponse:
@@ -10362,7 +10413,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Authenticate with username and password and receive a bearer token.
+      description: Authenticate with username and password and receive a bearer access
+        token (and HttpOnly refresh cookie for web/desktop clients).
       parameters:
       - description: Credentials
         in: body
@@ -10385,10 +10437,115 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/common.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
       summary: Login
       tags:
       - Auth
+  /auth/logins:
+    get:
+      parameters:
+      - default: active
+        description: 'Filter: active, history, or all'
+        in: query
+        name: status
+        type: string
+      - description: Page size (default 50, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Pagination cursor
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.AuthLoginsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List logins
+      tags:
+      - Auth
+  /auth/logins/{id}:
+    delete:
+      parameters:
+      - description: Login ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Revoke login
+      tags:
+      - Auth
+    get:
+      parameters:
+      - description: Login ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.AuthLoginItem'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get login details
+      tags:
+      - Auth
   /auth/logout:
+    post:
+      description: Revokes the current login even if the access token has expired.
+        Requires X-Myaaw-Client when a refresh cookie is present.
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      summary: Logout
+      tags:
+      - Auth
+  /auth/logout-all:
     post:
       produces:
       - application/json
@@ -10396,14 +10553,14 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/handler.OKResponse'
+            $ref: '#/definitions/handler.LogoutAllResponse'
         "401":
           description: Unauthorized
           schema:
             $ref: '#/definitions/common.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Logout
+      summary: Logout all devices
       tags:
       - Auth
   /auth/me:
@@ -10424,6 +10581,32 @@ paths:
       security:
       - BearerAuth: []
       summary: Current user
+      tags:
+      - Auth
+  /auth/refresh:
+    post:
+      description: Rotates the HttpOnly myaaw_refresh cookie and issues a new short-lived
+        access token. Requires X-Myaaw-Client header (web or desktop).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.LoginResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      summary: Refresh access token
       tags:
       - Auth
   /auth/username:
@@ -11967,6 +12150,46 @@ paths:
       security:
       - BearerAuth: []
       summary: Get group upload
+      tags:
+      - Groups
+  /groups/{id}/uploads/sign:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Group ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Upload paths (<msgId>/<storedName>) to sign
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.SignFilesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.SignFilesResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Sign group upload paths
       tags:
       - Groups
   /health:

@@ -7,6 +7,7 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
 	import TopBarButton from '$lib/components/app/TopBarButton.svelte';
+	import ManageLoginsDialog from '$lib/components/security/ManageLoginsDialog.svelte';
 	import * as Dialog from '$lib/components/ui/dialog';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
@@ -25,6 +26,7 @@
 		KeyRound,
 		Loader2,
 		LogOut,
+		MonitorSmartphone,
 		Pencil,
 		ShieldCheck,
 		UserRound
@@ -49,7 +51,10 @@
 	let usernameLoading = $state(false);
 	let usernameError = $state('');
 
+	let loginsDialogOpen = $state(false);
+
 	const forcePasswordChange = $derived(page.url.searchParams.get('force') === '1');
+	const openLoginsQuery = $derived(page.url.searchParams.get('logins') === '1');
 
 	const initials = $derived.by(() => {
 		const name = (authStore.profile?.username ?? '').trim();
@@ -74,6 +79,30 @@
 		forceOpened = true;
 		passwordDialogOpen = true;
 	});
+
+	let loginsQueryHandled = false;
+	$effect(() => {
+		if (!openLoginsQuery) {
+			loginsQueryHandled = false;
+			return;
+		}
+		if (loginsQueryHandled) return;
+		loginsQueryHandled = true;
+		loginsDialogOpen = true;
+	});
+
+	function handleLoginsDialogClose() {
+		if (page.url.searchParams.get('logins') === '1') {
+			const nextUrl = new URL(page.url);
+			nextUrl.searchParams.delete('logins');
+			const search = nextUrl.searchParams.toString();
+			void goto(`${nextUrl.pathname}${search ? `?${search}` : ''}`, {
+				replaceState: true,
+				noScroll: true,
+				keepFocus: true
+			});
+		}
+	}
 
 	$effect(() => {
 		if (!passwordDialogOpen) return;
@@ -291,6 +320,36 @@
 					>
 						<KeyRound class="h-3.5 w-3.5" />
 						{t('myaaw.profile.password')}
+					</Button>
+				</div>
+
+				<div class="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+					<div class="flex min-w-0 items-start gap-3">
+						<span
+							class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border bg-card text-muted-foreground"
+						>
+							<MonitorSmartphone class="h-4 w-4" />
+						</span>
+						<div class="min-w-0 space-y-0.5">
+							<p class="text-sm font-medium text-foreground">
+								{t('myaaw.security.profile_link_title')}
+							</p>
+							<p class="text-xs text-muted-foreground">
+								{t('myaaw.security.profile_link_desc')}
+							</p>
+						</div>
+					</div>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						data-open-dialog="logins"
+						data-nav-security
+						class="w-fit shrink-0 gap-1.5"
+						onclick={() => (loginsDialogOpen = true)}
+					>
+						<MonitorSmartphone class="h-3.5 w-3.5" />
+						{t('myaaw.security.profile_link_action')}
 					</Button>
 				</div>
 			</div>
@@ -523,3 +582,5 @@
 		</form>
 	</Dialog.Content>
 </Dialog.Root>
+
+<ManageLoginsDialog bind:open={loginsDialogOpen} onClose={handleLoginsDialogClose} />

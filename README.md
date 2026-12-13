@@ -585,7 +585,7 @@ Back up agent data into portable `tar.gz` archives. Archives are written to `~/.
 | `myaaw backup --agent agent-b` | Back up one agent. |
 | `myaaw backup --agent agent-b,agent-c -o ~/Backups` | Back up several agents to a custom directory. |
 | `myaaw backup --include-workspace --include-logs` | Include workspace and log files. |
-| `myaaw backup --no-secrets` | Exclude `.env`, blank API keys and A2A tokens, and strip `auth_account` from the `controlplane/controlplane.db` snapshot. |
+| `myaaw backup --no-secrets` | Exclude `.env`, blank API keys and A2A tokens, and strip `auth_account`, `auth_logins`, and `auth_refresh_tokens` from the `controlplane/controlplane.db` snapshot. |
 | `myaaw restore <archive>` | Verify and restore an archive; add `--force` to replace an existing agent. |
 | `myaaw restore` | Choose a backup interactively (arrow keys + enter) from `~/.myaaw-backups`; use `--dir` for another directory. |
 
@@ -726,9 +726,10 @@ All guides are grouped by topic. Start with the [Documentation Index](docs/READM
 
 | Document | Description |
 | :--- | :--- |
-| [Desktop App](docs/webui/desktop.md) | Native Wails v3 desktop application: installation (macOS, Windows, Ubuntu), remote connections, architecture, and building from source. |
-| [Security](docs/webui/security.md) | Threat model, loopback, transport, tokens, CORS, terminal, and tunnel vs SSH. |
-| [Remote Connection](docs/webui/remote-connection.md) | Server URL, Tailscale/Cloudflare/ngrok/SSH, and the direct (Option A) connection. |
+| [Desktop App](docs/webui/desktop.md) | Native Wails v3 desktop application: installation (macOS, Windows, Ubuntu), remote connections, cookie isolation, architecture, and building from source. |
+| [Security](docs/webui/security.md) | Threat model, loopback, transport, in-memory access tokens, `HttpOnly` refresh cookies, login management, CORS, terminal, and tunnel vs SSH. |
+| [Remote Connection](docs/webui/remote-connection.md) | Same-origin `/api` proxy, Server URL, Tailscale/Cloudflare/ngrok/SSH, CORS, and desktop proxy isolation. |
+| [Auth Reverse Proxy & nginx Guide](docs/auth-proxy-nginx.md) | Configuring nginx (Cloudflare, ngrok, Tailscale) and `MYAAW_TRUSTED_PROXIES` for spoof-resistant login IPs, `Secure` refresh cookies, and SSE streaming. |
 
 ### 📚 Generated references
 

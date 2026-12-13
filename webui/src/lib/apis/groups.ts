@@ -1,6 +1,6 @@
 import { getRequestBase } from '$lib/constants';
-import { accessToken } from '$lib/stores/accessToken.svelte';
-import { client } from './client';
+import { groupUploadSignedSuffix } from '$lib/stores/groupMediaSign.svelte';
+import { client, request, toApiError } from './client';
 import { streamSSE, type SSEEvent } from '$lib/utils/sse';
 import type {
 	ContinueGroupRequest,
@@ -21,28 +21,6 @@ import type {
 
 function groupPath(id: string, suffix = ''): string {
 	return `/groups/${encodeURIComponent(id)}${suffix}`;
-}
-
-async function saveBlobUrl(url: string, name: string) {
-	try {
-		const response = await fetch(url);
-		if (!response.ok) throw new Error(String(response.status));
-		const objectUrl = URL.createObjectURL(await response.blob());
-		const anchor = document.createElement('a');
-		anchor.href = objectUrl;
-		anchor.download = name;
-		document.body.append(anchor);
-		anchor.click();
-		anchor.remove();
-		setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-	} catch {
-		const anchor = document.createElement('a');
-		anchor.href = url;
-		anchor.download = name;
-		document.body.append(anchor);
-		anchor.click();
-		anchor.remove();
-	}
 }
 
 export const groups = {
@@ -100,16 +78,30 @@ export const groups = {
 		storedName: string,
 		options?: { download?: boolean }
 	) => {
-		const query = new URLSearchParams();
-		const token = accessToken.value;
-		if (token) query.set('token', token);
-		if (options?.download) query.set('download', '1');
-		const qs = query.toString();
-		return `${getRequestBase()}/groups/${encodeURIComponent(groupId)}/uploads/${encodeURIComponent(messageId)}/${encodeURIComponent(storedName)}${qs ? `?${qs}` : ''}`;
+		const suffix = groupUploadSignedSuffix(groupId, messageId, storedName);
+		if (!suffix) return 'data:,';
+		const extra = options?.download ? '&download=1' : '';
+		return `${getRequestBase()}/groups/${encodeURIComponent(groupId)}/uploads/${encodeURIComponent(messageId)}/${encodeURIComponent(storedName)}?${suffix}${extra}`;
 	},
-	downloadUpload: (groupId: string, messageId: string, storedName: string, fileName?: string) => {
-		const url = groups.uploadUrl(groupId, messageId, storedName, { download: true });
-		return saveBlobUrl(url, fileName || storedName);
+	downloadUpload: async (
+		groupId: string,
+		messageId: string,
+		storedName: string,
+		fileName?: string
+	) => {
+		const path = `/groups/${encodeURIComponent(groupId)}/uploads/${encodeURIComponent(messageId)}/${encodeURIComponent(storedName)}?download=1`;
+		const response = await request(path);
+		if (!response.ok) {
+			throw await toApiError(response);
+		}
+		const objectUrl = URL.createObjectURL(await response.blob());
+		const anchor = document.createElement('a');
+		anchor.href = objectUrl;
+		anchor.download = fileName || storedName;
+		document.body.append(anchor);
+		anchor.click();
+		anchor.remove();
+		setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 	},
 	stream: (id: string, onEvent: (event: SSEEvent) => void, signal?: AbortSignal) =>
 		streamSSE(groupPath(id, '/stream'), {
