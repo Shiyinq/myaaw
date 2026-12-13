@@ -204,7 +204,8 @@ func (h *Handler) DeleteFile(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"ok": true})
 }
 
-// SearchFiles searches text under an agent root.
+// SearchFiles searches file contents (default) or filenames/paths (mode=name)
+// under an agent root or attached /project root.
 // @Summary      Search agent files
 // @Tags         Files
 // @Produce      json
@@ -213,6 +214,8 @@ func (h *Handler) DeleteFile(c fiber.Ctx) error {
 // @Param        q query string true "Search text"
 // @Param        path query string false "Virtual path" default(/home)
 // @Param        conversation_id query string false "Conversation ID to scope /project virtual root"
+// @Param        mode query string false "Search mode: content (default) or name"
+// @Param        limit query int false "Max results for mode=name (default 200, max 200)"
 // @Success      200 {object} SearchResponse
 // @Failure      400 {object} common.ErrorResponse
 // @Failure      401 {object} common.ErrorResponse
@@ -223,11 +226,24 @@ func (h *Handler) SearchFiles(c fiber.Ctx) error {
 	if err != nil {
 		return conversationError(c, err)
 	}
-	matches, err := h.files.SearchInProject(c.Params("name"), c.Query("path"), c.Query("q"), projectRoot)
-	if err != nil {
-		return fileError(c, err)
+	mode := strings.ToLower(strings.TrimSpace(c.Query("mode")))
+	switch mode {
+	case "", "content":
+		matches, err := h.files.SearchInProject(c.Params("name"), c.Query("path"), c.Query("q"), projectRoot)
+		if err != nil {
+			return fileError(c, err)
+		}
+		return c.JSON(SearchResponse{Matches: matches})
+	case "name":
+		limit, _ := strconv.Atoi(strings.TrimSpace(c.Query("limit")))
+		matches, truncated, err := h.files.SearchNamesInProject(c.Params("name"), c.Query("path"), c.Query("q"), projectRoot, limit)
+		if err != nil {
+			return fileError(c, err)
+		}
+		return c.JSON(SearchResponse{Matches: matches, Truncated: truncated})
+	default:
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "unsupported search mode"})
 	}
-	return c.JSON(fiber.Map{"matches": matches})
 }
 
 // SignFiles returns short-lived signatures for one page of media paths, so

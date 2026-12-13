@@ -12,6 +12,8 @@
 		workingDirExists?: boolean;
 		hasGit?: boolean;
 		refreshKey?: number;
+		isStreaming?: boolean;
+		gitRefreshTrigger?: number;
 		open: boolean;
 		focusMode?: boolean;
 		terminalOpen?: boolean;
@@ -41,6 +43,8 @@
 		workingDirExists = true,
 		hasGit = false,
 		refreshKey = 0,
+		isStreaming = false,
+		gitRefreshTrigger = 0,
 		open,
 		focusMode = false,
 		terminalOpen = false,
@@ -97,6 +101,9 @@
 				{workingDirExists}
 				{hasGit}
 				{refreshKey}
+				{isStreaming}
+				{gitRefreshTrigger}
+				active={open}
 				{terminalOpen}
 				{activeFilePath}
 				{subTab}

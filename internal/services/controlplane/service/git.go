@@ -18,12 +18,13 @@ import (
 )
 
 const (
-	gitCommandTimeout = 10 * time.Second
-	gitNetworkTimeout = 45 * time.Second
-	maxGitDiffBytes   = 512 * 1024  // 512 KiB
-	maxGitOutputBytes = 2 << 20     // 2 MiB stdout/stderr cap
-	maxGitMessageSize = 16 * 1024   // 16 KiB commit/stash message cap
-	maxGitBatchPaths  = 500
+	gitCommandTimeout    = 10 * time.Second
+	gitNetworkTimeout    = 45 * time.Second
+	maxGitDiffBytes      = 512 * 1024 // 512 KiB
+	maxGitOutputBytes    = 2 << 20    // 2 MiB stdout/stderr cap
+	maxGitHunkPatchBytes = 2 << 20    // 2 MiB single-file hunk patch cap
+	maxGitMessageSize    = 16 * 1024  // 16 KiB commit/stash message cap
+	maxGitBatchPaths     = 500
 )
 
 var (
@@ -471,6 +472,49 @@ func validateGitRelPath(dir, raw string) (string, string, error) {
 	abs := filepath.Join(dir, filepath.FromSlash(cleaned))
 	if err := ensureSymlinksInside(dir, abs); err != nil {
 		return "", "", err
+	}
+	return cleaned, abs, nil
+}
+
+// validateStrictGitRelPath validates a clean, repo-relative path for patch
+// application: rejects NUL/newline bytes, leading slashes, backslashes,
+// uncleaned "."/".." segments, .git paths, direct symlink targets, and any
+// resolution outside the resolved Git repository root.
+func validateStrictGitRelPath(dir, raw string) (string, string, error) {
+	if raw == "" || strings.TrimSpace(raw) == "" {
+		return "", "", fmt.Errorf("%w: path is required", ErrInvalidPath)
+	}
+	if strings.ContainsAny(raw, "\x00\r\n\\") {
+		return "", "", fmt.Errorf("%w: invalid git path", ErrInvalidPath)
+	}
+	if strings.HasPrefix(raw, "/") || strings.HasSuffix(raw, "/") {
+		return "", "", fmt.Errorf("%w: path must be clean and repo-relative", ErrInvalidPath)
+	}
+	for _, seg := range strings.Split(raw, "/") {
+		if seg == "" || seg == "." || seg == ".." || seg == ".git" {
+			return "", "", fmt.Errorf("%w: invalid git path segment", ErrInvalidPath)
+		}
+	}
+	cleaned, abs, err := validateGitRelPath(dir, raw)
+	if err != nil {
+		return "", "", err
+	}
+	if cleaned != raw {
+		return "", "", fmt.Errorf("%w: path is not clean", ErrInvalidPath)
+	}
+	topOut, err := runGit(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", "", err
+	}
+	repoRoot := strings.TrimSpace(topOut)
+	if repoRoot == "" {
+		return "", "", ErrNotGitRepo
+	}
+	if err := ensureSymlinksInside(repoRoot, abs); err != nil {
+		return "", "", err
+	}
+	if info, statErr := os.Lstat(abs); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return "", "", fmt.Errorf("%w: symlink targets cannot be patched", ErrInvalidPath)
 	}
 	return cleaned, abs, nil
 }

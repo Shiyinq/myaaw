@@ -43,8 +43,10 @@
 	import { getErrorMessage } from '$lib/utils/api';
 	import ProjectSidebarSkeleton from './ProjectSidebarSkeleton.svelte';
 	import {
+		areGitStatusesEqual,
 		buildChangeTreeRows,
 		collectChangeTreeDirs,
+		countGitChanges,
 		gitStatusLetter,
 		gitStatusTextClass,
 		splitFilePath,
@@ -62,6 +64,10 @@
 
 	const VIEW_MODE_KEY = 'myaaw_git_changes_view_mode';
 	const COMMIT_PAGE_SIZE = 25;
+	const STREAMING_POLL_MS = 2500;
+	const IDLE_POLL_MS = 8000;
+	const FOCUS_REFRESH_THROTTLE_MS = 500;
+	const TRIGGER_COALESCE_MS = 300;
 
 	interface Props {
 		agent: string;
@@ -71,10 +77,18 @@
 
 		gitError?: string;
 		refreshKey?: number;
+		/** True while the agent or group run is actively streaming. */
+		isStreaming?: boolean;
+		/** Incremented on tool/file-change activity so Git refreshes immediately without switching tabs. */
+		refreshTrigger?: number;
+		/** Whether the Git panel is currently active/visible (defaults to true when mounted). */
+		active?: boolean;
 		onOpenFile: (virtualPath: string) => void;
 		onOpenDiff: (req: ProjectDiffTarget) => void;
 		onOpenMultiDiff: (req: ProjectMultiDiffTarget) => void;
 		onMutated: () => Promise<void> | void;
+		onStatusUpdate?: (status: GitStatusResponse) => void;
+		onStatusCountChange?: (count: number) => void;
 	}
 
 	let {
@@ -85,13 +99,50 @@
 
 		gitError = '',
 		refreshKey = 0,
+		isStreaming = false,
+		refreshTrigger = 0,
+		active = true,
 		onOpenFile,
 		onOpenDiff,
 		onOpenMultiDiff,
-		onMutated
+		onMutated,
+		onStatusUpdate,
+		onStatusCountChange
 	}: Props = $props();
 
 	const { t } = useTranslation();
+
+	// Keep a local synced copy of gitStatus so silent background polls can update the UI
+	// smoothly without jarring loading spinners or scroll jumps, while still honoring parent updates.
+	let syncedGitStatus = $state<GitStatusResponse | null>(untrack(() => gitStatus));
+	let lastPropGitStatus = untrack(() => gitStatus);
+	let lastStatusScopeKey = untrack(() => `${agent}:${conversationId}:${workingDir}`);
+
+	$effect(() => {
+		const scope = `${agent}:${conversationId}:${workingDir}`;
+		const propVal = gitStatus;
+		if (scope !== lastStatusScopeKey) {
+			lastStatusScopeKey = scope;
+			lastPropGitStatus = propVal;
+			syncedGitStatus = propVal;
+			return;
+		}
+		if (propVal !== lastPropGitStatus) {
+			lastPropGitStatus = propVal;
+			syncedGitStatus = propVal;
+		}
+	});
+
+	const currentStatus = $derived(syncedGitStatus);
+
+	let lastReportedCount = -1;
+	$effect(() => {
+		const nextCount = countGitChanges(currentStatus);
+		if (nextCount !== lastReportedCount) {
+			lastReportedCount = nextCount;
+			onStatusCountChange?.(nextCount);
+		}
+	});
 
 	const gitScopeKey = $derived(
 		workingDir
@@ -163,7 +214,7 @@
 		if (
 			loadedInitialStashes ||
 			!stashesSectionOpen ||
-			!gitStatus?.has_git ||
+			!currentStatus?.has_git ||
 			!agent ||
 			!conversationId
 		) {
@@ -176,6 +227,112 @@
 	});
 
 	let busyAction = $state('');
+	let silentRefreshInFlight = false;
+	let pendingSilentRefresh = false;
+	let silentRefreshSeq = 0;
+	let lastFocusRefreshAt = 0;
+	let isMounted = true;
+
+	$effect(() => {
+		isMounted = true;
+		return () => {
+			isMounted = false;
+			pendingSilentRefresh = false;
+			silentRefreshSeq += 1;
+		};
+	});
+
+	/**
+	 * Silently refreshes Git status in the background without triggering loading spinners
+	 * or scroll jumps, and notifies parent so the `Git <count>` badge stays live.
+	 */
+	async function silentRefreshGit() {
+		if (!browser || !isMounted || !active || !agent || !conversationId) return;
+		if (busyAction !== '') return;
+		if (silentRefreshInFlight) {
+			pendingSilentRefresh = true;
+			return;
+		}
+		const reqAgent = agent;
+		const reqConv = conversationId;
+		const reqScope = `${reqAgent}:${reqConv}:${workingDir}`;
+		const seq = ++silentRefreshSeq;
+		silentRefreshInFlight = true;
+		try {
+			const fresh = await workspaceStore.gitStatus(reqAgent, reqConv);
+			if (!isMounted || seq !== silentRefreshSeq || reqScope !== lastStatusScopeKey) return;
+			if (!areGitStatusesEqual(syncedGitStatus, fresh)) {
+				syncedGitStatus = fresh;
+				onStatusUpdate?.(fresh);
+			}
+		} catch {
+			// Swallow transient background poll errors so the user is never spammed with toasts.
+		} finally {
+			if (seq === silentRefreshSeq) {
+				silentRefreshInFlight = false;
+				if (pendingSilentRefresh && isMounted && active) {
+					pendingSilentRefresh = false;
+					void silentRefreshGit();
+				}
+			}
+		}
+	}
+
+	// Automatic background polling while the Git panel is active:
+	// - ~2.5s cadence while agent is streaming/running
+	// - ~8s lightweight cadence while idle and visible (catches external edits e.g. VS Code)
+	$effect(() => {
+		if (!browser || !active || !agent || !conversationId) return;
+		const intervalMs = isStreaming ? STREAMING_POLL_MS : IDLE_POLL_MS;
+		const timer = window.setInterval(() => {
+			if (document.visibilityState === 'visible') {
+				void silentRefreshGit();
+			}
+		}, intervalMs);
+		return () => {
+			window.clearInterval(timer);
+		};
+	});
+
+	// Automatic silent refresh when returning to the browser tab or refocusing the window.
+	$effect(() => {
+		if (!browser || !active || !agent || !conversationId) return;
+		const triggerFocusRefresh = () => {
+			if (document.visibilityState !== 'visible') return;
+			const now = Date.now();
+			if (now - lastFocusRefreshAt < FOCUS_REFRESH_THROTTLE_MS) return;
+			lastFocusRefreshAt = now;
+			void silentRefreshGit();
+		};
+		document.addEventListener('visibilitychange', triggerFocusRefresh);
+		window.addEventListener('focus', triggerFocusRefresh);
+		return () => {
+			document.removeEventListener('visibilitychange', triggerFocusRefresh);
+			window.removeEventListener('focus', triggerFocusRefresh);
+		};
+	});
+
+	// Immediate (coalesced) silent refresh whenever tool/file-change activity increments refreshTrigger.
+	let lastHandledTrigger = untrack(() => refreshTrigger);
+	let lastTriggerScope = untrack(() => `${agent}:${conversationId}:${workingDir}`);
+	$effect(() => {
+		const scope = `${agent}:${conversationId}:${workingDir}`;
+		const trigger = refreshTrigger;
+		if (scope !== lastTriggerScope) {
+			lastTriggerScope = scope;
+			lastHandledTrigger = trigger;
+			return;
+		}
+		if (!browser || !active || !agent || !conversationId) return;
+		if (trigger === lastHandledTrigger || trigger <= 0) return;
+		lastHandledTrigger = trigger;
+		const timer = window.setTimeout(() => {
+			void silentRefreshGit();
+		}, TRIGGER_COALESCE_MS);
+		return () => {
+			window.clearTimeout(timer);
+		};
+	});
 	let commitMessage = $state('');
 
 	let branchesOpen = $state(false);
@@ -219,7 +376,7 @@
 	let loadingCommit = $state<Record<string, boolean>>({});
 
 	const stagedItems = $derived<GitChangeItem[]>(
-		(gitStatus?.staged ?? []).map((entry) => ({
+		(currentStatus?.staged ?? []).map((entry) => ({
 			...entry,
 			staged: true,
 			untracked: false
@@ -228,12 +385,12 @@
 
 	// Like VS Code, "Changes" combines unstaged modifications and untracked files.
 	const workingItems = $derived<GitChangeItem[]>([
-		...(gitStatus?.unstaged ?? []).map((entry) => ({
+		...(currentStatus?.unstaged ?? []).map((entry) => ({
 			...entry,
 			staged: false,
 			untracked: false
 		})),
-		...(gitStatus?.untracked ?? []).map((entry) => ({
+		...(currentStatus?.untracked ?? []).map((entry) => ({
 			...entry,
 			status: '?',
 			staged: false,
@@ -299,8 +456,8 @@
 	// Load / reset first commit page whenever commits accordion opens or repo changes.
 	$effect(() => {
 		const open = commitsSectionOpen;
-		const hasGit = Boolean(gitStatus?.has_git);
-		const key = `${agent}:${conversationId}:${gitStatus?.head_oid ?? ''}:${refreshKey}`;
+		const hasGit = Boolean(currentStatus?.has_git);
+		const key = `${agent}:${conversationId}:${currentStatus?.head_oid ?? ''}:${refreshKey}`;
 		if (!hasGit || !agent || !conversationId) {
 			commits = [];
 			commitsHasMore = false;
@@ -420,13 +577,13 @@
 			});
 			commitMessage = '';
 			if (mode === 'commit-push') {
-				await workspaceStore.gitPush(agent, conversationId, !gitStatus?.upstream);
+				await workspaceStore.gitPush(agent, conversationId, !currentStatus?.upstream);
 				toastStore.success(t('myaaw.workspace.git_committed_pushed'));
 			} else if (mode === 'commit-sync') {
-				if (gitStatus?.upstream) {
+				if (currentStatus?.upstream) {
 					await workspaceStore.gitPull(agent, conversationId);
 				}
-				await workspaceStore.gitPush(agent, conversationId, !gitStatus?.upstream);
+				await workspaceStore.gitPush(agent, conversationId, !currentStatus?.upstream);
 				toastStore.success(t('myaaw.workspace.git_committed_synced'));
 			} else {
 				toastStore.success(t('myaaw.workspace.git_committed'));
@@ -624,11 +781,11 @@
 {#if gitError}
 	<div class="p-3 text-xs text-destructive">{gitError}</div>
 {/if}
-{#if !gitStatus}
+{#if !currentStatus}
 	{#if !gitError}
 		<ProjectSidebarSkeleton variant="git" />
 	{/if}
-{:else if !gitStatus.has_git}
+{:else if !currentStatus.has_git}
 	<div class="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
 		<GitBranch class="h-6 w-6 text-muted-foreground" />
 		<p class="text-xs font-medium">{t('myaaw.workspace.not_git_title')}</p>
@@ -732,7 +889,7 @@
 						class="grid h-6 w-6 place-items-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
 						onclick={() =>
 							void runAction('push', async () => {
-								await workspaceStore.gitPush(agent, conversationId, !gitStatus?.upstream);
+								await workspaceStore.gitPush(agent, conversationId, !currentStatus?.upstream);
 								toastStore.success(t('myaaw.workspace.git_pushed'));
 							})}
 						title={t('myaaw.workspace.git_push')}
@@ -761,18 +918,18 @@
 								<span class="flex min-w-0 items-center gap-1.5">
 									<GitBranch class="h-3.5 w-3.5 shrink-0 text-primary" />
 									<span class="truncate font-mono text-xs font-medium">
-										{gitStatus.branch || 'HEAD'}
+										{currentStatus.branch || 'HEAD'}
 									</span>
 								</span>
 								<span class="flex shrink-0 items-center gap-1">
-									{#if gitStatus.ahead > 0}
+									{#if currentStatus.ahead > 0}
 										<span class="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
-											↑{gitStatus.ahead}
+											↑{currentStatus.ahead}
 										</span>
 									{/if}
-									{#if gitStatus.behind > 0}
+									{#if currentStatus.behind > 0}
 										<span class="font-mono text-[10px] text-amber-600 dark:text-amber-400">
-											↓{gitStatus.behind}
+											↓{currentStatus.behind}
 										</span>
 									{/if}
 									<ChevronDown
@@ -820,11 +977,11 @@
 											>
 												<option value="">
 													{t('myaaw.workspace.git_branch_from_current', {
-														branch: gitStatus.branch || 'HEAD'
+														branch: currentStatus.branch || 'HEAD'
 													})}
 												</option>
 												{#each branchesData?.branches ?? [] as b (b.name)}
-													{#if b.name !== gitStatus.branch}
+													{#if b.name !== currentStatus.branch}
 														<option value={b.name}>{b.name}</option>
 													{/if}
 												{/each}
@@ -874,7 +1031,7 @@
 														type="button"
 														class="grid h-5 w-5 shrink-0 place-items-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-background hover:text-foreground group-hover/branch:opacity-100 [@media(hover:none)]:opacity-100"
 														onclick={() => {
-															newBranchFrom = b.name === gitStatus?.branch ? '' : b.name;
+															newBranchFrom = b.name === currentStatus?.branch ? '' : b.name;
 														}}
 														title={t('myaaw.workspace.git_branch_create_from', { branch: b.name })}
 														aria-label={t('myaaw.workspace.git_branch_create_from', {
@@ -965,7 +1122,7 @@
 							</div>
 						</div>
 
-						{#if gitStatus.clean}
+						{#if currentStatus.clean}
 							<div class="flex items-center justify-center rounded-md border border-dashed py-3">
 								<Badge variant="outline" class="text-[11px]">
 									{t('myaaw.workspace.git_clean')}
@@ -1176,144 +1333,9 @@
 			{/if}
 		</section>
 
-		<!-- MIDDLE COLLAPSIBLE BAR: Stashes (collapsed by default) -->
-		<section class="shrink-0 border-t">
-			<button
-				type="button"
-				class="flex w-full items-center justify-between bg-muted/25 px-2 py-1.5 text-[11px] font-semibold tracking-wide text-foreground uppercase hover:bg-muted/50"
-				onclick={toggleStashes}
-				aria-expanded={stashesSectionOpen}
-			>
-				<span class="flex items-center gap-1">
-					{#if stashesSectionOpen}
-						<ChevronDown class="h-3.5 w-3.5 text-muted-foreground" />
-					{:else}
-						<ChevronRight class="h-3.5 w-3.5 text-muted-foreground" />
-					{/if}
-					<Archive class="h-3 w-3 text-muted-foreground" />
-					<span>{t('myaaw.workspace.git_stashes')}</span>
-				</span>
-				{#if stashes.length > 0}
-					<span
-						class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums"
-					>
-						{stashes.length}
-					</span>
-				{/if}
-			</button>
-
-			{#if stashesSectionOpen}
-				<div class="max-h-52 space-y-2 overflow-y-auto border-t px-2.5 py-2">
-					{#if hasAnyChanges}
-						<form
-							class="space-y-1.5 rounded-md border bg-muted/20 p-2"
-							onsubmit={(e) => {
-								e.preventDefault();
-								void runAction('stash-save', async () => {
-									await workspaceStore.gitStashSave(agent, conversationId, {
-										message: stashMessage.trim() || undefined,
-										include_untracked: stashIncludeUntracked
-									});
-									stashMessage = '';
-									toastStore.success(t('myaaw.workspace.git_stash_saved'));
-								});
-							}}
-						>
-							<Input
-								bind:value={stashMessage}
-								placeholder={t('myaaw.workspace.git_stash_placeholder')}
-								class="h-7 text-[11px]"
-							/>
-							<div class="flex items-center justify-between gap-2">
-								<label
-									class="flex cursor-pointer items-center gap-1.5 text-[10px] text-muted-foreground select-none"
-								>
-									<input
-										type="checkbox"
-										bind:checked={stashIncludeUntracked}
-										class="h-3 w-3 rounded border-border accent-primary"
-									/>
-									<span>{t('myaaw.workspace.git_stash_include_untracked')}</span>
-								</label>
-								<Button
-									type="submit"
-									size="sm"
-									variant="outline"
-									class="h-6 px-2 text-[11px]"
-									disabled={busyAction !== ''}
-								>
-									{t('myaaw.workspace.git_stash_save')}
-								</Button>
-							</div>
-						</form>
-					{/if}
-
-					{#if loadingStashes}
-						<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-							<Loader2 class="h-3 w-3 animate-spin" />
-							{t('common.loading')}
-						</div>
-					{:else if stashes.length === 0}
-						<p class="text-[11px] text-muted-foreground">{t('myaaw.workspace.git_no_stashes')}</p>
-					{:else}
-						<div class="space-y-1">
-							{#each stashes as stash (stash.ref)}
-								<div class="rounded-md border bg-card/50 px-2 py-1.5">
-									<p class="truncate text-[11px] font-medium" title={stash.message}>
-										{stash.message}
-									</p>
-									<p class="font-mono text-[10px] text-muted-foreground">
-										{stash.ref}{#if stash.date}
-											· {shortDate(stash.date)}{/if}
-									</p>
-									<div class="mt-1 flex items-center gap-1">
-										<Button
-											size="sm"
-											variant="ghost"
-											class="h-6 px-1.5 text-[10px]"
-											disabled={busyAction !== ''}
-											onclick={() =>
-												void runAction(`stash-apply:${stash.ref}`, async () => {
-													await workspaceStore.gitStashApply(agent, conversationId, stash.ref);
-													toastStore.success(t('myaaw.workspace.git_stash_applied'));
-												})}
-										>
-											{t('myaaw.workspace.git_stash_apply')}
-										</Button>
-										<Button
-											size="sm"
-											variant="ghost"
-											class="h-6 px-1.5 text-[10px]"
-											disabled={busyAction !== ''}
-											onclick={() =>
-												void runAction(`stash-pop:${stash.ref}`, async () => {
-													await workspaceStore.gitStashPop(agent, conversationId, stash.ref);
-													toastStore.success(t('myaaw.workspace.git_stash_popped'));
-												})}
-										>
-											<RotateCcw class="h-2.5 w-2.5" />
-											{t('myaaw.workspace.git_stash_pop')}
-										</Button>
-										<Button
-											size="sm"
-											variant="ghost"
-											class="h-6 px-1.5 text-[10px] text-destructive hover:text-destructive"
-											disabled={busyAction !== ''}
-											onclick={() => void handleDropStash(stash.ref)}
-										>
-											{t('myaaw.workspace.git_stash_drop')}
-										</Button>
-									</div>
-								</div>
-							{/each}
-						</div>
-					{/if}
-				</div>
-			{/if}
-		</section>
-
-		<!-- BOTTOM PANE: Commits / Graph (CLOSED by default, paged + infinite scroll) -->
+		<!-- MIDDLE PANE: Commits / Graph (strictly above Stashes, paged + infinite scroll) -->
 		<section
+			data-git-section="commits"
 			class={[
 				'flex min-h-0 flex-col border-t',
 				commitsSectionOpen ? (changesSectionOpen ? 'h-[42%] shrink-0' : 'flex-1') : 'shrink-0'
@@ -1333,12 +1355,12 @@
 					{/if}
 					<span>{t('myaaw.workspace.git_graph')}</span>
 				</button>
-				{#if gitStatus.branch}
+				{#if currentStatus.branch}
 					<span
 						class="max-w-28 truncate rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] font-medium text-primary"
-						title={gitStatus.branch}
+						title={currentStatus.branch}
 					>
-						{gitStatus.branch}
+						{currentStatus.branch}
 					</span>
 				{/if}
 			</div>
@@ -1482,6 +1504,155 @@
 									{/if}
 								</div>
 							{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
+		</section>
+
+		<!-- BOTTOM COLLAPSIBLE BAR: Stashes (below Commits, collapsed by default) -->
+		<section
+			data-git-section="stashes"
+			class={[
+				'border-t',
+				stashesSectionOpen && !changesSectionOpen && !commitsSectionOpen
+					? 'flex min-h-0 flex-1 flex-col'
+					: 'shrink-0'
+			]}
+		>
+			<button
+				type="button"
+				class="flex w-full shrink-0 items-center justify-between bg-muted/25 px-2 py-1.5 text-[11px] font-semibold tracking-wide text-foreground uppercase hover:bg-muted/50"
+				onclick={toggleStashes}
+				aria-expanded={stashesSectionOpen}
+			>
+				<span class="flex items-center gap-1">
+					{#if stashesSectionOpen}
+						<ChevronDown class="h-3.5 w-3.5 text-muted-foreground" />
+					{:else}
+						<ChevronRight class="h-3.5 w-3.5 text-muted-foreground" />
+					{/if}
+					<Archive class="h-3 w-3 text-muted-foreground" />
+					<span>{t('myaaw.workspace.git_stashes')}</span>
+				</span>
+				{#if stashes.length > 0}
+					<span
+						class="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums"
+					>
+						{stashes.length}
+					</span>
+				{/if}
+			</button>
+
+			{#if stashesSectionOpen}
+				<div
+					class={[
+						'space-y-2 overflow-y-auto border-t px-2.5 py-2',
+						!changesSectionOpen && !commitsSectionOpen ? 'min-h-0 flex-1' : 'max-h-52'
+					]}
+				>
+					{#if hasAnyChanges}
+						<form
+							class="space-y-1.5 rounded-md border bg-muted/20 p-2"
+							onsubmit={(e) => {
+								e.preventDefault();
+								void runAction('stash-save', async () => {
+									await workspaceStore.gitStashSave(agent, conversationId, {
+										message: stashMessage.trim() || undefined,
+										include_untracked: stashIncludeUntracked
+									});
+									stashMessage = '';
+									toastStore.success(t('myaaw.workspace.git_stash_saved'));
+								});
+							}}
+						>
+							<Input
+								bind:value={stashMessage}
+								placeholder={t('myaaw.workspace.git_stash_placeholder')}
+								class="h-7 text-[11px]"
+							/>
+							<div class="flex items-center justify-between gap-2">
+								<label
+									class="flex cursor-pointer items-center gap-1.5 text-[10px] text-muted-foreground select-none"
+								>
+									<input
+										type="checkbox"
+										bind:checked={stashIncludeUntracked}
+										class="h-3 w-3 rounded border-border accent-primary"
+									/>
+									<span>{t('myaaw.workspace.git_stash_include_untracked')}</span>
+								</label>
+								<Button
+									type="submit"
+									size="sm"
+									variant="outline"
+									class="h-6 px-2 text-[11px]"
+									disabled={busyAction !== ''}
+								>
+									{t('myaaw.workspace.git_stash_save')}
+								</Button>
+							</div>
+						</form>
+					{/if}
+
+					{#if loadingStashes}
+						<div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+							<Loader2 class="h-3 w-3 animate-spin" />
+							{t('common.loading')}
+						</div>
+					{:else if stashes.length === 0}
+						<p class="text-[11px] text-muted-foreground">{t('myaaw.workspace.git_no_stashes')}</p>
+					{:else}
+						<div class="space-y-1">
+							{#each stashes as stash (stash.ref)}
+								<div class="rounded-md border bg-card/50 px-2 py-1.5">
+									<p class="truncate text-[11px] font-medium" title={stash.message}>
+										{stash.message}
+									</p>
+									<p class="font-mono text-[10px] text-muted-foreground">
+										{stash.ref}{#if stash.date}
+											· {shortDate(stash.date)}{/if}
+									</p>
+									<div class="mt-1 flex items-center gap-1">
+										<Button
+											size="sm"
+											variant="ghost"
+											class="h-6 px-1.5 text-[10px]"
+											disabled={busyAction !== ''}
+											onclick={() =>
+												void runAction(`stash-apply:${stash.ref}`, async () => {
+													await workspaceStore.gitStashApply(agent, conversationId, stash.ref);
+													toastStore.success(t('myaaw.workspace.git_stash_applied'));
+												})}
+										>
+											{t('myaaw.workspace.git_stash_apply')}
+										</Button>
+										<Button
+											size="sm"
+											variant="ghost"
+											class="h-6 px-1.5 text-[10px]"
+											disabled={busyAction !== ''}
+											onclick={() =>
+												void runAction(`stash-pop:${stash.ref}`, async () => {
+													await workspaceStore.gitStashPop(agent, conversationId, stash.ref);
+													toastStore.success(t('myaaw.workspace.git_stash_popped'));
+												})}
+										>
+											<RotateCcw class="h-2.5 w-2.5" />
+											{t('myaaw.workspace.git_stash_pop')}
+										</Button>
+										<Button
+											size="sm"
+											variant="ghost"
+											class="h-6 px-1.5 text-[10px] text-destructive hover:text-destructive"
+											disabled={busyAction !== ''}
+											onclick={() => void handleDropStash(stash.ref)}
+										>
+											{t('myaaw.workspace.git_stash_drop')}
+										</Button>
+									</div>
+								</div>
+							{/each}
 						</div>
 					{/if}
 				</div>

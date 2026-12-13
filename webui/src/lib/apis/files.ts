@@ -1,7 +1,31 @@
 import { getRequestBase } from '$lib/constants';
 import { signedSuffix } from '$lib/stores/mediaSign.svelte';
 import { agentPath, client, request, toApiError } from './client';
-import type { FileContent, FileListResponse, OKResponse, SearchResponse } from '$lib/types';
+import type {
+	FileContent,
+	FileListResponse,
+	OKResponse,
+	SearchMatch,
+	SearchResponse
+} from '$lib/types';
+
+export interface FileSearchMatch extends SearchMatch {
+	rel_path?: string;
+	name?: string;
+	is_dir?: boolean;
+	size?: number;
+}
+
+export interface FileSearchResponse extends SearchResponse {
+	matches: FileSearchMatch[];
+	truncated?: boolean;
+}
+
+export interface FileSearchOptions {
+	mode?: 'content' | 'name';
+	limit?: number;
+	signal?: AbortSignal;
+}
 
 /**
  * Fetches the bytes and saves them with a filename. A plain `<a download>` is
@@ -43,10 +67,21 @@ export const files = {
 		if (conversationId) q.set('conversation_id', conversationId);
 		return client<FileContent>(agentPath(agent, `/fs/read?${q.toString()}`));
 	},
-	search: (agent: string, query: string, path = '/home', conversationId = '') => {
+	search: (
+		agent: string,
+		query: string,
+		path = '/home',
+		conversationId = '',
+		options: FileSearchOptions = {}
+	) => {
 		const q = new URLSearchParams({ q: query, path });
 		if (conversationId) q.set('conversation_id', conversationId);
-		return client<SearchResponse>(agentPath(agent, `/fs/search?${q.toString()}`));
+		if (options.mode) q.set('mode', options.mode);
+		if (options.limit && options.limit > 0) q.set('limit', String(options.limit));
+		return client<FileSearchResponse>(
+			agentPath(agent, `/fs/search?${q.toString()}`),
+			options.signal ? { signal: options.signal } : undefined
+		);
 	},
 	write: (agent: string, path: string, content: string, conversationId = '') =>
 		client<OKResponse>(agentPath(agent, '/fs/write'), {

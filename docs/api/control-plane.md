@@ -574,7 +574,7 @@ Virtual roots are `/home`, `/user`, `/skills`, and `/jobs` — plus `/project` w
 | `DELETE` | `/agents/:name/fs?path=...&recursive=true&conversation_id=` | delete a file or directory |
 | `GET` | `/agents/:name/fs/raw?path=...&conversation_id=` | stream the raw bytes (images, video, audio, PDF, any binary) |
 | `POST` | `/agents/:name/fs/sign` | sign up to 200 media paths for a short-lived `/fs/raw` URL: `{"paths":[...], "conversation_id?":""}` → `{expires_at, urls:{path:"exp=…&sig=…"}}` |
-| `GET` | `/agents/:name/fs/search?q=milk&path=/home&conversation_id=` | search text |
+| `GET` | `/agents/:name/fs/search?q=milk&path=/home&conversation_id=&mode=&limit=` | search file contents (`mode=content`, default) or recursively search filenames/paths (`mode=name`, optional `limit` default/max `200`) |
 
 Editing an agent's instructions:
 
@@ -591,6 +591,11 @@ curl -X POST "http://localhost:16369/agents/myfriend/fs/write" \
 ```
 
 Limits: reads and writes are capped at 2 MiB, binary files return `415`, and the virtual roots cannot be deleted or renamed.
+
+`GET /agents/:name/fs/search` supports two modes via `mode`:
+
+- **`mode=content` (default when omitted):** case-insensitive substring scan across text file contents (capped at `50` matches), returning `{"matches": [{"path", "line", "text"}]}`.
+- **`mode=name`:** fast, case-insensitive recursive filename and relative-path search across `/project` (default when `conversation_id` — including `group:<id>` — has an attached working directory) or any agent root (`/home`, `/user`, `/skills`, `/jobs`). Skips `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.svelte-kit`, `dist`, `target`, `.next`, and symlinks; bounds depth (`20`), visited entries (`100,000`), traversal time (`2s`), and `limit` (default/max `200`); ranks exact basename > basename prefix > basename substring > relative-path substring. Returns `{"matches": [{"path", "rel_path", "name", "is_dir", "size", "line", "text"}], "truncated"?: true}` (`truncated` omitted when `false`). Unsupported `mode` values return `400`.
 
 `fs/raw` bypasses the text limits: it streams the file with its real `Content-Type`, supports `Range` (so `<video>` can seek), sends `X-Content-Type-Options: nosniff`, and adds `Content-Security-Policy: sandbox` for `svg`/`html`/`xml`. Pass `download=1` for `Content-Disposition: attachment`, e.g. `curl -OJ "http://localhost:16369/agents/myfriend/fs/raw?path=/home/pixel.png&download=1" -H "Authorization: Bearer $TOKEN"`.
 
@@ -1707,7 +1712,7 @@ An agent that has never recorded a run returns an empty summary (`runs: 0`) inst
 | Channels | `GET /channels`, `PUT/DELETE /channels/:channel` |
 | Config | `GET /config`, `PATCH /config`, `POST /config/reset`, `PATCH /config/reset` |
 | Conversations | `GET/POST /conversations`, `GET /conversations/activity?from=&to=`, `GET /conversations/projects`, `GET/PATCH/DELETE /conversations/:id`, `GET /conversations/:id/attachments?limit=&offset=&kind=`, `PUT /conversations/:id/pin`, `PUT /conversations/:id/folder`, `POST /conversations/:id/read`, `POST /conversations/:id/interactions` |
-| Git | `GET /conversations/:id/git/status`, `GET /git/log`, `GET /git/diff`, `GET /git/diffs`, `GET /git/commits/:hash`, `POST /git/stage`, `POST /git/unstage`, `POST /git/discard`, `POST /git/commit`, `GET /git/branches`, `POST /git/checkout`, `POST /git/fetch`, `POST /git/pull`, `POST /git/push`, `GET/POST /git/stashes`, `POST /git/stashes/apply`, `POST /git/stashes/pop`, `POST /git/stashes/drop` |
+| Git | `GET /conversations/:id/git/status`, `GET /git/log`, `GET /git/diff`, `GET /git/diffs`, `GET /git/commits/:hash`, `POST /git/stage`, `POST /git/unstage`, `POST /git/discard`, `POST /git/discard-hunk`, `POST /git/commit`, `GET /git/branches`, `POST /git/checkout`, `POST /git/fetch`, `POST /git/pull`, `POST /git/push`, `GET/POST /git/stashes`, `POST /git/stashes/apply`, `POST /git/stashes/pop`, `POST /git/stashes/drop` |
 | Chat folders | `GET /chat-folders`, `POST /chat-folders`, `PATCH /chat-folders/:folder`, `DELETE /chat-folders/:folder` |
 | Terminal | `GET/POST /terminal`, `GET /terminal-stream?ids=`, `GET/DELETE /terminal/:id`, `GET /terminal/:id/stream`, `POST /terminal/:id/input`, `POST /terminal/:id/resize`, `POST /terminal/:id/heartbeat` |
 | Logs | `GET /logs`, `GET /logs/stream` |
@@ -2007,7 +2012,7 @@ Optional per-chat working directory (`working_dir`) support lets a conversation 
 
 ### Per-conversation Git Source Control
 
-All routes below operate on the Git repository attached to conversation `:id` (requiring conversation ownership and a valid Git worktree; serialized per repository with a mutex, `GIT_TERMINAL_PROMPT=0`, and credential scrubbing on errors/output).
+All routes below operate on the Git repository attached to conversation `:id` — including multi-agent group rooms via `:id = group:<groupId>` (requiring conversation/group access and a valid Git worktree; serialized per repository with a mutex, `GIT_TERMINAL_PROMPT=0`, and credential scrubbing on errors/output).
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -2019,6 +2024,7 @@ All routes below operate on the Git repository attached to conversation `:id` (r
 | `POST` | `/agents/:name/conversations/:id/git/stage` | stage `{paths?, all?}` |
 | `POST` | `/agents/:name/conversations/:id/git/unstage` | unstage `{paths?, all?}` |
 | `POST` | `/agents/:name/conversations/:id/git/discard` | discard unstaged edits `{paths?, all?, include_untracked?}` (never removes gitignored files) |
+| `POST` | `/agents/:name/conversations/:id/git/discard-hunk` | revert a single unified-diff hunk `{path, patch, staged?}` → `{"ok": true}` (`staged: true` unstages/reverts the hunk from the index via `--cached`) |
 | `POST` | `/agents/:name/conversations/:id/git/commit` | create or amend a commit `{message, amend?}` |
 | `GET` | `/agents/:name/conversations/:id/git/branches` | list local and remote branches |
 | `POST` | `/agents/:name/conversations/:id/git/checkout` | switch to or create a branch `{branch, create?, from?}` |
@@ -2030,6 +2036,8 @@ All routes below operate on the Git repository attached to conversation `:id` (r
 | `POST` | `/agents/:name/conversations/:id/git/stashes/apply` | apply stash `{ref?}` without dropping |
 | `POST` | `/agents/:name/conversations/:id/git/stashes/pop` | apply and remove stash `{ref?}` |
 | `POST` | `/agents/:name/conversations/:id/git/stashes/drop` | permanently drop stash `{ref}` |
+
+- **`POST .../git/discard-hunk` security & validation:** works for both DM conversations and Group chats (`:id = group:<groupId>`). Validates that `path` is clean, repo-relative (rejects `..`, `.`, leading/trailing `/`, `\`, NUL/CR/LF, `.git`, and direct symlink targets) and resolves strictly inside the resolved Git repository root (re-checked under the per-repo lock). Validates `patch` (capped at `2 MiB`, no NUL bytes) as a single-file unified diff whose `diff --git` / `---` / `+++` headers match `path` (or `/dev/null` for added/deleted files) with verified hunk line counts, rejecting multi-file patches, binary/`GIT binary patch`, `rename`/`copy` headers, and symlink/gitlink modes (`120000`/`160000`). Executes `git apply --reverse --unidiff-zero --whitespace=nowarn` (plus `--cached` when `staged: true`, never `--unsafe-paths`) over stdin without a shell, ensuring a trailing newline.
 
 ## 25. Dashboard Settings
 

@@ -13,7 +13,9 @@
 		ChevronDown,
 		Clock,
 		Download,
+		FileCode2,
 		FileText,
+		Folder,
 		Loader2,
 		PanelRight,
 		Play,
@@ -26,7 +28,10 @@
 	} from 'lucide-svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
 	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
-	import ChatComposer from '$lib/components/app/ChatComposer.svelte';
+	import ChatComposer, {
+		composeFileRefsText,
+		extractFileRefTokens
+	} from '$lib/components/app/ChatComposer.svelte';
 	import LightBox from '$lib/components/app/LightBox.svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
@@ -50,6 +55,7 @@
 		ProjectTerminalGroup,
 		ProjectWorkspacePane
 	} from '$lib/components/workspace';
+	import type { FileAskQuotePayload } from '$lib/components/workspace/FileSelectionAsk.svelte';
 	import {
 		createProjectWorkspace,
 		type ChatRightPanelKind
@@ -87,6 +93,11 @@
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS } from '$lib/utils/ask';
+	import {
+		hasWorkspaceFileDragData,
+		readWorkspaceFileDragData,
+		type WorkspaceFileRef
+	} from '$lib/utils/fileDrag';
 	import {
 		downloadGroupAttachment,
 		groupAttachmentUrl,
@@ -291,8 +302,23 @@
 	// Pending image & document attachments for the next message.
 	let pending = $state<PendingImage[]>([]);
 	let pendingFiles = $state<PendingFile[]>([]);
+	let pendingFileRefs = $state<WorkspaceFileRef[]>([]);
 	let dragOver = $state(false);
+	let fileRefDragOver = $state(false);
+	let workspaceDropHover = $state(false);
+	let gitRefreshTrigger = $state(0);
 	let fileInput = $state<HTMLInputElement | null>(null);
+
+	const isGroupStreaming = $derived(Boolean(runState.running || activeTurn));
+
+	$effect(() => {
+		if (!workspaceDropHover) return;
+		const clear = () => {
+			workspaceDropHover = false;
+		};
+		window.addEventListener('dragend', clear);
+		return () => window.removeEventListener('dragend', clear);
+	});
 
 	// Voice dictation state.
 	let listening = $state(false);
@@ -505,6 +531,31 @@
 		if (mobile) activeRightPanel = null;
 	}
 
+	function closeAllProjectTabs() {
+		const wasFileTab = project.showingFileTab;
+		project.clearTabs();
+		if (wasFileTab || project.activeTabId !== 'terminal') {
+			project.selectChat();
+		}
+	}
+
+	function closeOtherProjectTabs(keepId: string) {
+		const toClose = project.tabs.filter((tab) => tab.id !== keepId).map((tab) => tab.id);
+		for (const id of toClose) {
+			project.closeTab(id);
+		}
+		if (project.tabs.some((tab) => tab.id === keepId)) {
+			project.selectTab(keepId);
+		} else {
+			project.selectChat();
+		}
+	}
+
+	function bumpGitRefresh() {
+		project.bumpRefresh();
+		gitRefreshTrigger += 1;
+	}
+
 	/** Reviews the workspace changes a group turn produced. */
 	function reviewFileChanges() {
 		openProjectMultiDiff({ scope: 'all' });
@@ -537,6 +588,7 @@
 				queueRevertedPaths(revertContextKey('group', group.id), result.reverted);
 			}
 			project.bumpRefresh();
+			gitRefreshTrigger += 1;
 			return result;
 		} catch (err) {
 			toastStore.error(getErrorMessage(err));
@@ -638,7 +690,10 @@
 	);
 
 	const canSend = $derived(
-		(input.trim().length > 0 || pending.length > 0 || pendingFiles.length > 0) &&
+		(input.trim().length > 0 ||
+			pending.length > 0 ||
+			pendingFiles.length > 0 ||
+			pendingFileRefs.length > 0) &&
 			!sending &&
 			Boolean(group)
 	);
@@ -710,6 +765,7 @@
 			pendingQuotes = [];
 			pending = [];
 			pendingFiles = [];
+			pendingFileRefs = [];
 			stopSpeech();
 			askAnchor = null;
 			mentionOpen = false;
@@ -1095,6 +1151,7 @@
 					];
 				}
 				activeTurn = { ...current };
+				if (project.workingDir) gitRefreshTrigger += 1;
 				maybeAutoScroll();
 				break;
 			}
@@ -1128,6 +1185,9 @@
 				if (msg.attachments && msg.attachments.length > 0) {
 					attachmentsRefreshKey += 1;
 				}
+				if ((msg.file_changes?.length ?? 0) > 0 && project.workingDir) {
+					gitRefreshTrigger += 1;
+				}
 				if (msg.sender_type === 'agent' && activeTurn?.agent === msg.sender_name) {
 					activeTurn = null;
 				}
@@ -1144,6 +1204,7 @@
 					activeTurn = null;
 				}
 				project.bumpRefresh();
+				if (project.workingDir) gitRefreshTrigger += 1;
 				break;
 			}
 			case 'approval_required': {
@@ -1196,6 +1257,7 @@
 					toastStore.warning(t('myaaw.groups.no_online_members'));
 				}
 				project.bumpRefresh();
+				if (project.workingDir) gitRefreshTrigger += 1;
 				break;
 			}
 			case 'error': {
@@ -1755,12 +1817,14 @@
 		const attachedQuotes = [...pendingQuotes];
 		const attachedImages = [...pending];
 		const attachedFiles = [...pendingFiles];
+		const attachedFileRefs = [...pendingFileRefs];
+		const textWithFileRefs = composeFileRefsText(text, attachedFileRefs);
 
 		// Files the user rejected ride the next message as a hidden tag so the
 		// agents know the earlier edits are no longer on disk.
 		const revertKey = revertContextKey('group', group.id);
 		const revertPaths = takeRevertedPaths(revertKey);
-		const outgoingText = withRevertContext(text, revertPaths);
+		const outgoingText = withRevertContext(textWithFileRefs, revertPaths);
 
 		const imagesPayload = attachedImages.map((item) => item.base64);
 		const filesPayload: ChatFile[] = attachedFiles.map((item) => ({
@@ -1777,6 +1841,7 @@
 		pendingQuotes = [];
 		pending = [];
 		pendingFiles = [];
+		pendingFileRefs = [];
 		if (fileInput) fileInput.value = '';
 		mentionOpen = false;
 		await tick();
@@ -1816,6 +1881,7 @@
 			pendingQuotes = attachedQuotes;
 			pending = attachedImages;
 			pendingFiles = attachedFiles;
+			pendingFileRefs = attachedFileRefs;
 			toastStore.error(getErrorMessage(err));
 			await tick();
 			resizeComposer();
@@ -2012,6 +2078,71 @@
 		pendingQuotes = [];
 	}
 
+	function handleFileAskQuote(payload: FileAskQuotePayload) {
+		if (!payload?.text?.trim()) return;
+		if (pendingQuotes.length >= MAX_ASK_QUOTES) {
+			toastStore.error(t('myaaw.chat.ask_limit', { count: MAX_ASK_QUOTES }));
+			return;
+		}
+		const trimmed = payload.text.length > MAX_ASK_QUOTE_CHARS;
+		const text = trimmed ? payload.text.slice(0, MAX_ASK_QUOTE_CHARS).trimEnd() : payload.text;
+		const sourceLabel = payload.sourceLabel || payload.filePath;
+		const label = sourceLabel ? `file:${sourceLabel}` : undefined;
+		if (!pendingQuotes.some((q) => q.text === text && q.label === label)) {
+			askCounter += 1;
+			pendingQuotes = [
+				...pendingQuotes,
+				{
+					id: `gquote-${askCounter}`,
+					text,
+					source: 'tool',
+					label,
+					filePath: payload.filePath,
+					startLine: payload.startLine,
+					endLine: payload.endLine
+				}
+			];
+			if (trimmed) {
+				toastStore.warning(t('myaaw.chat.ask_trimmed', { count: MAX_ASK_QUOTE_CHARS }));
+			}
+		}
+		project.selectChat();
+		void tick().then(() => focusComposer());
+	}
+
+	function addFileRef(ref: WorkspaceFileRef) {
+		workspaceDropHover = false;
+		fileRefDragOver = false;
+		const cleanPath = ref.path
+			.trim()
+			.replace(/^\/project\/?/, '')
+			.replace(/^\/+/, '');
+		if (!cleanPath) return;
+		const name = ref.name.trim() || cleanPath.split('/').pop() || cleanPath;
+		if (!pendingFileRefs.some((item) => item.path === cleanPath)) {
+			pendingFileRefs = [...pendingFileRefs, { path: cleanPath, name, isDir: Boolean(ref.isDir) }];
+		}
+		if (!project.showingChat) {
+			project.selectChat();
+		}
+		void tick().then(() => focusComposer());
+	}
+
+	function removeFileRef(path: string) {
+		pendingFileRefs = pendingFileRefs.filter((item) => item.path !== path);
+	}
+
+	function extractQuoteFilePath(quote: AskQuote): string {
+		if (quote.filePath) return quote.filePath;
+		if (quote.label?.startsWith('file:')) {
+			return quote.label
+				.slice('file:'.length)
+				.replace(/:\d+(?:-\d+)?$/, '')
+				.trim();
+		}
+		return '';
+	}
+
 	function rangeFromOffsets(host: HTMLElement, start: number, end: number): Range | null {
 		if (start < 0 || end <= start) return null;
 		const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
@@ -2040,6 +2171,12 @@
 	}
 
 	async function locateAskQuote(quote: AskQuote) {
+		const quoteFile = extractQuoteFilePath(quote);
+		if (quoteFile && project.workingDir) {
+			const clean = quoteFile.replace(/^\/project\/?/, '').replace(/^\/+/, '');
+			if (clean) openProjectFile(`/project/${clean}`);
+			return;
+		}
 		if (!browser || !transcript) return;
 		clearQuoteFlash();
 		const sourceId = quote.sourceId;
@@ -2253,11 +2390,51 @@
 <div class="relative flex h-full min-h-0 w-full overflow-hidden">
 	<!-- Main chat & workspace column -->
 	<div
+		role="group"
 		class={[
 			'relative flex min-h-0 min-w-0 flex-1 flex-col',
 			!previewAttachment && !project.hasTabBar && 'lg:pt-14'
 		]}
+		ondragenter={(event) => {
+			if (!hasWorkspaceFileDragData(event)) return;
+			event.preventDefault();
+			if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+			workspaceDropHover = true;
+		}}
+		ondragover={(event) => {
+			if (!hasWorkspaceFileDragData(event)) return;
+			event.preventDefault();
+			if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+			workspaceDropHover = true;
+		}}
+		ondragleave={(event) => {
+			if (!workspaceDropHover) return;
+			const next = event.relatedTarget as Node | null;
+			if (next && event.currentTarget.contains(next)) return;
+			workspaceDropHover = false;
+		}}
+		ondrop={(event) => {
+			if (!hasWorkspaceFileDragData(event)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			workspaceDropHover = false;
+			const ref = readWorkspaceFileDragData(event);
+			if (ref) addFileRef(ref);
+		}}
 	>
+		{#if workspaceDropHover && !project.showingChat}
+			<div
+				class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-sky-500 bg-sky-500/10 ring-2 ring-inset ring-sky-500/50 backdrop-blur-[1px]"
+				data-workspace-file-drop-overlay
+			>
+				<span
+					class="inline-flex items-center gap-1.5 rounded-full border border-sky-500/50 bg-background/95 px-3.5 py-1.5 text-xs font-medium text-sky-600 shadow-md dark:text-sky-400"
+				>
+					<FileCode2 class="h-4 w-4 shrink-0" />
+					{t('myaaw.chat.drop_file_ref')}
+				</span>
+			</div>
+		{/if}
 		{#if previewAttachment}
 			{@const activeAtt = previewAttachment}
 			<AttachmentPreview
@@ -2304,6 +2481,8 @@
 					onCloseTerminal={closeProjectTerminal}
 					onSelectTab={(id) => project.selectTab(id)}
 					onCloseTab={(id) => project.closeTab(id)}
+					onCloseAllTabs={closeAllProjectTabs}
+					onCloseOtherTabs={closeOtherProjectTabs}
 				/>
 			{/if}
 
@@ -2315,7 +2494,9 @@
 					refreshKey={project.refreshKey}
 					onCloseTab={(id) => project.closeTab(id)}
 					onOpenFile={openProjectFile}
-					onSaved={() => project.bumpRefresh()}
+					onSaved={bumpGitRefresh}
+					onGitChanged={bumpGitRefresh}
+					onAskQuote={handleFileAskQuote}
 				/>
 			{/if}
 
@@ -2533,6 +2714,7 @@
 											</div>
 										{/if}
 										{#if userDisplayText.trim().length > 0 || msg.reply_preview || (msg.quotes && msg.quotes.length > 0)}
+											{@const parsedGroupUser = extractFileRefTokens(userDisplayText)}
 											<div
 												class="w-fit max-w-full rounded-2xl rounded-tr-sm bg-primary/10 px-3.5 py-2.5 text-sm text-foreground ring-1 ring-primary/15"
 											>
@@ -2547,9 +2729,44 @@
 														/>
 													</div>
 												{/if}
-												{#if userDisplayText.trim().length > 0}
+												{#if parsedGroupUser.refs.length > 0}
+													<div
+														class={cn(
+															'flex flex-wrap items-center gap-1.5',
+															parsedGroupUser.text.trim().length > 0 && 'mb-1.5'
+														)}
+														data-message-file-refs
+													>
+														{#each parsedGroupUser.refs as ref (ref.path)}
+															{#if !ref.isDir && project.workingDir}
+																<button
+																	type="button"
+																	class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
+																	title={ref.path}
+																	onclick={() => openProjectFile(`/project/${ref.path}`)}
+																>
+																	<FileCode2 class="h-3 w-3 shrink-0" />
+																	<span class="min-w-0 truncate">{ref.name}</span>
+																</button>
+															{:else}
+																<span
+																	class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
+																	title={ref.path}
+																>
+																	{#if ref.isDir}
+																		<Folder class="h-3 w-3 shrink-0" />
+																	{:else}
+																		<FileCode2 class="h-3 w-3 shrink-0" />
+																	{/if}
+																	<span class="min-w-0 truncate">{ref.name}</span>
+																</span>
+															{/if}
+														{/each}
+													</div>
+												{/if}
+												{#if parsedGroupUser.text.trim().length > 0}
 													<p class="whitespace-pre-wrap wrap-break-word">
-														{@render mentionText(userDisplayText)}
+														{@render mentionText(parsedGroupUser.text)}
 													</p>
 												{/if}
 											</div>
@@ -3127,6 +3344,9 @@
 							bind:fileInput
 							bind:maximized={composerMaximized}
 							bind:dragOver
+							bind:fileRefDragOver
+							externalFileRefDragOver={workspaceDropHover && project.showingChat}
+							fileRefs={pendingFileRefs}
 							placeholder={t('myaaw.groups.composer_placeholder')}
 							attachDisabled={pending.length >= MAX_IMAGES && pendingFiles.length >= MAX_FILES}
 							{canSend}
@@ -3146,6 +3366,8 @@
 							onProjectClick={handleComposerFolderClick}
 							onToggleTerminal={toggleProjectTerminal}
 							onFilesDrop={(files) => void addFiles(files)}
+							onWorkspaceFileDrop={addFileRef}
+							onRemoveFileRef={removeFileRef}
 							{onFileInput}
 							onInput={handleComposerInput}
 							onKeydown={handleComposerKeydown}
@@ -3276,6 +3498,8 @@
 							workingDirExists={project.workingDirExists}
 							hasGit={project.hasGit}
 							refreshKey={project.refreshKey}
+							isStreaming={isGroupStreaming}
+							gitRefreshTrigger={gitRefreshTrigger + project.refreshKey}
 							terminalOpen={project.showingTerminal}
 							activeFilePath={project.activeFilePath}
 							subTab={project.sidebarTab}

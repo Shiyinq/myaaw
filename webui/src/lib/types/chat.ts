@@ -65,20 +65,26 @@ export interface LightboxImage {
 }
 
 /** Where a quoted excerpt came from, so the model and the reader can tell. */
-export type AskQuoteSource = 'answer' | 'thinking' | 'tool';
+export type AskQuoteSource = 'answer' | 'thinking' | 'tool' | 'file';
 
-/** One excerpt of an agent reply the user attached to their next message. */
+/** One excerpt of an agent reply or workspace file the user attached to their next message. */
 export interface AskQuote {
 	id: string;
 	text: string;
 	source: AskQuoteSource;
-	/** Tool name for `tool` excerpts; empty for answers and thinking. */
+	/** Tool name for `tool` excerpts, or `file:<path>:<lines>` for file excerpts. */
 	label?: string;
 	/** Row id of the source element, so the card can jump back to it. */
 	sourceId?: string;
 	/** Character offsets inside that row, so only the quoted text is marked. */
 	startOffset?: number;
 	endOffset?: number;
+	/** Optional project-relative file path when quoted from an open file or diff viewer. */
+	filePath?: string;
+	/** Optional 1-based start line number for file quotes. */
+	startLine?: number;
+	/** Optional 1-based end line number for file quotes. */
+	endLine?: number;
 }
 
 export interface ChatRequest {

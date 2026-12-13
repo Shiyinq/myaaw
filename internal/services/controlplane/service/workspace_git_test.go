@@ -504,3 +504,318 @@ func TestConversationServiceListProjectsAndFilterByWorkingDir(t *testing.T) {
 		t.Fatalf("ListProjectsPage search unexpected: %+v (err=%v)", searched, err)
 	}
 }
+
+func TestGitDiscardHunkAndSecurity(t *testing.T) {
+	home, agentName := setupTestAgentForWorkspace(t)
+
+	repoDir := filepath.Join(home, "hunk-repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatalf("mkdir repo: %v", err)
+	}
+
+	gitRun := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+		return string(out)
+	}
+
+	gitRun("init")
+	gitRun("config", "user.name", "Tester")
+	gitRun("config", "user.email", "test@example.com")
+
+	// Build a file with enough untouched middle lines so two edits form two distinct hunks.
+	origLines := []string{
+		"line 01", "line 02", "line 03", "line 04", "line 05",
+		"line 06", "line 07", "line 08", "line 09", "line 10",
+		"line 11", "line 12", "line 13", "line 14", "line 15",
+		"line 16", "line 17", "line 18", "line 19", "line 20",
+	}
+	origContent := strings.Join(origLines, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(repoDir, "multi.txt"), []byte(origContent), 0o644); err != nil {
+		t.Fatalf("write multi.txt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "other.txt"), []byte("keep other\n"), 0o644); err != nil {
+		t.Fatalf("write other.txt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "todelete.txt"), []byte("alpha\nbeta\n"), 0o644); err != nil {
+		t.Fatalf("write todelete.txt: %v", err)
+	}
+	gitRun("add", "multi.txt", "other.txt", "todelete.txt")
+	gitRun("commit", "-m", "initial")
+
+	convSvc := NewConversationService()
+	created, err := convSvc.Create(agentName, 0, "Hunk Chat", repoDir, "")
+	if err != nil {
+		t.Fatalf("Create conversation: %v", err)
+	}
+	gitSvc := NewGitService(convSvc)
+
+	// Helper to split a single-file diff into individual single-hunk patches.
+	extractHunkPatches := func(fullDiff string) []string {
+		lines := strings.Split(strings.TrimSuffix(fullDiff, "\n"), "\n")
+		var header []string
+		var hunks [][]string
+		var cur []string
+		for _, l := range lines {
+			if strings.HasPrefix(l, "@@ ") {
+				if len(cur) > 0 {
+					hunks = append(hunks, cur)
+				}
+				cur = []string{l}
+			} else if len(hunks) == 0 && len(cur) == 0 {
+				header = append(header, l)
+			} else {
+				cur = append(cur, l)
+			}
+		}
+		if len(cur) > 0 {
+			hunks = append(hunks, cur)
+		}
+		out := make([]string, 0, len(hunks))
+		for _, h := range hunks {
+			out = append(out, strings.Join(append(append([]string{}, header...), h...), "\n"))
+		}
+		return out
+	}
+
+	// 1. Discard 1st hunk in a 2-hunk unstaged file, keeping 2nd hunk intact (also without trailing \n).
+	edited := append([]string{}, origLines...)
+	edited[1] = "line 02 EDITED"
+	edited[18] = "line 19 EDITED"
+	if err := os.WriteFile(filepath.Join(repoDir, "multi.txt"), []byte(strings.Join(edited, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("edit multi.txt: %v", err)
+	}
+	diffResp, err := gitSvc.Diff(agentName, created.ID, 0, "multi.txt", false, false)
+	if err != nil {
+		t.Fatalf("Diff multi.txt: %v", err)
+	}
+	hunks := extractHunkPatches(diffResp.Diff)
+	if len(hunks) != 2 {
+		t.Fatalf("expected 2 hunks, got %d:\n%s", len(hunks), diffResp.Diff)
+	}
+	// Pass hunk[0] intentionally WITHOUT trailing newline to verify normalization.
+	if err := gitSvc.DiscardHunk(agentName, created.ID, 0, "multi.txt", strings.TrimSuffix(hunks[0], "\n"), false); err != nil {
+		t.Fatalf("DiscardHunk unstaged hunk 0: %v", err)
+	}
+	afterFirst, err := os.ReadFile(filepath.Join(repoDir, "multi.txt"))
+	if err != nil {
+		t.Fatalf("read multi.txt: %v", err)
+	}
+	if !strings.Contains(string(afterFirst), "line 02\n") || strings.Contains(string(afterFirst), "line 02 EDITED") {
+		t.Fatalf("expected hunk 0 reverted, got:\n%s", string(afterFirst))
+	}
+	if !strings.Contains(string(afterFirst), "line 19 EDITED\n") {
+		t.Fatalf("expected hunk 1 preserved, got:\n%s", string(afterFirst))
+	}
+
+	// 2. Staged hunk discard (--cached): stage 2 hunks, revert only hunk 1 from index.
+	if err := os.WriteFile(filepath.Join(repoDir, "multi.txt"), []byte(strings.Join(edited, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("re-edit multi.txt: %v", err)
+	}
+	if err := gitSvc.Stage(agentName, created.ID, 0, []string{"multi.txt"}, false); err != nil {
+		t.Fatalf("Stage multi.txt: %v", err)
+	}
+	stagedDiff, err := gitSvc.Diff(agentName, created.ID, 0, "multi.txt", true, false)
+	if err != nil {
+		t.Fatalf("Diff staged multi.txt: %v", err)
+	}
+	stagedHunks := extractHunkPatches(stagedDiff.Diff)
+	if len(stagedHunks) != 2 {
+		t.Fatalf("expected 2 staged hunks, got %d", len(stagedHunks))
+	}
+	if err := gitSvc.DiscardHunk(agentName, created.ID, 0, "multi.txt", stagedHunks[1], true); err != nil {
+		t.Fatalf("DiscardHunk staged hunk 1: %v", err)
+	}
+	stagedAfter, err := gitSvc.Diff(agentName, created.ID, 0, "multi.txt", true, false)
+	if err != nil {
+		t.Fatalf("Diff staged after: %v", err)
+	}
+	if !strings.Contains(stagedAfter.Diff, "+line 02 EDITED") || strings.Contains(stagedAfter.Diff, "+line 19 EDITED") {
+		t.Fatalf("expected only hunk 0 to remain staged, got:\n%s", stagedAfter.Diff)
+	}
+	// Reset multi.txt cleanly for next cases.
+	gitRun("reset", "HEAD", "--", "multi.txt")
+	gitRun("checkout", "--", "multi.txt")
+
+	// 3. Added-only hunk in existing file.
+	addOnly := append([]string{}, origLines[:2]...)
+	addOnly = append(addOnly, "inserted A", "inserted B")
+	addOnly = append(addOnly, origLines[2:]...)
+	if err := os.WriteFile(filepath.Join(repoDir, "multi.txt"), []byte(strings.Join(addOnly, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("write add-only: %v", err)
+	}
+	addDiff, err := gitSvc.Diff(agentName, created.ID, 0, "multi.txt", false, false)
+	if err != nil {
+		t.Fatalf("Diff add-only: %v", err)
+	}
+	if err := gitSvc.DiscardHunk(agentName, created.ID, 0, "multi.txt", addDiff.Diff, false); err != nil {
+		t.Fatalf("DiscardHunk added-only hunk: %v", err)
+	}
+	gotAdd, _ := os.ReadFile(filepath.Join(repoDir, "multi.txt"))
+	if string(gotAdd) != origContent {
+		t.Fatalf("expected added-only hunk reverted cleanly, got:\n%s", string(gotAdd))
+	}
+
+	// 3b. Newly added staged file (--- /dev/null, +++ b/newfile.txt).
+	if err := os.WriteFile(filepath.Join(repoDir, "newfile.txt"), []byte("brand new\nsecond line\n"), 0o644); err != nil {
+		t.Fatalf("write newfile.txt: %v", err)
+	}
+	if err := gitSvc.Stage(agentName, created.ID, 0, []string{"newfile.txt"}, false); err != nil {
+		t.Fatalf("Stage newfile.txt: %v", err)
+	}
+	newFileDiff, err := gitSvc.Diff(agentName, created.ID, 0, "newfile.txt", true, false)
+	if err != nil {
+		t.Fatalf("Diff staged newfile.txt: %v", err)
+	}
+	if err := gitSvc.DiscardHunk(agentName, created.ID, 0, "newfile.txt", newFileDiff.Diff, true); err != nil {
+		t.Fatalf("DiscardHunk staged new file: %v", err)
+	}
+	stNew, err := gitSvc.Status(agentName, created.ID, 0)
+	if err != nil || len(stNew.Staged) != 0 {
+		t.Fatalf("expected newfile.txt unstaged after discarding staged new-file hunk: %+v (err=%v)", stNew, err)
+	}
+	_ = os.Remove(filepath.Join(repoDir, "newfile.txt"))
+
+	// 4. Deleted-only hunk in existing file & deleted file (+++ /dev/null).
+	delOnly := append([]string{}, origLines[:2]...)
+	delOnly = append(delOnly, origLines[5:]...)
+	if err := os.WriteFile(filepath.Join(repoDir, "multi.txt"), []byte(strings.Join(delOnly, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("write del-only: %v", err)
+	}
+	delDiff, err := gitSvc.Diff(agentName, created.ID, 0, "multi.txt", false, false)
+	if err != nil {
+		t.Fatalf("Diff del-only: %v", err)
+	}
+	if err := gitSvc.DiscardHunk(agentName, created.ID, 0, "multi.txt", delDiff.Diff, false); err != nil {
+		t.Fatalf("DiscardHunk deleted-only hunk: %v", err)
+	}
+	gotDel, _ := os.ReadFile(filepath.Join(repoDir, "multi.txt"))
+	if string(gotDel) != origContent {
+		t.Fatalf("expected deleted-only hunk restored cleanly, got:\n%s", string(gotDel))
+	}
+
+	if err := os.Remove(filepath.Join(repoDir, "todelete.txt")); err != nil {
+		t.Fatalf("remove todelete.txt: %v", err)
+	}
+	delFileDiff, err := gitSvc.Diff(agentName, created.ID, 0, "todelete.txt", false, false)
+	if err != nil {
+		t.Fatalf("Diff deleted file: %v", err)
+	}
+	if err := gitSvc.DiscardHunk(agentName, created.ID, 0, "todelete.txt", delFileDiff.Diff, false); err != nil {
+		t.Fatalf("DiscardHunk deleted file: %v", err)
+	}
+	restored, err := os.ReadFile(filepath.Join(repoDir, "todelete.txt"))
+	if err != nil || string(restored) != "alpha\nbeta\n" {
+		t.Fatalf("expected todelete.txt restored, got %q (err=%v)", string(restored), err)
+	}
+
+	// 5. Security rejections: path traversal, leading slash, .git, symlink, mismatched/multi-file/binary/rename/symlink-mode/oversized patches.
+	validSinglePatch := "--- a/multi.txt\n+++ b/multi.txt\n@@ -1,1 +1,1 @@\n-line 01\n+line 01 changed\n"
+	for _, badPath := range []string{
+		"",
+		"../outside.txt",
+		"sub/../../outside.txt",
+		"/etc/passwd",
+		"/multi.txt",
+		".git/config",
+		"a\x00b.txt",
+		"sub\\multi.txt",
+		"./multi.txt",
+	} {
+		if err := gitSvc.DiscardHunk(agentName, created.ID, 0, badPath, validSinglePatch, false); !errors.Is(err, ErrInvalidPath) {
+			t.Errorf("DiscardHunk(path=%q) err = %v, want ErrInvalidPath", badPath, err)
+		}
+	}
+
+	// Symlink target inside repo pointing outside.
+	outsideFile := filepath.Join(home, "outside-secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("secret\n"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	if err := os.Symlink(outsideFile, filepath.Join(repoDir, "evil-link.txt")); err == nil {
+		symPatch := "--- a/evil-link.txt\n+++ b/evil-link.txt\n@@ -1,1 +1,1 @@\n-secret\n+pwned\n"
+		if err := gitSvc.DiscardHunk(agentName, created.ID, 0, "evil-link.txt", symPatch, false); !errors.Is(err, ErrInvalidPath) {
+			t.Errorf("DiscardHunk(symlink) err = %v, want ErrInvalidPath", err)
+		}
+	}
+
+	badPatches := []struct {
+		name  string
+		patch string
+	}{
+		{
+			name:  "empty",
+			patch: "   \n",
+		},
+		{
+			name:  "nul-byte",
+			patch: "--- a/multi.txt\n+++ b/multi.txt\n@@ -1,1 +1,1 @@\n-line\x0001\n+line 01\n",
+		},
+		{
+			name:  "mismatched-header",
+			patch: "--- a/other.txt\n+++ b/other.txt\n@@ -1,1 +1,1 @@\n-keep other\n+mutated\n",
+		},
+		{
+			name:  "mismatched-dest",
+			patch: "--- a/multi.txt\n+++ b/other.txt\n@@ -1,1 +1,1 @@\n-line 01\n+mutated\n",
+		},
+		{
+			name:  "mismatched-diff-git",
+			patch: "diff --git a/multi.txt b/other.txt\n--- a/multi.txt\n+++ b/multi.txt\n@@ -1,1 +1,1 @@\n-line 01\n+line 01\n",
+		},
+		{
+			name: "multi-file-patch",
+			patch: "diff --git a/multi.txt b/multi.txt\n--- a/multi.txt\n+++ b/multi.txt\n@@ -1,1 +1,1 @@\n-line 01\n+line 01 x\n" +
+				"diff --git a/other.txt b/other.txt\n--- a/other.txt\n+++ b/other.txt\n@@ -1,1 +1,1 @@\n-keep other\n+pwned\n",
+		},
+		{
+			name:  "binary-patch",
+			patch: "diff --git a/multi.txt b/multi.txt\nindex 1111111..2222222 100644\nGIT binary patch\nliteral 4\nLcmZQzU|<0R002M$\n",
+		},
+		{
+			name:  "rename-header",
+			patch: "diff --git a/multi.txt b/multi.txt\nrename from multi.txt\nrename to other.txt\n--- a/multi.txt\n+++ b/multi.txt\n@@ -1,1 +1,1 @@\n-line 01\n+line 01\n",
+		},
+		{
+			name:  "symlink-new-file-mode",
+			patch: "diff --git a/multi.txt b/multi.txt\nnew file mode 120000\n--- /dev/null\n+++ b/multi.txt\n@@ -0,0 +1,1 @@\n+/etc/passwd\n",
+		},
+		{
+			name:  "symlink-index-mode",
+			patch: "diff --git a/multi.txt b/multi.txt\nindex 1111111..2222222 120000\n--- a/multi.txt\n+++ b/multi.txt\n@@ -1,1 +1,1 @@\n-a\n+b\n",
+		},
+		{
+			name:  "both-dev-null",
+			patch: "--- /dev/null\n+++ /dev/null\n@@ -0,0 +0,0 @@\n",
+		},
+		{
+			name:  "header-only-no-hunks",
+			patch: "--- a/multi.txt\n+++ b/multi.txt\n",
+		},
+		{
+			name:  "oversized-patch",
+			patch: "--- a/multi.txt\n+++ b/multi.txt\n@@ -1,1 +1,1 @@\n-" + strings.Repeat("a", maxGitHunkPatchBytes) + "\n+b\n",
+		},
+	}
+	for _, tc := range badPatches {
+		if err := gitSvc.DiscardHunk(agentName, created.ID, 0, "multi.txt", tc.patch, false); !errors.Is(err, ErrInvalidGitArg) {
+			t.Errorf("DiscardHunk(%s) err = %v, want ErrInvalidGitArg", tc.name, err)
+		}
+	}
+
+	// Verify other.txt was never touched by any rejected patch.
+	otherData, _ := os.ReadFile(filepath.Join(repoDir, "other.txt"))
+	if string(otherData) != "keep other\n" {
+		t.Fatalf("other.txt was unexpectedly modified: %q", string(otherData))
+	}
+}

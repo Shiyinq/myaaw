@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { Columns2, FileCode2, GitCompare, Loader2, Rows2, X } from 'lucide-svelte';
+	import { Columns2, FileCode2, GitCompare, Loader2, Rows2, Undo2, X } from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
+	import { toastStore } from '$lib/stores';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { getErrorMessage } from '$lib/utils/api';
+	import FileSelectionAsk, { type FileAskQuotePayload } from './FileSelectionAsk.svelte';
 	import { buildSplitDiffRows, parseUnifiedDiff } from './gitUi';
 	import type { GitDiffResponse } from '$lib/types';
 
@@ -19,6 +21,8 @@
 		embedded?: boolean;
 		onClose: () => void;
 		onOpenFile?: (virtualPath: string) => void;
+		onGitChanged?: () => void;
+		onAskQuote?: (quote: FileAskQuotePayload) => void;
 	}
 
 	let {
@@ -30,7 +34,9 @@
 		commit = '',
 		embedded = false,
 		onClose,
-		onOpenFile
+		onOpenFile,
+		onGitChanged,
+		onAskQuote
 	}: Props = $props();
 
 	const { t } = useTranslation();
@@ -40,8 +46,15 @@
 	let error = $state('');
 	let viewMode = $state<'inline' | 'split'>('inline');
 	let loadKey = '';
+	let requestSeq = 0;
+	let revertingHunkIndex = $state<number | null>(null);
 	let gutter = $state(12);
 	let root = $state<HTMLElement | null>(null);
+	let diffContentEl = $state<HTMLElement | null>(null);
+
+	const canDiscardHunk = $derived(
+		!commit && !untracked && !diffData?.untracked && !diffData?.binary
+	);
 
 	function measureGutter() {
 		if (embedded || !root) {
@@ -92,20 +105,50 @@
 		void load();
 	});
 
-	async function load() {
-		loading = true;
-		error = '';
-		diffData = null;
+	async function load(silent = false) {
+		const seq = ++requestSeq;
+		if (!silent) {
+			loading = true;
+			error = '';
+			diffData = null;
+		}
 		try {
-			diffData = await workspaceStore.gitDiff(agent, conversationId, path, {
+			const res = await workspaceStore.gitDiff(agent, conversationId, path, {
 				staged,
 				untracked,
 				commit: commit || undefined
 			});
+			if (seq !== requestSeq) return;
+			diffData = res;
+			error = '';
 		} catch (err) {
+			if (seq !== requestSeq) return;
 			error = getErrorMessage(err);
 		} finally {
-			loading = false;
+			if (seq === requestSeq) {
+				loading = false;
+			}
+		}
+	}
+
+	async function handleDiscardHunk(hunkIndex: number, patch: string) {
+		if (!canDiscardHunk || !patch || revertingHunkIndex !== null) return;
+		revertingHunkIndex = hunkIndex;
+		try {
+			await workspaceStore.gitDiscardHunk(agent, conversationId, {
+				path,
+				patch,
+				staged
+			});
+			toastStore.success(
+				staged ? t('myaaw.workspace.git_hunk_unstaged') : t('myaaw.workspace.git_hunk_discarded')
+			);
+			await load(true);
+			onGitChanged?.();
+		} catch (err) {
+			toastStore.error(getErrorMessage(err));
+		} finally {
+			revertingHunkIndex = null;
 		}
 	}
 
@@ -209,7 +252,7 @@
 		{/if}
 	</div>
 
-	<div class="min-h-0 flex-1 overflow-auto">
+	<div bind:this={diffContentEl} class="min-h-0 flex-1 overflow-auto">
 		{#if loading}
 			<div class="flex items-center gap-2 p-6 text-sm text-muted-foreground">
 				<Loader2 class="h-4 w-4 animate-spin" />
@@ -230,12 +273,37 @@
 						</div>
 					{:else if row.kind === 'hunk'}
 						<div
-							class="border-y border-blue-500/15 bg-blue-500/10 px-3 py-0.5 text-blue-600 dark:text-blue-400"
+							class="group/hunk flex items-center justify-between gap-2 border-y border-blue-500/15 bg-blue-500/10 px-3 py-0.5 text-blue-600 dark:text-blue-400"
 						>
-							{row.text}
+							<span class="min-w-0 truncate">{row.text}</span>
+							{#if canDiscardHunk && row.hunkPatch && row.hunkIndex !== undefined}
+								{@const hunkIdx = row.hunkIndex}
+								{@const patch = row.hunkPatch}
+								{@const isReverting = revertingHunkIndex === hunkIdx}
+								{@const label = staged
+									? t('myaaw.workspace.git_unstage_hunk')
+									: t('myaaw.workspace.git_discard_hunk')}
+								<button
+									type="button"
+									disabled={revertingHunkIndex !== null}
+									data-discard-hunk={hunkIdx}
+									class="inline-flex shrink-0 items-center gap-1 rounded border border-transparent px-1.5 py-0.5 font-sans text-[11px] font-medium text-blue-700 transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50 dark:text-blue-300 dark:hover:text-rose-300"
+									onclick={() => void handleDiscardHunk(hunkIdx, patch)}
+									title={label}
+									aria-label={label}
+								>
+									{#if isReverting}
+										<Loader2 class="h-3 w-3 animate-spin" />
+									{:else}
+										<Undo2 class="h-3 w-3" />
+									{/if}
+									<span>{label}</span>
+								</button>
+							{/if}
 						</div>
 					{:else}
 						<div
+							data-file-line={row.newLine ?? row.oldLine ?? undefined}
 							class={[
 								'grid grid-cols-[3rem_3rem_1.25rem_1fr] items-stretch',
 								row.kind === 'add'
@@ -272,13 +340,38 @@
 						</div>
 					{:else if row.kind === 'hunk'}
 						<div
-							class="border-y border-blue-500/15 bg-blue-500/10 px-3 py-0.5 text-blue-600 dark:text-blue-400"
+							class="group/hunk flex items-center justify-between gap-2 border-y border-blue-500/15 bg-blue-500/10 px-3 py-0.5 text-blue-600 dark:text-blue-400"
 						>
-							{row.metaText}
+							<span class="min-w-0 truncate">{row.metaText}</span>
+							{#if canDiscardHunk && row.hunkPatch && row.hunkIndex !== undefined}
+								{@const hunkIdx = row.hunkIndex}
+								{@const patch = row.hunkPatch}
+								{@const isReverting = revertingHunkIndex === hunkIdx}
+								{@const label = staged
+									? t('myaaw.workspace.git_unstage_hunk')
+									: t('myaaw.workspace.git_discard_hunk')}
+								<button
+									type="button"
+									disabled={revertingHunkIndex !== null}
+									data-discard-hunk={hunkIdx}
+									class="inline-flex shrink-0 items-center gap-1 rounded border border-transparent px-1.5 py-0.5 font-sans text-[11px] font-medium text-blue-700 transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50 dark:text-blue-300 dark:hover:text-rose-300"
+									onclick={() => void handleDiscardHunk(hunkIdx, patch)}
+									title={label}
+									aria-label={label}
+								>
+									{#if isReverting}
+										<Loader2 class="h-3 w-3 animate-spin" />
+									{:else}
+										<Undo2 class="h-3 w-3" />
+									{/if}
+									<span>{label}</span>
+								</button>
+							{/if}
 						</div>
 					{:else}
 						<div class="grid grid-cols-2 divide-x divide-border/50">
 							<div
+								data-file-line={row.leftLine ?? undefined}
 								class={[
 									'grid grid-cols-[2.75rem_1fr]',
 									row.leftKind === 'del'
@@ -296,6 +389,7 @@
 								<span class="px-2 whitespace-pre-wrap break-all">{row.leftText || ' '}</span>
 							</div>
 							<div
+								data-file-line={row.rightLine ?? undefined}
 								class={[
 									'grid grid-cols-[2.75rem_1fr]',
 									row.rightKind === 'add'
@@ -318,4 +412,11 @@
 			</div>
 		{/if}
 	</div>
+
+	<FileSelectionAsk
+		container={diffContentEl}
+		filePath={path}
+		disabled={loading || Boolean(error) || Boolean(diffData?.binary)}
+		onAsk={onAskQuote}
+	/>
 </div>

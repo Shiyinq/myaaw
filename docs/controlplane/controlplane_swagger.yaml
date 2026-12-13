@@ -808,6 +808,8 @@ definitions:
         items:
           $ref: '#/definitions/service.SearchMatch'
         type: array
+      truncated:
+        type: boolean
     type: object
   handler.SetDefaultProviderRequest:
     properties:
@@ -952,6 +954,15 @@ definitions:
         type: boolean
       message:
         type: string
+    type: object
+  handler.gitDiscardHunkRequest:
+    properties:
+      patch:
+        type: string
+      path:
+        type: string
+      staged:
+        type: boolean
     type: object
   handler.gitPathsRequest:
     properties:
@@ -4356,10 +4367,18 @@ definitions:
     type: object
   service.SearchMatch:
     properties:
+      is_dir:
+        type: boolean
       line:
         type: integer
+      name:
+        type: string
       path:
         type: string
+      rel_path:
+        type: string
+      size:
+        type: integer
       text:
         type: string
     type: object
@@ -6861,6 +6880,56 @@ paths:
       summary: Discard Git working-tree changes
       tags:
       - Git
+  /agents/{name}/conversations/{id}/git/discard-hunk:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Agent name
+        in: path
+        name: name
+        required: true
+        type: string
+      - description: Conversation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Target path, single-file unified diff patch, and optional staged
+          flag
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.gitDiscardHunkRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.OKResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/common.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Discard a single Git diff hunk
+      tags:
+      - Git
   /agents/{name}/conversations/{id}/git/fetch:
     post:
       parameters:
@@ -8282,6 +8351,14 @@ paths:
         in: query
         name: conversation_id
         type: string
+      - description: 'Search mode: content (default) or name'
+        in: query
+        name: mode
+        type: string
+      - description: Max results for mode=name (default 200, max 200)
+        in: query
+        name: limit
+        type: integer
       produces:
       - application/json
       responses:

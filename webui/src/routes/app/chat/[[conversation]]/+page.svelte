@@ -39,6 +39,11 @@
 	} from '$lib/utils/revertContext';
 	import { notifyRevertResult } from '$lib/utils/fileChanges';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS, parseAskPrompt } from '$lib/utils/ask';
+	import {
+		hasWorkspaceFileDragData,
+		readWorkspaceFileDragData,
+		type WorkspaceFileRef
+	} from '$lib/utils/fileDrag';
 	import { stripAttachDirectives } from '$lib/utils/attachments';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
 	import {
@@ -51,7 +56,10 @@
 	import AttachmentPanel from '$lib/components/app/AttachmentPanel.svelte';
 	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
-	import ChatComposer from '$lib/components/app/ChatComposer.svelte';
+	import ChatComposer, {
+		composeFileRefsText,
+		extractFileRefTokens
+	} from '$lib/components/app/ChatComposer.svelte';
 	import ChatComposerControls from '$lib/components/app/ChatComposerControls.svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
@@ -72,6 +80,7 @@
 		ProjectTerminalGroup,
 		ProjectWorkspacePane
 	} from '$lib/components/workspace';
+	import type { FileAskQuotePayload } from '$lib/components/workspace/FileSelectionAsk.svelte';
 	import {
 		activeProjectScope,
 		createProjectWorkspace,
@@ -104,7 +113,9 @@
 		Cpu,
 		Database,
 		Download,
+		FileCode2,
 		FileText,
+		Folder,
 		FolderGit2,
 		FolderOpen,
 		Gauge,
@@ -188,6 +199,7 @@
 		quotes: AskQuote[];
 		images: PendingImage[];
 		files: PendingFile[];
+		fileRefs?: WorkspaceFileRef[];
 	}
 
 	/** A message typed while an answer streams; it waits above the composer. */
@@ -523,9 +535,50 @@
 	let switchingApproval = $state(false);
 	let pending = $state<PendingImage[]>([]);
 	let pendingFiles = $state<PendingFile[]>([]);
+	let pendingFileRefs = $state<WorkspaceFileRef[]>([]);
+	let fileRefDragOver = $state(false);
+	let workspaceDropHover = $state(false);
+	let gitRefreshTrigger = $state(0);
 	// Whether the composer holds something worth sending; while a run streams the
 	// action button swaps from Stop to queue-send only once this is true.
-	let canSend = $derived(input.trim().length > 0 || pending.length > 0 || pendingFiles.length > 0);
+	let canSend = $derived(
+		input.trim().length > 0 ||
+			pending.length > 0 ||
+			pendingFiles.length > 0 ||
+			pendingFileRefs.length > 0
+	);
+
+	// Track live tool completions and run finishes so the Git sidebar & badge
+	// refresh automatically while the agent is editing files.
+	let lastCompletedToolCount = 0;
+	let wasStreamingForGit = false;
+	$effect(() => {
+		const run = activeRun;
+		const isNowStreaming = Boolean(run?.streaming);
+		const completedTools = (run?.items ?? []).reduce(
+			(count, item) => count + (item.kind === 'tool' && !item.running ? 1 : 0),
+			0
+		);
+		if (!project.workingDir) {
+			lastCompletedToolCount = completedTools;
+			wasStreamingForGit = isNowStreaming;
+			return;
+		}
+		if (completedTools > lastCompletedToolCount || (wasStreamingForGit && !isNowStreaming)) {
+			gitRefreshTrigger += 1;
+		}
+		lastCompletedToolCount = completedTools;
+		wasStreamingForGit = isNowStreaming;
+	});
+
+	$effect(() => {
+		if (!workspaceDropHover) return;
+		const clear = () => {
+			workspaceDropHover = false;
+		};
+		window.addEventListener('dragend', clear);
+		return () => window.removeEventListener('dragend', clear);
+	});
 	// How a send is handled while the agent is still answering. The two modes are
 	// mutually exclusive in preferences; `none` leaves the composer editable but
 	// unsendable until the run stops.
@@ -1980,7 +2033,12 @@
 				if (!item || typeof item !== 'object') continue;
 				const quote = item as Partial<AskQuote>;
 				if (typeof quote.text !== 'string' || !quote.text.trim()) continue;
-				if (quote.source !== 'answer' && quote.source !== 'thinking' && quote.source !== 'tool') {
+				if (
+					quote.source !== 'answer' &&
+					quote.source !== 'thinking' &&
+					quote.source !== 'tool' &&
+					quote.source !== 'file'
+				) {
 					continue;
 				}
 				restored.push({
@@ -1991,7 +2049,11 @@
 					sourceId:
 						typeof quote.sourceId === 'string' && quote.sourceId ? quote.sourceId : undefined,
 					startOffset: typeof quote.startOffset === 'number' ? quote.startOffset : undefined,
-					endOffset: typeof quote.endOffset === 'number' ? quote.endOffset : undefined
+					endOffset: typeof quote.endOffset === 'number' ? quote.endOffset : undefined,
+					filePath:
+						typeof quote.filePath === 'string' && quote.filePath ? quote.filePath : undefined,
+					startLine: typeof quote.startLine === 'number' ? quote.startLine : undefined,
+					endLine: typeof quote.endLine === 'number' ? quote.endLine : undefined
 				});
 				if (restored.length >= MAX_ASK_QUOTES) break;
 			}
@@ -2039,7 +2101,7 @@
 								!!quote &&
 								typeof quote === 'object' &&
 								typeof (quote as AskQuote).text === 'string' &&
-								['answer', 'thinking', 'tool'].includes((quote as AskQuote).source)
+								['answer', 'thinking', 'tool', 'file'].includes((quote as AskQuote).source)
 						)
 					: [];
 
@@ -2168,6 +2230,7 @@
 				// A run may have delivered files or modified the attached project.
 				attachmentsRefresh += 1;
 				project.bumpRefresh();
+				gitRefreshTrigger += 1;
 				void refreshAttachmentCount();
 				// The run may land in the trace store just after `done`.
 				setTimeout(() => void refreshStats(currentAgent, statsId, true), 1500);
@@ -2828,6 +2891,71 @@
 		quotes = [];
 	}
 
+	function handleFileAskQuote(payload: FileAskQuotePayload) {
+		if (!payload?.text?.trim()) return;
+		if (quotes.length >= MAX_ASK_QUOTES) {
+			toastStore.error(t('myaaw.chat.ask_limit', { count: MAX_ASK_QUOTES }));
+			return;
+		}
+		const trimmed = payload.text.length > MAX_ASK_QUOTE_CHARS;
+		const text = trimmed ? payload.text.slice(0, MAX_ASK_QUOTE_CHARS).trimEnd() : payload.text;
+		const sourceLabel = payload.sourceLabel || payload.filePath;
+		const label = sourceLabel ? `file:${sourceLabel}` : undefined;
+		if (!quotes.some((quote) => quote.text === text && quote.label === label)) {
+			askCounter += 1;
+			quotes = [
+				...quotes,
+				{
+					id: `ask-${askCounter}`,
+					text,
+					source: 'tool',
+					label,
+					filePath: payload.filePath,
+					startLine: payload.startLine,
+					endLine: payload.endLine
+				}
+			];
+			if (trimmed) {
+				toastStore.warning(t('myaaw.chat.ask_trimmed', { count: MAX_ASK_QUOTE_CHARS }));
+			}
+		}
+		project.selectChat();
+		void tick().then(() => focusComposer());
+	}
+
+	function addFileRef(ref: WorkspaceFileRef) {
+		workspaceDropHover = false;
+		fileRefDragOver = false;
+		const cleanPath = ref.path
+			.trim()
+			.replace(/^\/project\/?/, '')
+			.replace(/^\/+/, '');
+		if (!cleanPath) return;
+		const name = ref.name.trim() || cleanPath.split('/').pop() || cleanPath;
+		if (!pendingFileRefs.some((item) => item.path === cleanPath)) {
+			pendingFileRefs = [...pendingFileRefs, { path: cleanPath, name, isDir: Boolean(ref.isDir) }];
+		}
+		if (!project.showingChat) {
+			project.selectChat();
+		}
+		void tick().then(() => focusComposer());
+	}
+
+	function removeFileRef(path: string) {
+		pendingFileRefs = pendingFileRefs.filter((item) => item.path !== path);
+	}
+
+	function extractQuoteFilePath(quote: AskQuote): string {
+		if (quote.filePath) return quote.filePath;
+		if (quote.label?.startsWith('file:')) {
+			return quote.label
+				.slice('file:'.length)
+				.replace(/:\d+(?:-\d+)?$/, '')
+				.trim();
+		}
+		return '';
+	}
+
 	function openQuotePreview(items: AskQuote[]) {
 		if (items.length > 0) quotePreview = items;
 	}
@@ -2901,6 +3029,12 @@
 	 * inside the transcript, so it follows the text while the view scrolls.
 	 */
 	async function locateAskQuote(quote: AskQuote) {
+		const quoteFile = extractQuoteFilePath(quote);
+		if (quoteFile && project.workingDir) {
+			const clean = quoteFile.replace(/^\/project\/?/, '').replace(/^\/+/, '');
+			if (clean) openProjectFile(`/project/${clean}`);
+			return;
+		}
 		if (!browser || !transcript) return;
 		const sourceId = quote.sourceId;
 		const selector = sourceId ? `[data-ask-id="${CSS.escape(sourceId)}"]` : '';
@@ -2952,6 +3086,19 @@
 	$effect(() => () => clearTimeout(locateTimer));
 
 	function askQuoteLabel(quote: AskQuote): string {
+		if (
+			quote.source === 'file' ||
+			quote.filePath ||
+			(quote.source === 'tool' && quote.label?.startsWith('file:'))
+		) {
+			return quote.filePath
+				? quote.startLine
+					? quote.endLine && quote.endLine !== quote.startLine
+						? `${quote.filePath}:${quote.startLine}-${quote.endLine}`
+						: `${quote.filePath}:${quote.startLine}`
+					: quote.filePath
+				: (quote.label?.replace(/^file:/, '').trim() ?? t('myaaw.chat.ask_source_file'));
+		}
 		if (quote.source === 'tool') {
 			return quote.label
 				? `${t('myaaw.chat.ask_source_tool')} · ${quote.label}`
@@ -2963,6 +3110,13 @@
 	}
 
 	function askQuoteIcon(quote: AskQuote) {
+		if (
+			quote.source === 'file' ||
+			quote.filePath ||
+			(quote.source === 'tool' && quote.label?.startsWith('file:'))
+		) {
+			return FileCode2;
+		}
 		return quote.source === 'tool' ? Wrench : quote.source === 'thinking' ? Brain : Quote;
 	}
 
@@ -2998,7 +3152,7 @@
 	 */
 	function submit(message: MessagePayload): boolean {
 		if (!agent) return false;
-		const text = message.text.trim();
+		const text = composeFileRefsText(message.text.trim(), message.fileRefs ?? []);
 		const images = message.images.map((item) => item.base64);
 		const files = message.files.map((item) => ({
 			name: item.name,
@@ -3085,7 +3239,12 @@
 		tts.stop();
 		cancelEdit();
 		const text = input.trim();
-		if (!text && pending.length === 0 && pendingFiles.length === 0) {
+		if (
+			!text &&
+			pending.length === 0 &&
+			pendingFiles.length === 0 &&
+			pendingFileRefs.length === 0
+		) {
 			// Enter on an empty composer promotes the head of the queue instead of
 			// doing nothing, so the reader can keep the agent moving with one key.
 			const [next] = queue;
@@ -3093,6 +3252,8 @@
 			return;
 		}
 		if (!agent) return;
+
+		const attachedFileRefs = [...pendingFileRefs];
 
 		// While an answer streams, the composer honours the chosen mode: queue the
 		// message, interrupt the run and send now, or (both off) just keep the text.
@@ -3106,6 +3267,7 @@
 						quotes: [...quotes],
 						images: pending,
 						files: pendingFiles,
+						fileRefs: attachedFileRefs,
 						createdAt: new Date().toISOString()
 					}
 				];
@@ -3114,16 +3276,34 @@
 				// The stop request is dispatched before the new stream, so the agent
 				// sees the interrupt first; starting the run here keeps the swap instant.
 				void activeRun?.stop();
-				if (!submit({ text, quotes: [...quotes], images: pending, files: pendingFiles })) return;
+				if (
+					!submit({
+						text,
+						quotes: [...quotes],
+						images: pending,
+						files: pendingFiles,
+						fileRefs: attachedFileRefs
+					})
+				)
+					return;
 			} else {
 				return;
 			}
-		} else if (!submit({ text, quotes: [...quotes], images: pending, files: pendingFiles })) {
+		} else if (
+			!submit({
+				text,
+				quotes: [...quotes],
+				images: pending,
+				files: pendingFiles,
+				fileRefs: attachedFileRefs
+			})
+		) {
 			return;
 		}
 
 		input = '';
 		quotes = [];
+		pendingFileRefs = [];
 		askAnchor = null;
 		clearPending();
 		if (composer) composer.style.height = '';
@@ -3157,6 +3337,11 @@
 		queue = queue.filter((entry) => entry.id !== item.id);
 		pending = [...pending, ...item.images];
 		pendingFiles = [...pendingFiles, ...item.files];
+		for (const ref of item.fileRefs ?? []) {
+			if (!pendingFileRefs.some((existing) => existing.path === ref.path)) {
+				pendingFileRefs = [...pendingFileRefs, ref];
+			}
+		}
 		quotes = [...quotes, ...item.quotes];
 		askCounter = Math.max(askCounter, nextAskCounter(item.quotes));
 		input = input.trim() ? `${input.trim()}\n\n${item.text}` : item.text;
@@ -3386,6 +3571,7 @@
 		sessionStats = null;
 		pending = [];
 		pendingFiles = [];
+		pendingFileRefs = [];
 		error = '';
 		loadKey = `${agent}:`;
 		rememberConversation('');
@@ -3540,6 +3726,31 @@
 		project.openMultiDiff(req, Boolean(browser && window.innerWidth < 1024));
 	}
 
+	function closeAllProjectTabs() {
+		const wasFileTab = project.showingFileTab;
+		project.clearTabs();
+		if (wasFileTab || project.activeTabId !== 'terminal') {
+			project.selectChat();
+		}
+	}
+
+	function closeOtherProjectTabs(keepId: string) {
+		const toClose = project.tabs.filter((tab) => tab.id !== keepId).map((tab) => tab.id);
+		for (const id of toClose) {
+			project.closeTab(id);
+		}
+		if (project.tabs.some((tab) => tab.id === keepId)) {
+			project.selectTab(keepId);
+		} else {
+			project.selectChat();
+		}
+	}
+
+	function bumpGitRefresh() {
+		project.bumpRefresh();
+		gitRefreshTrigger += 1;
+	}
+
 	/** Opens the whole workspace diff, as a code review of the turn. */
 	function reviewTurnFileChanges() {
 		previewAttachment = null;
@@ -3578,6 +3789,7 @@
 				queueRevertedPaths(revertContextKey(agent, conversationId), result.reverted);
 			}
 			project.bumpRefresh();
+			gitRefreshTrigger += 1;
 			return result;
 		} catch (err) {
 			toastStore.error(getErrorMessage(err));
@@ -4724,15 +4936,55 @@
 <div class="relative flex h-full min-h-0">
 	<div class="flex min-w-0 flex-1">
 		<div
+			role="group"
 			class={[
-				'flex min-w-0 flex-1 flex-col',
+				'relative flex min-w-0 flex-1 flex-col',
 				focusMode
 					? ''
 					: previewAttachment || project.hasTabBar || (botsMode && focusContextPath)
 						? ''
 						: 'lg:mt-14'
 			]}
+			ondragenter={(event) => {
+				if (!hasWorkspaceFileDragData(event)) return;
+				event.preventDefault();
+				if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+				workspaceDropHover = true;
+			}}
+			ondragover={(event) => {
+				if (!hasWorkspaceFileDragData(event)) return;
+				event.preventDefault();
+				if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+				workspaceDropHover = true;
+			}}
+			ondragleave={(event) => {
+				if (!workspaceDropHover) return;
+				const next = event.relatedTarget as Node | null;
+				if (next && event.currentTarget.contains(next)) return;
+				workspaceDropHover = false;
+			}}
+			ondrop={(event) => {
+				if (!hasWorkspaceFileDragData(event)) return;
+				event.preventDefault();
+				event.stopPropagation();
+				workspaceDropHover = false;
+				const ref = readWorkspaceFileDragData(event);
+				if (ref) addFileRef(ref);
+			}}
 		>
+			{#if workspaceDropHover && !project.showingChat}
+				<div
+					class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-sky-500 bg-sky-500/10 ring-2 ring-inset ring-sky-500/50 backdrop-blur-[1px]"
+					data-workspace-file-drop-overlay
+				>
+					<span
+						class="inline-flex items-center gap-1.5 rounded-full border border-sky-500/50 bg-background/95 px-3.5 py-1.5 text-xs font-medium text-sky-600 shadow-md dark:text-sky-400"
+					>
+						<FileCode2 class="h-4 w-4 shrink-0" />
+						{t('myaaw.chat.drop_file_ref')}
+					</span>
+				</div>
+			{/if}
 			{#if agent && previewAttachment}
 				<AttachmentPreview
 					{agent}
@@ -4766,6 +5018,8 @@
 						onCloseTerminal={closeProjectTerminal}
 						onSelectTab={(id) => project.selectTab(id)}
 						onCloseTab={(id) => project.closeTab(id)}
+						onCloseAllTabs={closeAllProjectTabs}
+						onCloseOtherTabs={closeOtherProjectTabs}
 					/>
 				{/if}
 
@@ -4777,7 +5031,9 @@
 						refreshKey={project.refreshKey}
 						onCloseTab={(id) => project.closeTab(id)}
 						onOpenFile={openProjectFile}
-						onSaved={() => project.bumpRefresh()}
+						onSaved={bumpGitRefresh}
+						onGitChanged={bumpGitRefresh}
+						onAskQuote={handleFileAskQuote}
 					/>
 				{/if}
 
@@ -5285,16 +5541,56 @@
 																	</div>
 																</div>
 															{:else}
+																{@const parsedUserMessage = extractFileRefTokens(
+																	withoutContext(item.text)
+																)}
 																<div
 																	class="max-w-full wrap-break-word rounded-(--chat-bubble-radius) bg-secondary px-4 py-2.5 text-sm text-secondary-foreground ring-1 ring-(--chat-bubble-ring) terminal:bg-transparent terminal:px-0 terminal:py-0 terminal:text-foreground"
 																>
-																	<span
-																		class="mr-1.5 hidden select-none font-semibold text-muted-foreground terminal:inline"
-																	>
-																		❯
-																	</span><span class="whitespace-pre-wrap"
-																		>{withoutContext(item.text)}</span
-																	>
+																	{#if parsedUserMessage.refs.length > 0}
+																		<div
+																			class={cn(
+																				'flex flex-wrap items-center gap-1.5',
+																				parsedUserMessage.text && 'mb-1.5'
+																			)}
+																			data-message-file-refs
+																		>
+																			{#each parsedUserMessage.refs as ref (ref.path)}
+																				{#if !ref.isDir && project.workingDir}
+																					<button
+																						type="button"
+																						class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
+																						title={ref.path}
+																						onclick={() => openProjectFile(`/project/${ref.path}`)}
+																					>
+																						<FileCode2 class="h-3 w-3 shrink-0" />
+																						<span class="min-w-0 truncate">{ref.name}</span>
+																					</button>
+																				{:else}
+																					<span
+																						class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
+																						title={ref.path}
+																					>
+																						{#if ref.isDir}
+																							<Folder class="h-3 w-3 shrink-0" />
+																						{:else}
+																							<FileCode2 class="h-3 w-3 shrink-0" />
+																						{/if}
+																						<span class="min-w-0 truncate">{ref.name}</span>
+																					</span>
+																				{/if}
+																			{/each}
+																		</div>
+																	{/if}
+																	{#if parsedUserMessage.text}
+																		<span
+																			class="mr-1.5 hidden select-none font-semibold text-muted-foreground terminal:inline"
+																		>
+																			❯
+																		</span><span class="whitespace-pre-wrap"
+																			>{parsedUserMessage.text}</span
+																		>
+																	{/if}
 																</div>
 																{#if (item.quotes?.length ?? 0) > 0}
 																	{@const quoteCount = item.quotes?.length ?? 0}
@@ -5555,6 +5851,9 @@
 										bind:fileInput
 										bind:maximized={composerMaximized}
 										bind:dragOver
+										bind:fileRefDragOver
+										externalFileRefDragOver={workspaceDropHover && project.showingChat}
+										fileRefs={pendingFileRefs}
 										placeholder={t('myaaw.chat.placeholder')}
 										attachDisabled={pending.length >= MAX_IMAGES &&
 											pendingFiles.length >= MAX_FILES}
@@ -5577,6 +5876,8 @@
 											project.workingDir ? openProjectPanel() : (project.dialogOpen = true)}
 										onToggleTerminal={toggleProjectTerminal}
 										onFilesDrop={(files) => void addFiles(files)}
+										onWorkspaceFileDrop={addFileRef}
+										onRemoveFileRef={removeFileRef}
 										{onFileInput}
 										{onKeydown}
 										{onPaste}
@@ -6089,6 +6390,8 @@
 							workingDirExists={project.workingDirExists}
 							hasGit={project.hasGit}
 							refreshKey={project.refreshKey + projectsRefreshSeq}
+							isStreaming={streaming}
+							gitRefreshTrigger={gitRefreshTrigger + project.refreshKey}
 							terminalOpen={project.showingTerminal}
 							activeFilePath={project.activeFilePath}
 							subTab={project.sidebarTab}

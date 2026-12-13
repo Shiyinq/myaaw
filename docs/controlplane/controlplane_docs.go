@@ -3049,6 +3049,82 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "/agents/{name}/conversations/{id}/git/discard-hunk": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Git"
+                ],
+                "summary": "Discard a single Git diff hunk",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Agent name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Conversation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Target path, single-file unified diff patch, and optional staged flag",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.gitDiscardHunkRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.OKResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/common.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/agents/{name}/conversations/{id}/git/fetch": {
             "post": {
                 "security": [
@@ -5111,6 +5187,18 @@ const docTemplatecontrolplane = `{
                         "type": "string",
                         "description": "Conversation ID to scope /project virtual root",
                         "name": "conversation_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search mode: content (default) or name",
+                        "name": "mode",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Max results for mode=name (default 200, max 200)",
+                        "name": "limit",
                         "in": "query"
                     }
                 ],
@@ -13476,6 +13564,9 @@ const docTemplatecontrolplane = `{
                     "items": {
                         "$ref": "#/definitions/service.SearchMatch"
                     }
+                },
+                "truncated": {
+                    "type": "boolean"
                 }
             }
         },
@@ -13694,6 +13785,20 @@ const docTemplatecontrolplane = `{
                 },
                 "message": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.gitDiscardHunkRequest": {
+            "type": "object",
+            "properties": {
+                "patch": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "staged": {
+                    "type": "boolean"
                 }
             }
         },
@@ -18701,11 +18806,23 @@ const docTemplatecontrolplane = `{
         "service.SearchMatch": {
             "type": "object",
             "properties": {
+                "is_dir": {
+                    "type": "boolean"
+                },
                 "line": {
                     "type": "integer"
                 },
+                "name": {
+                    "type": "string"
+                },
                 "path": {
                     "type": "string"
+                },
+                "rel_path": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
                 },
                 "text": {
                     "type": "string"

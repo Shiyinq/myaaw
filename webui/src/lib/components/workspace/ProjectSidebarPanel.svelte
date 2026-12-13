@@ -35,6 +35,12 @@
 		hasGit?: boolean;
 		/** Incremented after an agent turn or file save so files & git status refresh. */
 		refreshKey?: number;
+		/** True while an agent turn/run is actively streaming in the attached chat/group. */
+		isStreaming?: boolean;
+		/** Incremented when tool/file-edit activity occurs so Git status refreshes live. */
+		gitRefreshTrigger?: number;
+		/** False when hosted in a collapsed drawer so background polling pauses while hidden. */
+		active?: boolean;
 		terminalOpen?: boolean;
 		activeFilePath?: string;
 		subTab?: ProjectSidebarTab;
@@ -68,6 +74,9 @@
 		workingDirExists = true,
 		hasGit = false,
 		refreshKey = 0,
+		isStreaming = false,
+		gitRefreshTrigger = 0,
+		active = true,
 		terminalOpen = false,
 		activeFilePath = '',
 		subTab: controlledSubTab,
@@ -108,10 +117,17 @@
 	let gitError = $state('');
 	let localRefreshSeq = $state(0);
 
+	const GIT_STREAMING_POLL_MS = 2500;
+	const GIT_IDLE_POLL_MS = 8000;
+
 	let loadedKey = '';
 	let activeTreeScope = '';
 	const directoryRequests = new Map<string, symbol>();
 	let gitRequest: symbol | undefined;
+	let gitFetchInFlight = false;
+	let lastGitTrigger = untrack(() => gitRefreshTrigger);
+	let wasStreaming = untrack(() => isStreaming);
+	let wasActive = untrack(() => active);
 
 	function selectSubTab(next: ProjectSidebarTab) {
 		localSubTab = next;
@@ -143,6 +159,7 @@
 			expanded = readExpandedTree(treeScopeKey);
 			directoryRequests.clear();
 			gitRequest = undefined;
+			gitFetchInFlight = false;
 			childrenMap = {};
 			loadingDir = {};
 			filesError = '';
@@ -200,24 +217,106 @@
 		}
 	}
 
-	async function loadGit() {
+	async function loadGit(options: { silent?: boolean } = {}) {
 		if (!agent || !conversationId || !workingDir) return;
+		if (options.silent && gitFetchInFlight) return;
 		const request = (gitRequest = Symbol());
-		loadingGit = true;
-		gitError = '';
+		gitFetchInFlight = true;
+		if (!options.silent) {
+			loadingGit = true;
+			gitError = '';
+		}
 		try {
 			const status = await workspaceStore.gitStatus(agent, conversationId);
 			if (gitRequest !== request) return;
 			gitStatus = status;
+			gitError = '';
 			if (status.has_git) {
 				onGitBranchChange?.(status.branch ?? '');
 			}
 		} catch (err) {
-			if (gitRequest === request) gitError = getErrorMessage(err);
+			if (!options.silent && gitRequest === request) gitError = getErrorMessage(err);
 		} finally {
-			if (gitRequest === request) loadingGit = false;
+			if (gitRequest === request) {
+				gitFetchInFlight = false;
+				if (!options.silent) loadingGit = false;
+			}
 		}
 	}
+
+	function handleGitStatusUpdate(status: GitStatusResponse) {
+		gitStatus = status;
+		gitError = '';
+		if (status.has_git) {
+			onGitBranchChange?.(status.branch ?? '');
+		}
+	}
+
+	$effect(() => {
+		const trigger = gitRefreshTrigger;
+		if (trigger === lastGitTrigger) return;
+		lastGitTrigger = trigger;
+		if (!active || pending || subTab === 'git' || !agent || !conversationId || !workingDir) {
+			return;
+		}
+		untrack(() => {
+			void loadGit({ silent: true });
+		});
+	});
+
+	$effect(() => {
+		const streaming = isStreaming;
+		const isActive = active;
+		const prevStreaming = wasStreaming;
+		const prevActive = wasActive;
+		wasStreaming = streaming;
+		wasActive = isActive;
+
+		if (!isActive || pending || subTab === 'git' || !agent || !conversationId || !workingDir) {
+			return;
+		}
+
+		if ((prevStreaming && !streaming) || (!prevActive && isActive)) {
+			untrack(() => {
+				void loadGit({ silent: true });
+			});
+		}
+
+		const shouldPoll = streaming || effectiveHasGit;
+		const intervalMs = streaming ? GIT_STREAMING_POLL_MS : GIT_IDLE_POLL_MS;
+
+		const triggerSilent = () => {
+			if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+			void loadGit({ silent: true });
+		};
+
+		const timer = shouldPoll ? setInterval(triggerSilent, intervalMs) : null;
+		const onVisibilityChange = () => {
+			if (document.visibilityState === 'visible') {
+				void loadGit({ silent: true });
+			}
+		};
+		const onWindowFocus = () => {
+			void loadGit({ silent: true });
+		};
+
+		if (typeof document !== 'undefined') {
+			document.addEventListener('visibilitychange', onVisibilityChange);
+		}
+		if (typeof window !== 'undefined') {
+			window.addEventListener('focus', onWindowFocus);
+		}
+
+		return () => {
+			if (timer) clearInterval(timer);
+			if (typeof document !== 'undefined') {
+				document.removeEventListener('visibilitychange', onVisibilityChange);
+			}
+			if (typeof window !== 'undefined') {
+				window.removeEventListener('focus', onWindowFocus);
+			}
+		};
+	});
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
@@ -412,6 +511,10 @@
 					{gitStatus}
 					{gitError}
 					refreshKey={refreshKey + localRefreshSeq}
+					{isStreaming}
+					refreshTrigger={gitRefreshTrigger}
+					active={active && subTab === 'git'}
+					onStatusUpdate={handleGitStatusUpdate}
 					{onOpenFile}
 					{onOpenDiff}
 					{onOpenMultiDiff}

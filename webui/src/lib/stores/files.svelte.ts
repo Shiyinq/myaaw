@@ -1,6 +1,13 @@
-import { files as filesApi } from '$lib/apis/files';
-import type { FileContent, FileListResponse, SearchResponse } from '$lib/types';
+import {
+	files as filesApi,
+	type FileSearchMatch,
+	type FileSearchOptions,
+	type FileSearchResponse
+} from '$lib/apis/files';
+import type { FileContent, FileListResponse } from '$lib/types';
 import { createQueryStore } from './query.svelte';
+
+export type { FileSearchMatch, FileSearchOptions, FileSearchResponse };
 
 function dirOf(path: string): string {
 	const index = path.lastIndexOf('/');
@@ -56,9 +63,10 @@ export const filesStore = {
 		agent: string,
 		query: string,
 		path = '/home',
-		conversationId = ''
-	): Promise<SearchResponse> {
-		return filesApi.search(agent, query, path, conversationId);
+		conversationId = '',
+		options: FileSearchOptions = {}
+	): Promise<FileSearchResponse> {
+		return filesApi.search(agent, query, path, conversationId, options);
 	},
 	async write(
 		agent: string,

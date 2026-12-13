@@ -236,7 +236,8 @@ type FileListResponse struct {
 }
 
 type SearchResponse struct {
-	Matches []service.SearchMatch `json:"matches"`
+	Matches   []service.SearchMatch `json:"matches"`
+	Truncated bool                  `json:"truncated,omitempty"`
 }
 
 type LogsResponse struct {

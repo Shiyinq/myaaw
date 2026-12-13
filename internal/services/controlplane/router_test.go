@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -2732,4 +2733,122 @@ func TestRouterGroupUploadSigning(t *testing.T) {
 
 	// Traversal path is rejected on /sign.
 	doJSON(t, app, "POST", "/groups/"+created.ID+"/uploads/sign", token, `{"paths":["../secret.txt"]}`, fiber.StatusBadRequest, nil)
+}
+
+func TestRouterGitDiscardHunkAndRecursiveFileSearch(t *testing.T) {
+	setupTestAgent(t, "http://127.0.0.1:1")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("home dir: %v", err)
+	}
+	repoDir := filepath.Join(home, "router-proj")
+	if err := os.MkdirAll(filepath.Join(repoDir, "deep", "sub"), 0o755); err != nil {
+		t.Fatalf("mkdir repo: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(repoDir, "node_modules", "pkg"), 0o755); err != nil {
+		t.Fatalf("mkdir node_modules: %v", err)
+	}
+
+	gitRun := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+
+	gitRun("init")
+	gitRun("config", "user.name", "Tester")
+	gitRun("config", "user.email", "test@example.com")
+
+	lines := []string{
+		"a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10",
+		"a11", "a12", "a13", "a14", "a15", "a16", "a17", "a18", "a19", "a20",
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "deep", "sub", "target.go"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("write target.go: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "node_modules", "pkg", "target.go"), []byte("ignored\n"), 0o644); err != nil {
+		t.Fatalf("write node_modules target.go: %v", err)
+	}
+	gitRun("add", "deep/sub/target.go")
+	gitRun("commit", "-m", "init")
+
+	edited := append([]string{}, lines...)
+	edited[1] = "a2-changed"
+	edited[18] = "a19-changed"
+	if err := os.WriteFile(filepath.Join(repoDir, "deep", "sub", "target.go"), []byte(strings.Join(edited, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("modify target.go: %v", err)
+	}
+
+	app := mustNewApp(t)
+	token := login(t, app)
+
+	// Create a conversation attached to repoDir.
+	bodyBytes, _ := json.Marshal(map[string]string{
+		"title":       "Project Chat",
+		"working_dir": repoDir,
+	})
+	var conv struct {
+		ID string `json:"id"`
+	}
+	doJSON(t, app, "POST", "/agents/myfriend/conversations", token, string(bodyBytes), fiber.StatusCreated, &conv)
+	if conv.ID == "" {
+		t.Fatal("missing conversation id")
+	}
+
+	// Recursive filename search finds deeply nested file and skips node_modules/.git.
+	var searchResp struct {
+		Matches []service.SearchMatch `json:"matches"`
+	}
+	doJSON(t, app, "GET", "/agents/myfriend/fs/search?q=target&path=/project&conversation_id="+conv.ID+"&mode=name", token, "", fiber.StatusOK, &searchResp)
+	if len(searchResp.Matches) != 1 || searchResp.Matches[0].Path != "/project/deep/sub/target.go" || searchResp.Matches[0].RelPath != "deep/sub/target.go" || searchResp.Matches[0].Name != "target.go" {
+		t.Fatalf("unexpected recursive name search matches: %+v", searchResp.Matches)
+	}
+	// Invalid search mode returns 400.
+	doJSON(t, app, "GET", "/agents/myfriend/fs/search?q=target&path=/project&conversation_id="+conv.ID+"&mode=invalid", token, "", fiber.StatusBadRequest, nil)
+
+	// Fetch diff and discard only the first hunk via HTTP endpoint.
+	var diffResp service.GitDiffResponse
+	doJSON(t, app, "GET", "/agents/myfriend/conversations/"+conv.ID+"/git/diff?path=deep/sub/target.go", token, "", fiber.StatusOK, &diffResp)
+	firstHunkIdx := strings.Index(diffResp.Diff, "@@ ")
+	secondHunkIdx := strings.Index(diffResp.Diff[firstHunkIdx+3:], "@@ ")
+	if firstHunkIdx < 0 || secondHunkIdx < 0 {
+		t.Fatalf("expected 2 hunks in diff:\n%s", diffResp.Diff)
+	}
+	firstHunkPatch := diffResp.Diff[:firstHunkIdx+3+secondHunkIdx]
+
+	discardPayload, _ := json.Marshal(map[string]any{
+		"path":   "deep/sub/target.go",
+		"patch":  firstHunkPatch,
+		"staged": false,
+	})
+	var okResp struct {
+		OK bool `json:"ok"`
+	}
+	doJSON(t, app, "POST", "/agents/myfriend/conversations/"+conv.ID+"/git/discard-hunk", token, string(discardPayload), fiber.StatusOK, &okResp)
+	if !okResp.OK {
+		t.Fatalf("expected ok=true, got %+v", okResp)
+	}
+
+	content, err := os.ReadFile(filepath.Join(repoDir, "deep", "sub", "target.go"))
+	if err != nil {
+		t.Fatalf("read target.go: %v", err)
+	}
+	if strings.Contains(string(content), "a2-changed") || !strings.Contains(string(content), "a19-changed") {
+		t.Fatalf("expected only hunk 1 reverted, got:\n%s", string(content))
+	}
+
+	// Security: traversal & mismatched patch return 400.
+	badPayload, _ := json.Marshal(map[string]any{
+		"path":  "../outside.txt",
+		"patch": firstHunkPatch,
+	})
+	doJSON(t, app, "POST", "/agents/myfriend/conversations/"+conv.ID+"/git/discard-hunk", token, string(badPayload), fiber.StatusBadRequest, nil)
 }

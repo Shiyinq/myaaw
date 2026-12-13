@@ -83,6 +83,13 @@ export const workspaceStore = {
 	): Promise<{ ok: boolean }> {
 		return workspaceApi.gitDiscard(agent, conversationId, payload);
 	},
+	gitDiscardHunk(
+		agent: string,
+		conversationId: string,
+		payload: { path: string; patch: string; staged?: boolean }
+	): Promise<{ ok: boolean }> {
+		return workspaceApi.gitDiscardHunk(agent, conversationId, payload);
+	},
 	gitRevertTurn(
 		agent: string,
 		conversationId: string,
