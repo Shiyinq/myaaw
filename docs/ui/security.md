@@ -1,6 +1,6 @@
 # WebUI Security (Distribution, Loopback, & Remote Access)
 
-> See also [Remote Connection](remote-connection.md) and [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md).
+> See also [Remote Connection](remote-connection.md) and [Auth Reverse Proxy & nginx Guide](auth-proxy-nginx.md).
 
 This document describes the security model for the Myaaw WebUI dashboard, desktop app, loopback binding, persistent login sessions, and remote access (reverse proxy, tunnel, or SSH).
 
@@ -93,7 +93,7 @@ Primary threats:
   - Any non-loopback dashboard origin must be listed explicitly in `ALLOWED_ORIGINS` (for daemons: `myaaw api start --allowed-origins https://panel.example.com`).
   - **`ALLOWED_ORIGINS=*` disables credentials**: when `*` is configured, `myaaw api` sets `AllowCredentials: false` so arbitrary websites cannot make credentialed `/auth/refresh` requests. Never use `*` when you need persistent cookie-backed logins.
   - Native desktop clients route remote requests through their local same-origin Go proxy (`/_webui/proxy/<scheme>/<host>/...`), so they do not require `ALLOWED_ORIGINS` configuration.
-- **Trusted proxies (`MYAAW_TRUSTED_PROXIES`)**: both `myaaw api` and `myaaw webui` default to trusting only loopback (`127.0.0.1/32,::1/128`) for `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`. Forwarded headers from untrusted peers are stripped/ignored to prevent IP spoofing and rate-limit bypass. See [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md).
+- **Trusted proxies (`MYAAW_TRUSTED_PROXIES`)**: both `myaaw api` and `myaaw webui` default to trusting only loopback (`127.0.0.1/32,::1/128`) for `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`. Forwarded headers from untrusted peers are stripped/ignored to prevent IP spoofing and rate-limit bypass. See [Auth Reverse Proxy & nginx Guide](auth-proxy-nginx.md).
 
 ---
 

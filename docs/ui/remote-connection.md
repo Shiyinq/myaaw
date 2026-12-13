@@ -1,6 +1,6 @@
 # Remote WebUI Connection (Reverse Proxy, Tunnel, SSH, & Desktop)
 
-> See also [WebUI Security](security.md), [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md), and [Desktop App](desktop.md).
+> See also [WebUI Security](security.md), [Auth Reverse Proxy & nginx Guide](auth-proxy-nginx.md), and [Desktop App](desktop.md).
 
 This document describes how to connect a Myaaw dashboard (browser WebUI or Myaaw Desktop) to a control plane (`myaaw api`) running on another machine over a **reverse proxy**, **tunnel** (Tailscale, Cloudflare, ngrok), or **SSH**.
 
@@ -11,7 +11,7 @@ This document describes how to connect a Myaaw dashboard (browser WebUI or Myaaw
 - The **control plane stays on loopback** (`127.0.0.1:16369`) — safe from direct exposure.
 - Remote access goes through a **reverse proxy / tunnel** (nginx, Tailscale, Cloudflare, ngrok) or **SSH port-forward**.
 - **Two browser topologies**:
-  - **Same-origin `/api` proxy (recommended for persistent web sessions):** serve `myaaw webui` (`:6369`, which proxies `/api/*` to `myaaw api`) behind nginx or your tunnel on one origin. Because `myaaw_refresh` is an `HttpOnly`, `SameSite=Strict` cookie scoped to `Path=/api/`, same-origin proxying keeps refresh cookies working cleanly across reloads and API restarts without CORS configuration. See [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md).
+  - **Same-origin `/api` proxy (recommended for persistent web sessions):** serve `myaaw webui` (`:6369`, which proxies `/api/*` to `myaaw api`) behind nginx or your tunnel on one origin. Because `myaaw_refresh` is an `HttpOnly`, `SameSite=Strict` cookie scoped to `Path=/api/`, same-origin proxying keeps refresh cookies working cleanly across reloads and API restarts without CORS configuration. See [Auth Reverse Proxy & nginx Guide](auth-proxy-nginx.md).
   - **Direct cross-origin (Option A):** the browser fetches a remote control-plane URL directly from the **Server URL** picker on the login/settings page. This requires explicit `ALLOWED_ORIGINS` on `myaaw api` (never `*`, which disables `AllowCredentials`). Note that browsers block `SameSite=Strict` cookies on cross-site requests (different registrable domains), so for cross-site remote access prefer **Myaaw Desktop** or a same-origin `/api` reverse proxy.
 - **Myaaw Desktop dynamic proxy:** routes every remote server through its local same-origin Go proxy (`/_webui/proxy/<scheme>/<host>/...`), requiring **no** `ALLOWED_ORIGINS` setup and isolating each remote server's `myaaw_refresh` cookie by `Path`.
 
@@ -49,7 +49,7 @@ Myaaw Desktop WebView → http://127.0.0.1:36369/_webui/proxy/https/panel.exampl
 browser (laptop) → tunnel/SSH URL → control plane (server A, loopback)
 ```
 
-- With the **same-origin `/api` proxy**, cookies stay first-party (`Path=/api/`, `SameSite=Strict`, `HttpOnly`), and no `ALLOWED_ORIGINS` override is needed. Put nginx/Cloudflare/ngrok/Tailscale in front of `:6369` (or `:16369`) following [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md), and configure `MYAAW_TRUSTED_PROXIES` on both `myaaw webui` and `myaaw api` if the proxy is not on loopback.
+- With the **same-origin `/api` proxy**, cookies stay first-party (`Path=/api/`, `SameSite=Strict`, `HttpOnly`), and no `ALLOWED_ORIGINS` override is needed. Put nginx/Cloudflare/ngrok/Tailscale in front of `:6369` (or `:16369`) following [Auth Reverse Proxy & nginx Guide](auth-proxy-nginx.md), and configure `MYAAW_TRUSTED_PROXIES` on both `myaaw webui` and `myaaw api` if the proxy is not on loopback.
 - With **Myaaw Desktop**, remote URLs are routed through `/_webui/proxy/<scheme>/<host>/...`. `webuiserver` rewrites `Set-Cookie` to `Path=/_webui/proxy/<scheme>/<host>/` and strips `Secure` on HTTP loopback, so multiple remote servers and a local server never share or overwrite each other's refresh cookies.
 - With **direct cross-origin (Option A)**, the browser fetches `api_url` directly, so the control plane must allow the dashboard's origin via `ALLOWED_ORIGINS` (see §4.5).
 
@@ -103,7 +103,7 @@ myaaw api start --allowed-origins https://dash.example.com,https://backup.exampl
 - List the **dashboard's** origin, not the control plane's tunnel URL: the browser sends the origin of the page it runs on. `--allowed-origins` also works with `api restart`; `api run` reads `ALLOWED_ORIGINS` from its environment.
 - **Why `ALLOWED_ORIGINS=*` disables credentials:** when `ALLOWED_ORIGINS` is `*` (or contains `*`), `myaaw api` forces `AllowCredentials: false` so arbitrary websites cannot read or trigger credentialed `/auth/refresh` requests. Always list explicit origins (or use the same-origin `/api` proxy) when you want persistent cookie-backed logins.
 - **Same-site vs cross-site cookies:** `myaaw_refresh` uses `SameSite=Strict`, so a browser only attaches it on same-site requests (e.g. same origin via `/api` proxy, or same registrable site). For cross-site setups where the dashboard and API live on unrelated domains, use **Myaaw Desktop** (which proxies through its local loopback server) or place the WebUI and `/api` behind one reverse proxy.
-- **Reverse proxies & client IP attribution:** if nginx, Cloudflare, ngrok, or Tailscale sits in front of `myaaw api` or `myaaw webui`, configure forwarding headers and `MYAAW_TRUSTED_PROXIES` (default `127.0.0.1/32,::1/128`) as described in [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md).
+- **Reverse proxies & client IP attribution:** if nginx, Cloudflare, ngrok, or Tailscale sits in front of `myaaw api` or `myaaw webui`, configure forwarding headers and `MYAAW_TRUSTED_PROXIES` (default `127.0.0.1/32,::1/128`) as described in [Auth Reverse Proxy & nginx Guide](auth-proxy-nginx.md).
 
 ---
 
@@ -167,7 +167,7 @@ myaaw api start --allowed-origins https://dash.example.com,https://backup.exampl
 
 ## 10. References
 
-- [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md)
+- [Auth Reverse Proxy & nginx Guide](auth-proxy-nginx.md)
 - [WebUI Security](security.md)
 - [Desktop App](desktop.md)
 - [`api` CLI command](../cli/api.md)

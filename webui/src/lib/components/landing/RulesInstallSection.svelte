@@ -394,7 +394,7 @@
 			<div class="flex flex-wrap items-center gap-5">
 				<a
 					class="inline-flex items-center gap-1.5 text-sm font-medium text-foreground underline underline-offset-4 hover:opacity-80"
-					href={`${REPO_URL}/blob/main/docs/webui/desktop.md`}
+					href={`${REPO_URL}/blob/main/docs/ui/desktop.md`}
 					target="_blank"
 					rel="noreferrer"
 				>

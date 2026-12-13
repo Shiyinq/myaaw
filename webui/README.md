@@ -78,7 +78,7 @@ remote servers? Download the installer from
 - **Windows (x64 Portable):** [`Myaaw-windows-amd64.exe`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-windows-amd64.exe)
 - **Linux (Ubuntu / Debian):** [`Myaaw-linux-amd64.deb`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-linux-amd64.deb)
 
-See [Desktop App Guide](../docs/webui/desktop.md) for installation details,
+See [Desktop App Guide](../docs/ui/desktop.md) for installation details,
 remote connections, and troubleshooting.
 
 ### 4. Docker
@@ -216,11 +216,12 @@ myaaw webui run --dir webui/build --port 6369       # serve local static build v
 
 ## Related docs
 
-- [Desktop App](../docs/webui/desktop.md)
+- [Desktop App](../docs/ui/desktop.md)
 - [CLI `webui` command](../docs/cli/webui.md)
 - [Default Ports](../docs/api/ports.md)
-- [Remote Connection](../docs/webui/remote-connection.md)
-- [WebUI Security](../docs/webui/security.md)
+- [Remote Connection](../docs/ui/remote-connection.md)
+- [WebUI Security](../docs/ui/security.md)
+- [Auth Reverse Proxy & nginx Guide](../docs/ui/auth-proxy-nginx.md)
 - [Control Plane API](../docs/api/control-plane.md)
 - [Web Terminal](../docs/api/terminal.md)
 - [CLI `api` command](../docs/cli/api.md)

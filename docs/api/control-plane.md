@@ -19,7 +19,7 @@ myaaw api start --host 127.0.0.1 --port 16369  → control plane :16369 (daemon)
 
 - Agent servers keep running chat, tools, SQLite, channels, and the agent loop.
 - The control plane handles auth, management, filesystem, logs, and proxies chat to the agent server.
-- `--host` defaults to `127.0.0.1` (loopback). Use a tunnel or SSH to reach it remotely; see [Remote WebUI Connection](../webui/remote-connection.md).
+- `--host` defaults to `127.0.0.1` (loopback). Use a tunnel or SSH to reach it remotely; see [Remote WebUI Connection](../ui/remote-connection.md).
 - Swagger UI: `http://localhost:16369/docs/`.
 
 ## 2. Quick start
@@ -164,7 +164,7 @@ Every `POST /auth/refresh` runs inside a SQLite `BEGIN IMMEDIATE` transaction:
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `MYAAW_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | Comma-separated IPs/CIDRs trusted to supply `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`. Forwarded headers from untrusted peers are ignored. Never set `0.0.0.0/0` or `::/0`. See [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md). |
+| `MYAAW_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | Comma-separated IPs/CIDRs trusted to supply `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`. Forwarded headers from untrusted peers are ignored. Never set `0.0.0.0/0` or `::/0`. See [Auth Reverse Proxy & nginx Guide](../ui/auth-proxy-nginx.md). |
 | `MYAAW_AUTH_ACCESS_TTL` | `15m` | Access token lifetime (Go duration). |
 | `MYAAW_AUTH_REFRESH_TTL` | `720h` (30d) | Sliding refresh token lifetime (Go duration). |
 | `MYAAW_AUTH_REFRESH_ABSOLUTE_TTL` | `2160h` (90d) | Absolute maximum login lifetime across rotations (Go duration). |
@@ -1738,8 +1738,8 @@ All `/agents/...` paths are prefixed with `/agents/:name`. `GET /capabilities`, 
 ## 20. Security notes
 
 - **Rate limiting**: `POST /auth/login` enforces both a per-IP limit (`MYAAW_AUTH_LOGIN_RPM`, default `15`/min) and a global cap (`MYAAW_AUTH_LOGIN_GLOBAL_RPM`, default `60`/min); `POST /auth/refresh` enforces a per-IP limit (`MYAAW_AUTH_REFRESH_RPM`, default `60`/min). Rate limiters use bounded 4,096-entry maps and resolve client IPs only through `MYAAW_TRUSTED_PROXIES`.
-- **Trusted proxies**: `MYAAW_TRUSTED_PROXIES` defaults to `127.0.0.1/32,::1/128`. Forwarded IP/scheme headers (`X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto`) from untrusted peers are ignored. See [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md) for Cloudflare, ngrok, and Tailscale proxy configurations.
-- The control plane binds `127.0.0.1` by default (`--host`). To reach it remotely, use a tunnel, reverse proxy, or SSH port-forward instead of binding `0.0.0.0`. See [Remote WebUI Connection](../webui/remote-connection.md) and [WebUI Security](../webui/security.md).
+- **Trusted proxies**: `MYAAW_TRUSTED_PROXIES` defaults to `127.0.0.1/32,::1/128`. Forwarded IP/scheme headers (`X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto`) from untrusted peers are ignored. See [Auth Reverse Proxy & nginx Guide](../ui/auth-proxy-nginx.md) for Cloudflare, ngrok, and Tailscale proxy configurations.
+- The control plane binds `127.0.0.1` by default (`--host`). To reach it remotely, use a tunnel, reverse proxy, or SSH port-forward instead of binding `0.0.0.0`. See [Remote WebUI Connection](../ui/remote-connection.md) and [WebUI Security](../ui/security.md).
 - `/api/*` on the agent servers still has no auth; only the control plane protects access. Do not expose agent ports directly.
 - Tools can run Bash, filesystem, and Python operations, so control-plane access is privileged.
 - **CORS & credentials**: CORS defaults to loopback origins (`localhost` / `127.0.0.1` / `::1`) with `AllowCredentials: true`, allowing `Origin`, `Content-Type`, `Accept`, `Authorization`, `X-Myaaw-Client`, and `X-Myaaw-Device`. Set `ALLOWED_ORIGINS` (comma-separated explicit origins) for a cross-origin dashboard. Setting `ALLOWED_ORIGINS=*` (or including `*` in the list) **disables `AllowCredentials`** so cross-origin credentialed requests cannot steal refresh cookies — use explicit origins or a same-origin `/api` proxy for persistent browser sessions. Daemon units carry no environment, so `myaaw api start --allowed-origins https://panel.example.com` is how the value reaches `api start`/`api restart`.

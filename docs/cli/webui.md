@@ -124,7 +124,7 @@ the login or Settings page.
 For a dashboard served to other people (frontend only, reached through a
 tunnel), use `--public` (or `MYAAW_WEBUI_PUBLIC=1 node build/index.js`). It makes
 `/setup` and its endpoints answer `404`, and hides the default-credentials hint
-and the setup link on the login page. See [WebUI security](../webui/security.md)
+and the setup link on the login page. See [WebUI security](../ui/security.md)
 for what this mode does and does not protect.
 
 The release currently publishes binaries for **linux/amd64** and **darwin/arm64**
@@ -148,7 +148,7 @@ myaaw webui uninstall
 
 ## Remote access
 
-Keep the control plane on loopback and expose either `myaaw webui` (same-origin `/api` proxy, recommended for persistent `SameSite=Strict` refresh cookies) or `myaaw api` through nginx, a tunnel (Tailscale, Cloudflare, ngrok), or SSH port-forward. The login page also has a **Server URL** field for connecting to a remote control plane directly. See [Auth Reverse Proxy & nginx Guide](../auth-proxy-nginx.md), [Remote WebUI Connection](../webui/remote-connection.md), and [WebUI Security](../webui/security.md).
+Keep the control plane on loopback and expose either `myaaw webui` (same-origin `/api` proxy, recommended for persistent `SameSite=Strict` refresh cookies) or `myaaw api` through nginx, a tunnel (Tailscale, Cloudflare, ngrok), or SSH port-forward. The login page also has a **Server URL** field for connecting to a remote control plane directly. See [Auth Reverse Proxy & nginx Guide](../ui/auth-proxy-nginx.md), [Remote WebUI Connection](../ui/remote-connection.md), and [WebUI Security](../ui/security.md).
 
 ## Notes
 

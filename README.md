@@ -328,7 +328,7 @@ Prefer a native desktop window? Download **Myaaw Desktop** directly from [GitHub
 | **Windows (x64 Portable)** | [`Myaaw-windows-amd64.exe`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-windows-amd64.exe) | Standalone portable executable — double-click to run with no installation. |
 | **Linux (Ubuntu / Debian)** | [`Myaaw-linux-amd64.deb`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-linux-amd64.deb) | Install with `sudo apt install ./Myaaw-linux-amd64.deb` and launch **Myaaw** (`myaaw-desktop`). |
 
-See the [Desktop App Guide](docs/webui/desktop.md) for remote setup, architecture, troubleshooting, and building from source.
+See the [Desktop App Guide](docs/ui/desktop.md) for remote setup, architecture, troubleshooting, and building from source.
 
 ### 🌐 Optional Dashboard (WebUI / PWA)
 
@@ -364,7 +364,7 @@ curl -fsSL https://raw.githubusercontent.com/Shiyinq/myaaw/main/webui-install.sh
 | `--version <tag>` | Release tag to install (default: latest). |
 | `--public` | Public hosting: `/setup` returns `404`, and the default-credentials hint and the setup link are hidden on the login page. |
 
-The unified installer takes the same options: `... | bash -s -- --webui-only --connect https://control.example.com --public` (dashboard port and tag use `--webui-port` and `--webui-version`). On Windows, run the downloaded script with the same options: `.\webui-install.ps1 -Connect https://control.example.com -Public`. With the binary installed, `myaaw webui install --public` / `myaaw webui start --public` enable the same mode; visitor-facing details are in [WebUI Security](docs/webui/security.md).
+The unified installer takes the same options: `... | bash -s -- --webui-only --connect https://control.example.com --public` (dashboard port and tag use `--webui-port` and `--webui-version`). On Windows, run the downloaded script with the same options: `.\webui-install.ps1 -Connect https://control.example.com -Public`. With the binary installed, `myaaw webui install --public` / `myaaw webui start --public` enable the same mode; visitor-facing details are in [WebUI Security](docs/ui/security.md).
 
 **Or, if the binary is already installed:**
 ```bash
@@ -376,7 +376,7 @@ myaaw webui open         # http://127.0.0.1:6369
 
 On a host without the binary, open `/setup` from the dashboard to download and install it, then continue to sign in. First-time logins are sent to the profile page to change the seeded password before continuing.
 
-The dashboard (`:6369`) and the control plane (`:16369`) bind to loopback by default — see [Default Ports](docs/api/ports.md) for the full `MEOW` (`6369`) port family. To reach a remote binary, use a tunnel (Tailscale, Cloudflare, ngrok) or SSH port-forward — see [Remote WebUI Connection](docs/webui/remote-connection.md) and [WebUI Security](docs/webui/security.md). The `/setup` binary download currently supports **linux/amd64** and **darwin/arm64** only; on other platforms, install `myaaw` manually.
+The dashboard (`:6369`) and the control plane (`:16369`) bind to loopback by default — see [Default Ports](docs/api/ports.md) for the full `MEOW` (`6369`) port family. To reach a remote binary, use a tunnel (Tailscale, Cloudflare, ngrok) or SSH port-forward — see [Remote WebUI Connection](docs/ui/remote-connection.md) and [WebUI Security](docs/ui/security.md). The `/setup` binary download currently supports **linux/amd64** and **darwin/arm64** only; on other platforms, install `myaaw` manually.
 
 
 
@@ -726,10 +726,10 @@ All guides are grouped by topic. Start with the [Documentation Index](docs/READM
 
 | Document | Description |
 | :--- | :--- |
-| [Desktop App](docs/webui/desktop.md) | Native Wails v3 desktop application: installation (macOS, Windows, Ubuntu), remote connections, cookie isolation, architecture, and building from source. |
-| [Security](docs/webui/security.md) | Threat model, loopback, transport, in-memory access tokens, `HttpOnly` refresh cookies, login management, CORS, terminal, and tunnel vs SSH. |
-| [Remote Connection](docs/webui/remote-connection.md) | Same-origin `/api` proxy, Server URL, Tailscale/Cloudflare/ngrok/SSH, CORS, and desktop proxy isolation. |
-| [Auth Reverse Proxy & nginx Guide](docs/auth-proxy-nginx.md) | Configuring nginx (Cloudflare, ngrok, Tailscale) and `MYAAW_TRUSTED_PROXIES` for spoof-resistant login IPs, `Secure` refresh cookies, and SSE streaming. |
+| [Desktop App](docs/ui/desktop.md) | Native Wails v3 desktop application: installation (macOS, Windows, Ubuntu), remote connections, cookie isolation, architecture, and building from source. |
+| [Security](docs/ui/security.md) | Threat model, loopback, transport, in-memory access tokens, `HttpOnly` refresh cookies, login management, CORS, terminal, and tunnel vs SSH. |
+| [Remote Connection](docs/ui/remote-connection.md) | Same-origin `/api` proxy, Server URL, Tailscale/Cloudflare/ngrok/SSH, CORS, and desktop proxy isolation. |
+| [Auth Reverse Proxy & nginx Guide](docs/ui/auth-proxy-nginx.md) | Configuring nginx (Cloudflare, ngrok, Tailscale) and `MYAAW_TRUSTED_PROXIES` for spoof-resistant login IPs, `Secure` refresh cookies, and SSE streaming. |
 
 ### 📚 Generated references
 
