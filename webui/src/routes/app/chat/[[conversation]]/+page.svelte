@@ -6541,7 +6541,7 @@
 				'fixed inset-y-0 right-0 z-50 flex w-full shrink-0 flex-col overflow-hidden border-l bg-card sm:w-88 sm:max-w-[85vw] sm:shadow-xl lg:relative lg:z-40 lg:h-full lg:max-w-none lg:translate-x-0 lg:shadow-none frost-drawer',
 				sidebarTransitionSuppressed
 					? 'transition-none'
-					: 'transition-[transform,visibility] duration-200 ease-out lg:transition-[width,visibility] lg:duration-200',
+					: 'transition-[translate,transform,visibility] duration-200 ease-out lg:transition-[width,visibility] lg:duration-200',
 				rightSidebarOpen
 					? activeRightPanel === 'project' || activeRightPanel === 'attachments'
 						? 'visible translate-x-0 lg:w-68'

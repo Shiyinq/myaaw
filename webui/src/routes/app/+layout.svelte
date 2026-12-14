@@ -972,7 +972,7 @@
 			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none md:transition-none',
 			drawerTransitionSuppressed
 				? 'transition-none'
-				: 'transition-[transform,visibility] duration-200',
+				: 'transition-[translate,transform,visibility] duration-200 ease-out',
 			settingsRailOnly ? 'w-auto' : 'w-full sm:w-88 sm:max-w-[85vw]',
 			focusMode ? 'hidden' : 'flex',
 			drawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full md:visible'
