@@ -130,10 +130,10 @@
 				href="/"
 				onclick={handleHome}
 				use:motionButton={{ scale: 0.97, hoverScale: 1.02 }}
-				class="flex shrink-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/70 md:rounded-full"
+				class="flex shrink-0 items-center gap-0.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/70 md:rounded-full"
 			>
-				<MascotProfile color={currentMascotColor()} size={40} />
-				<MyaawWordmark size="sm" class="translate-y-[1px] text-[1.0625rem]" />
+				<MascotProfile color={currentMascotColor()} size={46} class="-translate-y-[3.5px]" />
+				<MyaawWordmark size="md" class="-translate-y-[3.5px] text-[1.25rem]" />
 			</a>
 
 			<span

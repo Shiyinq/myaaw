@@ -49,7 +49,7 @@
 		<div
 			class={[
 				'flex min-w-0 flex-col justify-center overflow-hidden whitespace-nowrap transition-all duration-200',
-				compact ? 'w-0 max-w-0 p-0 opacity-0 delay-0' : 'max-w-44 pr-1.5 pl-1 opacity-100 delay-200'
+				compact ? 'w-0 max-w-0 p-0 opacity-0 delay-0' : 'max-w-44 pr-1.5 pl-0.5 opacity-100 delay-200'
 			]}
 		>
 			<MyaawWordmark size={badge ? 'md' : 'lg'} class={badge ? '' : 'translate-y-[1px]'} />
