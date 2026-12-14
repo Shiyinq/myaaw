@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { PanelLeft, X } from 'lucide-svelte';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
+	import MyaawWordmark from '$lib/components/common/MyaawWordmark.svelte';
 	import { agentSelection, sidebar } from '$lib/stores';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 
@@ -37,31 +38,24 @@
 		]}
 	>
 		<div
-			class="flex h-12 w-12 shrink-0 items-center justify-center transition-transform duration-200 {compact
-				? '-translate-x-3 scale-[0.833]'
+			class="flex h-[54px] w-[54px] shrink-0 items-center justify-center transition-transform duration-200 {compact
+				? '-translate-x-[15px] scale-[0.741]'
 				: 'translate-x-0 scale-100'}"
 			data-brand-logo
 			data-compact={compact ? 'true' : undefined}
 		>
-			<Myaaw mood="attentif" size={48} color={agentSelection.color} />
+			<Myaaw mood="attentif" size={54} color={agentSelection.color} />
 		</div>
 		<div
 			class={[
 				'flex min-w-0 flex-col justify-center overflow-hidden whitespace-nowrap transition-all duration-200',
-				compact ? 'w-0 max-w-0 opacity-0 delay-0' : 'max-w-44 opacity-100 delay-200'
+				compact ? 'w-0 max-w-0 p-0 opacity-0 delay-0' : 'max-w-44 pr-1.5 pl-1 opacity-100 delay-200'
 			]}
 		>
-			<span
-				class={[
-					'font-bold tracking-tight text-foreground',
-					badge ? 'text-lg leading-none' : 'text-2xl leading-tight'
-				]}
-			>
-				Myaaw
-			</span>
+			<MyaawWordmark size={badge ? 'md' : 'lg'} class={badge ? '' : 'translate-y-[1px]'} />
 			{#if badge}
 				<span
-					class="mt-1 text-[10px] leading-none font-semibold tracking-[0.16em] text-muted-foreground uppercase"
+					class="mt-0.5 text-[10px] leading-none font-semibold tracking-[0.16em] text-muted-foreground uppercase"
 				>
 					{badge}
 				</span>

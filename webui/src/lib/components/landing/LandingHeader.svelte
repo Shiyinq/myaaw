@@ -4,6 +4,7 @@
 	import { animate, spring } from 'motion';
 	import type { Action } from 'svelte/action';
 	import MascotProfile from '$lib/components/common/MascotProfile.svelte';
+	import MyaawWordmark from '$lib/components/common/MyaawWordmark.svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { isReducedMotion, motionButton } from '$lib/landing/motion';
@@ -129,10 +130,10 @@
 				href="/"
 				onclick={handleHome}
 				use:motionButton={{ scale: 0.97, hoverScale: 1.02 }}
-				class="flex shrink-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/70 md:rounded-full"
+				class="flex shrink-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/70 md:rounded-full"
 			>
-				<MascotProfile color={currentMascotColor()} size={32} />
-				<span class="text-sm font-bold tracking-tight text-foreground">Myaaw</span>
+				<MascotProfile color={currentMascotColor()} size={40} />
+				<MyaawWordmark size="sm" class="translate-y-[1px] text-[1.0625rem]" />
 			</a>
 
 			<span

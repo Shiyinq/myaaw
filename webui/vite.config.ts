@@ -38,6 +38,7 @@ export default defineConfig({
 			injectManifest: {
 				globPatterns: [
 					'client/**/*.{js,css,ico,png,svg,webp,webmanifest}',
+					'client/fonts/fraunces-brand.woff2',
 					'client/myaaw-mascot/encre/{idle2,sleep}.gif',
 					'prerendered/**/*.html'
 				]

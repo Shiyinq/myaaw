@@ -52,6 +52,7 @@
 	--font-sans:
 		'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
 		'Segoe UI Symbol', 'Noto Color Emoji';
+	--font-brand: 'Myaaw Brand', Georgia, 'Times New Roman', serif;
 }
 
 /*
@@ -67,6 +68,20 @@
 	font-family: 'Myaaw Mono';
 	src: url('/fonts/jetbrains-mono-nerd.woff2') format('woff2');
 	font-weight: normal;
+	font-style: normal;
+	font-display: swap;
+}
+
+/*
+ * The brand wordmark font ("Myaaw"). Fraunces Variable (opsz, SOFT, WONK, wght)
+ * at full softness and wonky alternates pairs with the hand-inked storybook
+ * mascot while staying legible from 16px headers up to hero splash titles.
+ * Licensed under the SIL Open Font License (see static/fonts/LICENSE-Fraunces.txt).
+ */
+@font-face {
+	font-family: 'Myaaw Brand';
+	src: url('/fonts/fraunces-brand.woff2') format('woff2');
+	font-weight: 500 900;
 	font-style: normal;
 	font-display: swap;
 }
@@ -1713,4 +1728,104 @@ html[data-desktop-macos='1'] [data-desktop-overlay-header] {
 [data-desktop-sidebar]::-webkit-scrollbar,
 [data-desktop-sidebar] *::-webkit-scrollbar {
 	display: none;
+}
+
+/*
+ * Dedicated brand wordmark ("Myaaw"). Uses Fraunces Variable with sculpted
+ * optical ink contrast (high opsz, SOFT 72, WONK 1) to echo the sleek, warm
+ * hand-inked strokes of the mascot without background-clip or blur-box
+ * artifacts that clip descenders inside compact sidebar containers.
+ */
+.myaaw-wordmark {
+	display: inline-block;
+	font-family: var(--font-brand);
+	font-weight: 700;
+	font-optical-sizing: auto;
+	font-variation-settings:
+		'opsz' 96,
+		'SOFT' 72,
+		'WONK' 1;
+	letter-spacing: -0.02em;
+	font-kerning: normal;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+	user-select: none;
+	color: color-mix(in oklab, var(--foreground) 88%, var(--primary));
+	text-shadow: 0 1px 0 color-mix(in oklab, white 65%, transparent);
+	transition: color 180ms ease-out;
+}
+
+.dark .myaaw-wordmark {
+	color: color-mix(in oklab, var(--foreground) 90%, var(--primary));
+	text-shadow: 0 1px 0 color-mix(in oklab, var(--background) 85%, black);
+}
+
+.myaaw-wordmark-sm {
+	font-weight: 700;
+	letter-spacing: -0.014em;
+	font-variation-settings:
+		'opsz' 32,
+		'SOFT' 68,
+		'WONK' 1;
+}
+
+.myaaw-wordmark-md {
+	font-weight: 700;
+	letter-spacing: -0.018em;
+	font-variation-settings:
+		'opsz' 64,
+		'SOFT' 70,
+		'WONK' 1;
+}
+
+.myaaw-wordmark-lg {
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	font-variation-settings:
+		'opsz' 88,
+		'SOFT' 72,
+		'WONK' 1;
+}
+
+.myaaw-wordmark-xl {
+	font-weight: 720;
+	letter-spacing: -0.022em;
+	font-variation-settings:
+		'opsz' 96,
+		'SOFT' 74,
+		'WONK' 1;
+}
+
+.myaaw-wordmark-hero {
+	font-weight: 740;
+	letter-spacing: -0.024em;
+	font-variation-settings:
+		'opsz' 112,
+		'SOFT' 76,
+		'WONK' 1;
+}
+
+a:hover .myaaw-wordmark {
+	color: color-mix(in oklab, var(--foreground) 72%, var(--primary));
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter']
+	)
+	.myaaw-wordmark {
+	color: var(--foreground);
+	text-shadow: none;
+}
+
+:is([data-theme='phosphor'], [data-theme='radar']) .myaaw-wordmark {
+	text-shadow: 0 0 6px color-mix(in oklab, var(--primary) 36%, transparent);
+}
+
+:is([data-theme='kontras'], [data-theme='kontras-light']) .myaaw-wordmark {
+	color: var(--foreground);
+	text-shadow: none;
 }
