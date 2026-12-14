@@ -898,6 +898,12 @@
 			page.url.pathname.startsWith('/app/terminal') ||
 			page.url.pathname.startsWith('/app/observability')
 	);
+	let floatingPageHeader = $derived(!isCockpitFullBleed && !isFullHeight);
+	let pillHeader = $derived(
+		!isCockpitFullBleed &&
+			!(focusMode && isChat) &&
+			(!(isChat || isGroupChat) || floatingChatHeader)
+	);
 
 	/** Opens the chat list (from the rail if needed) and focuses its search box. */
 	async function focusClassicSearch() {
@@ -1038,28 +1044,29 @@
 
 	<div class="relative flex h-dvh min-w-0 flex-1 flex-col">
 		{#if isCockpitFullBleed}
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="absolute top-2 left-2 z-40 rounded-full bg-card shadow-sm md:hidden"
+			<button
+				type="button"
+				class="absolute top-2.5 left-3 z-40 grid size-11 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
 				onclick={() => (drawerOpen = true)}
+				title={t('myaaw.sidebar.open')}
 				aria-label={t('myaaw.sidebar.open')}
+				aria-keyshortcuts="Control+\\ Meta+\\"
 			>
-				<Myaaw mood="attentif" size={28} eager color={agentSelection.color} />
-			</Button>
+				<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+			</button>
 		{/if}
 		<header
 			data-desktop-header
 			class:hidden={isCockpitFullBleed}
 			class={focusMode && isChat
 				? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
-				: floatingChatHeader
+				: floatingChatHeader || floatingPageHeader
 					? 'pointer-events-none absolute inset-x-0 top-0 z-30 h-16'
 					: isChat || isGroupChat
 						? 'h-12 shrink-0 border-b border-border/40 bg-background/95 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30 md:h-14 md:border-b-0 md:bg-transparent'
 						: hasSplitSidebar
-							? 'h-14 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
-							: 'h-14 shrink-0'}
+							? 'h-16 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
+							: 'h-16 shrink-0'}
 		>
 			<div
 				class={[
@@ -1077,15 +1084,13 @@
 				     chat screen already floats its own mark. -->
 				{#if focusMode}
 					{#if !isChat}
-						<Myaaw
-							mood="attentif"
-							size={32}
-							eager
-							color={agentSelection.color}
-							class="-mr-2 shrink-0 md:hidden"
-						/>
+						<div
+							class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md terminal:rounded-none md:hidden frost-card"
+						>
+							<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+						</div>
 					{/if}
-				{:else if floatingChatHeader}
+				{:else if pillHeader}
 					<button
 						type="button"
 						class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
@@ -1153,17 +1158,17 @@
 						<!-- A page can name itself: the open conversation, or the agent being
 						     edited, instead of the route's static label. -->
 						<h1
-							class="pointer-events-auto truncate text-base font-bold tracking-tight text-foreground sm:text-lg"
+							class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
 							title={topBarTitle.description || topBarTitle.value}
 						>
-							{topBarTitle.value}
+							<span class="truncate">{topBarTitle.value}</span>
 						</h1>
 					{:else}
 						<h1
-							class="pointer-events-auto truncate text-base font-bold tracking-tight text-foreground sm:text-lg"
+							class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
 							title={t(current.description)}
 						>
-							{t(current.label)}
+							<span class="truncate">{t(current.label)}</span>
 						</h1>
 					{/if}
 				</div>
@@ -1173,10 +1178,10 @@
 						<a
 							href="/app/settings"
 							class={[
-								'inline-flex max-w-none items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:max-w-36',
-								floatingChatHeader
-									? 'border border-border/75 bg-card/85 shadow-sm backdrop-blur-md hover:bg-card/95 terminal:rounded-none frost-card'
-									: 'bg-muted/50 hover:bg-muted'
+								'inline-flex max-w-none items-center gap-1.5 rounded-full font-medium text-muted-foreground transition-colors hover:text-foreground sm:max-w-40',
+								pillHeader
+									? 'h-11 border border-border/75 bg-card/85 px-3.5 text-xs shadow-sm backdrop-blur-md hover:bg-card/95 terminal:rounded-none frost-card'
+									: 'bg-muted/50 px-2.5 py-1 text-[11px] hover:bg-muted'
 							]}
 							title={apiBase.isCustom
 								? t('myaaw.settings.connection_remote', { url: apiBase.value })
@@ -1218,7 +1223,7 @@
 			{#if isFullHeight}
 				<div class="h-full">{@render children()}</div>
 			{:else}
-				<div class="w-full p-4 lg:p-6">
+				<div class="w-full px-4 pt-18 pb-4 lg:px-6 lg:pt-18 lg:pb-6">
 					{@render children()}
 				</div>
 			{/if}

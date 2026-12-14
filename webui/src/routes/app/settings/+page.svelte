@@ -547,7 +547,7 @@
 <div class="flex h-full min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
 	<!-- Setting groups: a second sidebar nested inside the main shell sidebar. -->
 	<aside
-		class="flex shrink-0 flex-col border-b bg-card frost-aside lg:h-full lg:w-64 lg:border-r lg:border-b-0 lg:pt-14 xl:w-72"
+		class="flex shrink-0 flex-col border-b bg-card frost-aside lg:h-full lg:w-64 lg:border-r lg:border-b-0 lg:pt-16 xl:w-72"
 	>
 		<div class="shrink-0 px-4 py-2.5 lg:pt-1">
 			<SidebarHeader label={t('myaaw.settings.groups')} count={groups.length} />
@@ -589,7 +589,7 @@
 
 	<section
 		bind:this={detail}
-		class="min-w-0 flex-1 p-4 lg:mt-14 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:pt-2 lg:pb-8"
+		class="min-w-0 flex-1 p-4 lg:mt-16 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:pt-2 lg:pb-8"
 	>
 		<div class="mx-auto w-full max-w-3xl">
 			{#if activeGroup === 'appearance'}

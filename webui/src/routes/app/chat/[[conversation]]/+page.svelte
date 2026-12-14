@@ -5271,12 +5271,6 @@
 								</span>
 							</button>
 						{/if}
-						{#if !focusMode && !previewAttachment && !project.hasTabBar && !(botsMode && focusContextPath) && items.length > 0}
-							<div
-								aria-hidden="true"
-								class="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-linear-to-b from-background/80 via-background/30 to-transparent"
-							></div>
-						{/if}
 						<div
 							bind:this={scroller}
 							class={cn(

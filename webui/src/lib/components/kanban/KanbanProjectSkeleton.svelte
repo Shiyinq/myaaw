@@ -28,22 +28,19 @@
 	class="skeleton-group-delayed flex min-h-0 flex-1 flex-col overflow-hidden"
 >
 	{#if withToolbar}
-		<div class="flex min-h-14 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
-			<div class="flex min-w-0 items-center gap-2 pl-9 md:pl-0">
-				<Skeleton class="h-6 w-16 rounded-md" />
-				<Skeleton class="size-2 rounded-full" />
-				<Skeleton class="h-6 w-28 rounded-md" />
-				<Skeleton class="h-5 w-8 rounded-full" />
+		<div class="flex min-h-16 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
+			<div class="flex min-w-0 items-center pl-13 md:pl-0">
+				<Skeleton class="h-11 w-44 rounded-full sm:w-56" />
 			</div>
 
-			<div class="order-last w-full sm:order-none sm:ml-auto sm:w-52">
-				<Skeleton class="h-8 w-full rounded-md" />
+			<div class="order-last w-full sm:order-none sm:ml-auto sm:w-56">
+				<Skeleton class="h-11 w-full rounded-full" />
 			</div>
 
 			<div class="ml-auto flex items-center gap-1.5 sm:ml-0 sm:gap-2">
-				<Skeleton class="h-8 w-20 rounded-md lg:w-32" />
-				<Skeleton class="h-8 w-16 rounded-md xl:w-28" />
-				<Skeleton class="h-8 w-24 rounded-md" />
+				<Skeleton class="h-11 w-20 rounded-full lg:w-32" />
+				<Skeleton class="h-11 w-16 rounded-full xl:w-28" />
+				<Skeleton class="size-11 rounded-full sm:w-24" />
 			</div>
 		</div>
 	{/if}

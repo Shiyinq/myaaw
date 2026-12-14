@@ -43,15 +43,18 @@
 	<div class="relative min-h-0 min-w-0 flex-1">
 		<TeamsCanvas />
 		<div
-			class="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-14 items-center justify-between gap-2 px-3 pl-12 sm:px-4 sm:pl-12 md:pl-4 lg:px-6"
+			data-desktop-header
+			class="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-16 items-center justify-between gap-2 px-3 pl-16 sm:px-4 sm:pl-16 md:pl-4 lg:px-6"
 		>
-			<h1 class="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">
-				{t('myaaw.nav.teams')}
+			<h1
+				class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+			>
+				<span class="truncate">{t('myaaw.nav.teams')}</span>
 			</h1>
 			<div class="pointer-events-auto ml-auto flex items-center gap-1.5 sm:gap-2">
 				{#if teamLiveSummary.approval > 0}
 					<span
-						class="inline-flex h-8 items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-50/95 px-2.5 text-xs font-medium text-amber-800 shadow-sm backdrop-blur-sm dark:bg-amber-950/90 dark:text-amber-300"
+						class="inline-flex h-11 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-50/90 px-3.5 text-xs font-medium text-amber-800 shadow-sm backdrop-blur-md terminal:rounded-none dark:bg-amber-950/85 dark:text-amber-300"
 					>
 						<ShieldAlert class="size-3.5 shrink-0" />
 						<span>{teamLiveSummary.approval} {t('myaaw.teams.status_approval')}</span>
@@ -59,7 +62,7 @@
 				{/if}
 				{#if teamLiveSummary.working > 0}
 					<span
-						class="inline-flex h-8 items-center gap-1.5 rounded-md border border-blue-500/40 bg-blue-50/95 px-2.5 text-xs font-medium text-blue-700 shadow-sm backdrop-blur-sm dark:bg-blue-950/90 dark:text-blue-300"
+						class="inline-flex h-11 items-center gap-2 rounded-full border border-blue-500/40 bg-blue-50/90 px-3.5 text-xs font-medium text-blue-700 shadow-sm backdrop-blur-md terminal:rounded-none dark:bg-blue-950/85 dark:text-blue-300"
 					>
 						<span class="relative flex size-2 shrink-0">
 							<span
@@ -71,7 +74,7 @@
 					</span>
 				{:else if teamLiveSummary.idle > 0}
 					<span
-						class="hidden h-8 items-center gap-1.5 rounded-md border bg-card/95 px-2.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm sm:inline-flex"
+						class="hidden h-11 items-center gap-2 rounded-full border border-border/75 bg-card/85 px-3.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-md terminal:rounded-none sm:inline-flex frost-card"
 					>
 						<span class="size-2 shrink-0 rounded-full bg-emerald-500"></span>
 						<span>{t('myaaw.teams.summary_all_idle')}</span>
@@ -79,11 +82,13 @@
 				{/if}
 				<button
 					type="button"
-					class="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card/95 px-2.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-muted hover:text-foreground sm:px-3"
+					class="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full border border-border/75 bg-card/85 text-[13px] font-medium text-muted-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:w-auto sm:px-4 frost-card"
 					onclick={() => teamsStore.autoLayout()}
+					aria-label={t('myaaw.teams.auto_layout')}
+					title={t('myaaw.teams.auto_layout')}
 				>
-					<LayoutGrid class="size-3.5 shrink-0" />
-					<span>{t('myaaw.teams.auto_layout')}</span>
+					<LayoutGrid class="size-4 shrink-0 sm:size-3.5" />
+					<span class="hidden sm:inline">{t('myaaw.teams.auto_layout')}</span>
 				</button>
 			</div>
 		</div>

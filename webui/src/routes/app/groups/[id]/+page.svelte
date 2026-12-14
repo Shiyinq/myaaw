@@ -2728,12 +2728,6 @@
 			{/if}
 
 			<div class={project.showingChat ? 'relative flex min-h-0 flex-1 flex-col' : 'hidden'}>
-				{#if !previewAttachment && !project.hasTabBar && (loading || messages.length > 0 || activeTurn)}
-					<div
-						aria-hidden="true"
-						class="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-linear-to-b from-background/80 via-background/30 to-transparent"
-					></div>
-				{/if}
 				<!-- Scrollable transcript (exact max-w-4xl & px-4 py-6 matching regular 1-on-1 chat) -->
 				<div
 					bind:this={scroller}

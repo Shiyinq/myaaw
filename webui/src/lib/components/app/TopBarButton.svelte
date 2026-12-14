@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Loader2 } from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
 
 	interface Props {
@@ -20,29 +21,42 @@
 	}: Props = $props();
 
 	let tone = $derived(
-		variant === 'ghost' ? 'text-muted-foreground hover:bg-muted/80 hover:text-foreground' : ''
+		variant === 'ghost'
+			? 'border border-border/75 bg-card/85 text-muted-foreground shadow-sm backdrop-blur-md hover:bg-card/95 hover:text-foreground dark:border-border/75 dark:bg-card/85 dark:hover:bg-card/95 terminal:rounded-none frost-card'
+			: variant === 'outline'
+				? 'border border-border/75 bg-card/85 text-foreground shadow-sm backdrop-blur-md hover:bg-card/95 dark:border-border/75 dark:bg-card/85 dark:hover:bg-card/95 terminal:rounded-none frost-card'
+				: variant === 'destructive'
+					? 'border border-destructive/30 shadow-sm backdrop-blur-md terminal:rounded-none'
+					: 'shadow-sm terminal:rounded-none'
 	);
 </script>
 
 <Button
 	{variant}
 	size="sm"
-	class={['hidden shrink-0 gap-1.5 rounded-full px-3 sm:inline-flex', tone]}
+	class={['hidden h-11 shrink-0 gap-2 rounded-full px-4 text-[13px] sm:inline-flex', tone]}
 	{onclick}
-	{loading}
-	{disabled}
+	disabled={disabled || loading}
 >
-	<Icon class="h-3.5 w-3.5" />
+	{#if loading}
+		<Loader2 class="h-3.5 w-3.5 animate-spin" />
+	{:else}
+		<Icon class="h-3.5 w-3.5" />
+	{/if}
 	{label}
 </Button>
 <Button
 	{variant}
 	size="icon-sm"
-	class={['shrink-0 rounded-full sm:hidden', tone]}
+	class={['size-11 shrink-0 rounded-full sm:hidden', tone]}
 	{onclick}
-	{loading}
-	{disabled}
+	disabled={disabled || loading}
 	aria-label={label}
+	title={label}
 >
-	<Icon class="h-4 w-4" />
+	{#if loading}
+		<Loader2 class="h-4 w-4 animate-spin" />
+	{:else}
+		<Icon class="h-4 w-4" />
+	{/if}
 </Button>
