@@ -30,6 +30,13 @@
 	import { tts } from '$lib/speech/tts.svelte';
 	import { cn } from '$lib/utils';
 	import { isOverlayOpen, isTypingTarget, matchesShortcut, formatShortcut } from '$lib/utils/keys';
+	import { isDesktopApp } from '$lib/constants/api';
+	import {
+		popNextReopenableTab,
+		pruneDeletedClosedTabs,
+		pushClosedTab,
+		pushClosedTabs
+	} from '$lib/utils/closedTabs';
 	import { getErrorMessage } from '$lib/utils/api';
 	import {
 		queueRevertedPaths,
@@ -154,6 +161,7 @@
 		LightboxImage,
 		Message,
 		ModelCapabilitiesView,
+		ProjectWorkspaceTab,
 		RuntimeOptions,
 		RuntimeView,
 		SessionStats,
@@ -288,6 +296,15 @@
 	// Optional per-chat project workspace controller (files, multi-tab viewer, Git, terminal).
 	const project = createProjectWorkspace();
 	const terminalGroupHolder: { current?: ProjectTerminalGroup } = {};
+	let closedTabs = $state<ProjectWorkspaceTab[]>([]);
+	let closedTabsScopeKey = '';
+
+	$effect(() => {
+		const nextScope = `${agent ?? ''}:${conversationId}:${project.workingDir}`;
+		if (nextScope === closedTabsScopeKey) return;
+		closedTabsScopeKey = nextScope;
+		closedTabs = [];
+	});
 	// When opening a chat from the right Bot Info / History sidebar on desktop,
 	// swap that sidebar out for the Project Sidebar whenever the target chat has a project.
 	let pendingProjectSidebarSwap = false;
@@ -3726,8 +3743,24 @@
 		project.openMultiDiff(req, Boolean(browser && window.innerWidth < 1024));
 	}
 
+	function closeProjectTab(id: string) {
+		const target = project.tabs.find((tab) => tab.id === id);
+		if (target) {
+			closedTabs = pushClosedTab(closedTabs, target);
+		}
+		project.closeTab(id);
+	}
+
 	function closeAllProjectTabs() {
 		const wasFileTab = project.showingFileTab;
+		if (project.tabs.length > 0) {
+			const active = project.activeTab;
+			const others = active
+				? project.tabs.filter((tab) => tab.id !== active.id)
+				: [...project.tabs];
+			const ordered = active ? [...others, active] : others;
+			closedTabs = pushClosedTabs(closedTabs, ordered);
+		}
 		project.clearTabs();
 		if (wasFileTab || project.activeTabId !== 'terminal') {
 			project.selectChat();
@@ -3735,9 +3768,12 @@
 	}
 
 	function closeOtherProjectTabs(keepId: string) {
-		const toClose = project.tabs.filter((tab) => tab.id !== keepId).map((tab) => tab.id);
-		for (const id of toClose) {
-			project.closeTab(id);
+		const toCloseTabs = project.tabs.filter((tab) => tab.id !== keepId);
+		if (toCloseTabs.length > 0) {
+			closedTabs = pushClosedTabs(closedTabs, toCloseTabs);
+		}
+		for (const tab of toCloseTabs) {
+			project.closeTab(tab.id);
 		}
 		if (project.tabs.some((tab) => tab.id === keepId)) {
 			project.selectTab(keepId);
@@ -3745,6 +3781,99 @@
 			project.selectChat();
 		}
 	}
+
+	function reopenClosedTab() {
+		const { tab, rest } = popNextReopenableTab(closedTabs, project.tabs);
+		closedTabs = rest;
+		if (!tab) return;
+		if (tab.kind === 'file') {
+			openProjectFile(tab.path);
+		} else if (tab.kind === 'diff') {
+			openProjectDiff({
+				path: tab.path,
+				staged: tab.staged,
+				untracked: tab.untracked,
+				commit: tab.commit
+			});
+		} else if (tab.kind === 'multi-diff') {
+			openProjectMultiDiff({
+				scope: tab.scope,
+				commit: tab.commit,
+				label: tab.label
+			});
+		}
+	}
+
+	function handleWorkspaceCloseActiveTab(): boolean {
+		if (project.activeTab) {
+			closeProjectTab(project.activeTab.id);
+			return true;
+		}
+		if (project.showingTerminal) {
+			closeProjectTerminal();
+			return true;
+		}
+		return false;
+	}
+
+	$effect(() => {
+		if (!browser) return;
+		const onCloseTabEvent = (event: Event) => {
+			if (isOverlayOpen()) {
+				event.preventDefault();
+				return;
+			}
+			if (project.activeTabId !== 'chat' && handleWorkspaceCloseActiveTab()) {
+				event.preventDefault();
+			}
+		};
+		const onReopenTabEvent = (event: Event) => {
+			if (isOverlayOpen() || closedTabs.length === 0) return;
+			event.preventDefault();
+			reopenClosedTab();
+		};
+		const onTabShortcutKeydown = (event: KeyboardEvent) => {
+			if (event.isComposing) return;
+			if (matchesShortcut(event, 'alt+w')) {
+				if (isOverlayOpen()) return;
+				if (project.activeTabId !== 'chat' && handleWorkspaceCloseActiveTab()) {
+					event.preventDefault();
+				}
+				return;
+			}
+			if (matchesShortcut(event, 'alt+shift+t')) {
+				if (isOverlayOpen() || closedTabs.length === 0) return;
+				event.preventDefault();
+				reopenClosedTab();
+				return;
+			}
+			if (isDesktopApp()) {
+				if (matchesShortcut(event, 'mod+w')) {
+					if (isOverlayOpen()) {
+						event.preventDefault();
+						return;
+					}
+					if (project.activeTabId !== 'chat' && handleWorkspaceCloseActiveTab()) {
+						event.preventDefault();
+					}
+					return;
+				}
+				if (matchesShortcut(event, 'mod+shift+t')) {
+					if (isOverlayOpen() || closedTabs.length === 0) return;
+					event.preventDefault();
+					reopenClosedTab();
+				}
+			}
+		};
+		window.addEventListener('myaaw:close-tab', onCloseTabEvent);
+		window.addEventListener('myaaw:reopen-tab', onReopenTabEvent);
+		window.addEventListener('keydown', onTabShortcutKeydown);
+		return () => {
+			window.removeEventListener('myaaw:close-tab', onCloseTabEvent);
+			window.removeEventListener('myaaw:reopen-tab', onReopenTabEvent);
+			window.removeEventListener('keydown', onTabShortcutKeydown);
+		};
+	});
 
 	function bumpGitRefresh() {
 		project.bumpRefresh();
@@ -5017,7 +5146,7 @@
 						onSelectTerminal={() => project.selectTerminal()}
 						onCloseTerminal={closeProjectTerminal}
 						onSelectTab={(id) => project.selectTab(id)}
-						onCloseTab={(id) => project.closeTab(id)}
+						onCloseTab={closeProjectTab}
 						onCloseAllTabs={closeAllProjectTabs}
 						onCloseOtherTabs={closeOtherProjectTabs}
 					/>
@@ -5029,7 +5158,7 @@
 						conversationId={projectConversationId}
 						activeTab={project.activeTab}
 						refreshKey={project.refreshKey}
-						onCloseTab={(id) => project.closeTab(id)}
+						onCloseTab={closeProjectTab}
 						onOpenFile={openProjectFile}
 						onSaved={bumpGitRefresh}
 						onGitChanged={bumpGitRefresh}
@@ -6403,7 +6532,10 @@
 							onSelectConversation={openConversation}
 							onNewChatInProject={() => void newChat()}
 							onFileRenamed={(fromPath, toPath) => project.handleFileRenamed(fromPath, toPath)}
-							onFileDeleted={(deletedPath) => project.handleFileDeleted(deletedPath)}
+							onFileDeleted={(deletedPath) => {
+								closedTabs = pruneDeletedClosedTabs(closedTabs, deletedPath);
+								project.handleFileDeleted(deletedPath);
+							}}
 							onGitBranchChange={(branch) => {
 								const changed = project.gitBranch !== '' && project.gitBranch !== branch;
 								project.gitBranch = branch;

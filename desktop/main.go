@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -17,6 +18,7 @@ import (
 	"myaaw/internal/webuiserver"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // Version is set at build time via -ldflags "-X main.Version=...".
@@ -77,15 +79,32 @@ func main() {
 		WebUIVersion:             Version,
 	})
 
-	// app is assigned below; the open-external route only runs once the window
-	// (and therefore the app) exists.
+	// app and mainWin are populated below before the window opens.
 	var app *application.App
+	var mainWin atomic.Pointer[application.WebviewWindow]
+	var quitting atomic.Bool
+
+	showMainWindow := func() {
+		if w := mainWin.Load(); w != nil {
+			w.Show()
+			w.UnMinimise()
+			w.Focus()
+		}
+	}
+	hideMainWindow := func() {
+		if w := mainWin.Load(); w != nil {
+			w.Hide()
+		}
+	}
+
+	bridge := newDesktopBridge()
 	handler = withOpenExternal(handler, localOrigin, func(target string) error {
 		if app == nil {
 			return errors.New("desktop app is not ready")
 		}
 		return app.Browser.OpenURL(target)
 	})
+	handler = withDesktopBridge(handler, localOrigin, bridge, hideMainWindow)
 
 	httpServer := &http.Server{
 		Handler:           handler,
@@ -97,12 +116,11 @@ func main() {
 		}
 	}()
 	defer func() {
+		bridge.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(ctx)
 	}()
-
-	var mainWindow *application.WebviewWindow
 
 	iconBytes := appIcon
 	if runtime.GOOS == "darwin" {
@@ -119,47 +137,98 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.myaaw.desktop",
 			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
-				if mainWindow != nil {
-					mainWindow.Show()
-					mainWindow.UnMinimise()
-					mainWindow.Focus()
-				}
+				showMainWindow()
 			},
+		},
+		ShouldQuit: func() bool {
+			quitting.Store(true)
+			return true
+		},
+		OnShutdown: func() {
+			quitting.Store(true)
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
 
+	if runtime.GOOS == "darwin" {
+		app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(_ *application.ApplicationEvent) {
+			showMainWindow()
+		})
+		app.Event.OnApplicationEvent(events.Mac.ApplicationWillTerminate, func(_ *application.ApplicationEvent) {
+			quitting.Store(true)
+		})
+	}
+
 	// Standard native menus ensure clipboard shortcuts (Cmd/Ctrl+C/V/X/A/Z)
 	// work seamlessly inside the WebView across macOS, Windows, and Linux.
+	// File -> Close Tab owns Cmd/Ctrl+W so active file/diff tabs close first
+	// and the window hides only when no tab or modal handles the event.
 	appMenu := app.NewMenu()
 	if runtime.GOOS == "darwin" {
 		appMenu.AddRole(application.AppMenu)
 	}
+	fileMenu := appMenu.AddSubmenu("File")
+	fileMenu.Add("Close Tab").
+		SetAccelerator("CmdOrCtrl+w").
+		OnClick(func(_ *application.Context) {
+			if w := mainWin.Load(); w != nil && w.IsVisible() {
+				if !bridge.Send("close-tab") {
+					hideMainWindow()
+				}
+			}
+		})
+	fileMenu.Add("Reopen Closed Tab").
+		SetAccelerator("CmdOrCtrl+Shift+t").
+		OnClick(func(_ *application.Context) {
+			if w := mainWin.Load(); w != nil && w.IsVisible() {
+				bridge.Send("reopen-tab")
+			}
+		})
 	appMenu.AddRole(application.EditMenu)
-	appMenu.AddRole(application.WindowMenu)
+	if runtime.GOOS == "darwin" {
+		appMenu.AddRole(application.WindowMenu)
+	} else {
+		// On Windows/Linux, application.WindowMenu includes CloseWindow (Ctrl+W),
+		// which would conflict with File -> Close Tab.
+		windowMenu := appMenu.AddSubmenu("Window")
+		windowMenu.AddRole(application.Minimise)
+		windowMenu.AddRole(application.Zoom)
+	}
 	app.Menu.Set(appMenu)
 
 	// EnableFileDrop stays off: Wails' native file drop lays an overlay over the
 	// WebView (macOS) that swallows OS drags and only reports file paths to Go,
 	// so the HTML5 drop events the chat composer uploads from never fire.
-	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "main",
-		Title:            "Myaaw",
-		Width:            1280,
-		Height:           820,
-		MinWidth:         900,
-		MinHeight:        600,
-		URL:              localOrigin + "/login",
-		JS:               fmt.Sprintf("window.__MYAAW_DESKTOP__ = true; window.__MYAAW_PLATFORM__ = %q;", runtime.GOOS),
-		EnableFileDrop:   false,
-		BackgroundType:   application.BackgroundTypeSolid,
-		BackgroundColour: application.NewRGB(23, 29, 48),
+	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:               "main",
+		Title:              "Myaaw",
+		Width:              1280,
+		Height:             820,
+		MinWidth:           900,
+		MinHeight:          600,
+		URL:                localOrigin + "/login",
+		JS:                 desktopBootstrapJS(runtime.GOOS),
+		UseApplicationMenu: true,
+		EnableFileDrop:     false,
+		BackgroundType:     application.BackgroundTypeSolid,
+		BackgroundColour:   application.NewRGB(23, 29, 48),
 		Mac: application.MacWindow{
 			TitleBar:                application.MacTitleBarHidden,
 			InvisibleTitleBarHeight: 32,
 		},
+	})
+	mainWin.Store(mainWindow)
+
+	// On macOS, clicking the red close button hides the window instead of
+	// destroying it so clicking the Dock icon reopens the live session.
+	// Cmd+Q / Tray Quit / system shutdown sets quitting=true so exit proceeds.
+	mainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if runtime.GOOS == "darwin" && !quitting.Load() {
+			e.Cancel()
+			hideMainWindow()
+		}
 	})
 
 	tray := app.SystemTray.New()
@@ -168,15 +237,14 @@ func main() {
 
 	trayMenu := app.NewMenu()
 	trayMenu.Add("Open Myaaw").OnClick(func(_ *application.Context) {
-		mainWindow.Show()
-		mainWindow.UnMinimise()
-		mainWindow.Focus()
+		showMainWindow()
 	})
 	trayMenu.Add("Hide Window").OnClick(func(_ *application.Context) {
-		mainWindow.Hide()
+		hideMainWindow()
 	})
 	trayMenu.AddSeparator()
 	trayMenu.Add("Quit").OnClick(func(_ *application.Context) {
+		quitting.Store(true)
 		app.Quit()
 	})
 	tray.SetMenu(trayMenu)

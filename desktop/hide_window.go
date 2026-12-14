@@ -1,0 +1,212 @@
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+)
+
+const (
+	// hideWindowPath lets the desktop WebView ask the native host to hide the
+	// window when Cmd/Ctrl+W is pressed with no closable file/diff tab active.
+	hideWindowPath = "/_desktop/hide-window"
+
+	// desktopEventsPath streams native menu shortcut events (close-tab,
+	// reopen-tab) to the desktop WebView over same-origin SSE. Wails v3's
+	// WebviewWindow.ExecJS queues into pendingJS unless /wails/runtime.js is
+	// loaded, which does not happen when the window loads our local loopback
+	// HTTP server directly.
+	desktopEventsPath = "/_desktop/events"
+)
+
+// desktopBootstrapJS returns the WKUserScript/init JS injected into every page
+// loaded by the desktop WebView. It marks the environment as desktop and opens
+// a same-origin EventSource to desktopEventsPath so native Cmd/Ctrl+W and
+// Cmd/Ctrl+Shift+T menu accelerators reach the dashboard reliably.
+func desktopBootstrapJS(goos string) string {
+	return fmt.Sprintf(
+		`window.__MYAAW_DESKTOP__ = true; window.__MYAAW_PLATFORM__ = %q;`+
+			`(function(){`+
+			`if(window.__MYAAW_DESKTOP_BRIDGE__)return;`+
+			`window.__MYAAW_DESKTOP_BRIDGE__=true;`+
+			`try{`+
+			`var es=new EventSource(%q);`+
+			`es.addEventListener('close-tab',function(){`+
+			`var e=new CustomEvent('myaaw:close-tab',{cancelable:true});`+
+			`window.dispatchEvent(e);`+
+			`if(!e.defaultPrevented){`+
+			`fetch(%q,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(function(){});`+
+			`}`+
+			`});`+
+			`es.addEventListener('reopen-tab',function(){`+
+			`window.dispatchEvent(new CustomEvent('myaaw:reopen-tab'));`+
+			`});`+
+			`}catch(_){}`+
+			`})();`,
+		goos,
+		desktopEventsPath,
+		hideWindowPath,
+	)
+}
+
+type desktopBridge struct {
+	mu      sync.Mutex
+	clients map[chan string]struct{}
+	closed  bool
+}
+
+func newDesktopBridge() *desktopBridge {
+	return &desktopBridge{
+		clients: make(map[chan string]struct{}),
+	}
+}
+
+// Send pushes a named SSE event to all connected desktop WebView listeners.
+// It returns true if at least one listener was connected to receive the event.
+func (b *desktopBridge) Send(eventName string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || len(b.clients) == 0 {
+		return false
+	}
+	delivered := false
+	for ch := range b.clients {
+		select {
+		case ch <- eventName:
+			delivered = true
+		default:
+			// Slow consumer; still counts as connected so we don't duplicate.
+			delivered = true
+		}
+	}
+	return delivered
+}
+
+// Close terminates all active SSE streams so http.Server.Shutdown returns immediately.
+func (b *desktopBridge) Close() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return
+	}
+	b.closed = true
+	for ch := range b.clients {
+		close(ch)
+		delete(b.clients, ch)
+	}
+}
+
+func (b *desktopBridge) addClient() (chan string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil, false
+	}
+	ch := make(chan string, 8)
+	b.clients[ch] = struct{}{}
+	return ch, true
+}
+
+func (b *desktopBridge) removeClient(ch chan string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.clients[ch]; ok {
+		delete(b.clients, ch)
+		close(ch)
+	}
+}
+
+// withDesktopBridge serves desktopEventsPath (GET SSE) and hideWindowPath
+// (same-origin JSON POST) and passes all other requests through.
+func withDesktopBridge(next http.Handler, localOrigin string, bridge *desktopBridge, hide func()) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case desktopEventsPath:
+			serveDesktopEvents(w, r, localOrigin, bridge)
+			return
+		case hideWindowPath:
+			serveHideWindow(w, r, localOrigin, hide)
+			return
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func serveDesktopEvents(w http.ResponseWriter, r *http.Request, localOrigin string, bridge *desktopBridge) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if origin := r.Header.Get("Origin"); origin != "" && origin != localOrigin {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if site := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); site != "" && site != "same-origin" && site != "none" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok || bridge == nil {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	ch, alive := bridge.addClient()
+	if !alive {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	defer bridge.removeClient(ch)
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(": ok\n\n"))
+	flusher.Flush()
+
+	ctx := r.Context()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, open := <-ch:
+			if !open {
+				return
+			}
+			if _, err := fmt.Fprintf(w, "event: %s\ndata: {}\n\n", ev); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+// serveHideWindow only accepts a JSON POST from the desktop's own loopback
+// origin (matching withOpenExternal's CSRF defense: a JSON Content-Type
+// triggers a CORS preflight this server never answers, and Origin + optional
+// Referer checks block cross-origin local pages from hiding the window).
+func serveHideWindow(w http.ResponseWriter, r *http.Request, localOrigin string, hide func()) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.Header.Get("Origin") != localOrigin {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if ref := r.Header.Get("Referer"); ref != "" && ref != localOrigin && !strings.HasPrefix(ref, localOrigin+"/") {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+		http.Error(w, "unsupported media type", http.StatusUnsupportedMediaType)
+		return
+	}
+	if hide != nil {
+		hide()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
