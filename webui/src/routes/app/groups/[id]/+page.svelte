@@ -41,6 +41,8 @@
 	import ExtraMessages from '$lib/components/extra/ExtraMessages.svelte';
 	import InteractionBadge from '$lib/components/extra/InteractionBadge.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
+	import TopBarLead from '$lib/components/app/TopBarLead.svelte';
+	import ChatRoomHeaderPill from '$lib/components/app/ChatRoomHeaderPill.svelte';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import ChatTime from '$lib/components/common/ChatTime.svelte';
@@ -2503,10 +2505,39 @@
 	</button>
 {/snippet}
 
+<TopBarLead id="group-room">
+	{#snippet children()}
+		{#if group}
+			{@const membersLabel = t('myaaw.groups.members_count', { count: group.members.length })}
+			{@const subtitle = isGroupStreaming
+				? `${membersLabel} · ${t('myaaw.chat.streaming')}`
+				: membersLabel}
+			<ChatRoomHeaderPill
+				title={group.name}
+				{subtitle}
+				subtitleActive={isGroupStreaming}
+				active={activeRightPanel === 'info'}
+				flat={Boolean(previewAttachment || project.hasTabBar)}
+				tooltip={`${activeRightPanel === 'info' ? t('myaaw.groups.hide_inspector') : t('myaaw.groups.show_inspector')} (${formatShortcut('mod+shift+h')})`}
+				ariaLabel={`${group.name} — ${activeRightPanel === 'info' ? t('myaaw.groups.hide_inspector') : t('myaaw.groups.show_inspector')}`}
+				onclick={toggleInspector}
+				class="max-w-[min(100%,18rem)] sm:max-w-[22rem]"
+			/>
+		{/if}
+	{/snippet}
+</TopBarLead>
+
 <TopBarActions id="group-chat">
 	{#if group}
 		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) moves them to the top bar. -->
-		<div class="flex items-center gap-1 md:hidden">
+		<div
+			class={cn(
+				'flex items-center md:hidden',
+				!(previewAttachment || project.hasTabBar)
+					? 'gap-0.5 rounded-full border border-border/75 bg-card/85 p-1 shadow-sm backdrop-blur-md terminal:rounded-none frost-card'
+					: 'gap-1'
+			)}
+		>
 			<Button
 				variant={activeRightPanel === 'info' ? 'secondary' : 'ghost'}
 				size="icon-sm"
@@ -2572,10 +2603,7 @@
 	<!-- Main chat & workspace column -->
 	<div
 		role="group"
-		class={[
-			'relative flex min-h-0 min-w-0 flex-1 flex-col',
-			!previewAttachment && !project.hasTabBar && 'md:pt-14'
-		]}
+		class="relative flex min-h-0 min-w-0 flex-1 flex-col"
 		ondragenter={(event) => {
 			if (!hasWorkspaceFileDragData(event)) return;
 			event.preventDefault();
@@ -2699,7 +2727,13 @@
 				</div>
 			{/if}
 
-			<div class={project.showingChat ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+			<div class={project.showingChat ? 'relative flex min-h-0 flex-1 flex-col' : 'hidden'}>
+				{#if !previewAttachment && !project.hasTabBar && (loading || messages.length > 0 || activeTurn)}
+					<div
+						aria-hidden="true"
+						class="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-linear-to-b from-background/80 via-background/30 to-transparent"
+					></div>
+				{/if}
 				<!-- Scrollable transcript (exact max-w-4xl & px-4 py-6 matching regular 1-on-1 chat) -->
 				<div
 					bind:this={scroller}
@@ -2715,6 +2749,10 @@
 						data-has-more={hasMore}
 						class={cn(
 							'relative mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6',
+							!previewAttachment &&
+								!project.hasTabBar &&
+								(loading || messages.length > 0 || activeTurn) &&
+								'pt-20',
 							!loading && messages.length === 0 && !activeTurn && 'min-h-full justify-center'
 						)}
 					>

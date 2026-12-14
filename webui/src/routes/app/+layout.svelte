@@ -47,6 +47,7 @@
 		shortcutHelp,
 		sidebar,
 		toastStore,
+		topBarLeadSlot,
 		topBarSlot,
 		topBarTitle
 	} from '$lib/stores';
@@ -795,6 +796,9 @@
 			page.url.pathname.startsWith('/app/cockpit/chat/')
 	);
 	let isGroupChat = $derived(page.url.pathname.startsWith('/app/groups/'));
+	let floatingChatHeader = $derived(
+		!focusMode && (isChat || isGroupChat) && !topBarTitle.desktopHidden
+	);
 	let activeGroup = $derived(
 		isGroupChat ? groupsStore.groups.find((group) => group.id === page.params.id) : undefined
 	);
@@ -1049,16 +1053,22 @@
 			class:hidden={isCockpitFullBleed}
 			class={focusMode && isChat
 				? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
-				: isChat || isGroupChat
-					? 'h-14 shrink-0 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30'
-					: hasSplitSidebar
-						? 'h-14 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
-						: 'h-14 shrink-0'}
+				: floatingChatHeader
+					? 'pointer-events-none absolute inset-x-0 top-0 z-30 h-16'
+					: isChat || isGroupChat
+						? 'h-12 shrink-0 border-b border-border/40 bg-background/95 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30 md:h-14 md:border-b-0 md:bg-transparent'
+						: hasSplitSidebar
+							? 'h-14 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
+							: 'h-14 shrink-0'}
 		>
 			<div
 				class={[
-					'flex h-full items-center gap-2 px-3 sm:gap-3 sm:px-4',
-					hasSplitSidebar ? 'lg:pr-6 lg:pl-4' : 'lg:px-6'
+					'flex h-full items-center gap-2 px-3 sm:gap-2.5 sm:px-4',
+					isChat || isGroupChat
+						? 'md:pr-16 md:pl-4'
+						: hasSplitSidebar
+							? 'lg:pr-6 lg:pl-4'
+							: 'lg:px-6'
 				]}
 			>
 				<!-- Phones reach the whole navigation through the drawer; from md up the
@@ -1075,11 +1085,25 @@
 							class="-mr-2 shrink-0 md:hidden"
 						/>
 					{/if}
+				{:else if floatingChatHeader}
+					<button
+						type="button"
+						class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
+						onclick={() => (drawerOpen = true)}
+						title={t('myaaw.sidebar.open')}
+						aria-label={t('myaaw.sidebar.open')}
+						aria-keyshortcuts="Control+\\ Meta+\\"
+					>
+						<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+					</button>
 				{:else}
 					<Button
 						variant="ghost"
 						size="icon-sm"
-						class="-mr-2 shrink-0 rounded-full border-0 md:hidden"
+						class={[
+							'shrink-0 rounded-full border-0 md:hidden',
+							topBarLeadSlot.current ? '-mr-0.5' : '-mr-2'
+						]}
 						onclick={() => (drawerOpen = true)}
 						title={t('myaaw.sidebar.open')}
 						aria-label={t('myaaw.sidebar.open')}
@@ -1100,6 +1124,8 @@
 				>
 					{#if focusMode && isChat}
 						<!-- The chat screen has no title; the agent mark floats over it. -->
+					{:else if topBarLeadSlot.current}
+						{@render topBarLeadSlot.current.content()}
 					{:else if isChat || isGroupChat}
 						{@const dmTitle = activeConversation
 							? topBarTitle.chatTitle(`dm:${activeConversation}`)
@@ -1146,7 +1172,12 @@
 					{#if showHostBadge}
 						<a
 							href="/app/settings"
-							class="inline-flex max-w-none items-center gap-1.5 rounded-full bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:max-w-36"
+							class={[
+								'inline-flex max-w-none items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:max-w-36',
+								floatingChatHeader
+									? 'border border-border/75 bg-card/85 shadow-sm backdrop-blur-md hover:bg-card/95 terminal:rounded-none frost-card'
+									: 'bg-muted/50 hover:bg-muted'
+							]}
 							title={apiBase.isCustom
 								? t('myaaw.settings.connection_remote', { url: apiBase.value })
 								: t('myaaw.settings.connection_local')}

@@ -94,6 +94,8 @@
 		type ChatRightPanelKind
 	} from '$lib/stores/projectWorkspace.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
+	import TopBarLead from '$lib/components/app/TopBarLead.svelte';
+	import ChatRoomHeaderPill from '$lib/components/app/ChatRoomHeaderPill.svelte';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import FileChangesCard from '$lib/components/common/FileChangesCard.svelte';
@@ -4985,10 +4987,48 @@
 	</div>
 {/snippet}
 
+<TopBarLead id="chat-room">
+	{#snippet children()}
+		{#if agent && !focusMode}
+			{@const dmTitle = conversationId
+				? topBarTitle.chatTitle(`dm:${conversationId}`)
+				: topBarTitle.value}
+			{@const primaryTitle = dmTitle || agent}
+			{@const agentRunning = Boolean(agentSelection.current?.running)}
+			{@const statusText = streaming
+				? t('myaaw.chat.streaming')
+				: agentRunning
+					? t('myaaw.groups.online')
+					: t('myaaw.focus.status_stopped')}
+			{@const subtitle = dmTitle && dmTitle !== agent ? `${agent} · ${statusText}` : statusText}
+			<ChatRoomHeaderPill
+				title={primaryTitle}
+				{subtitle}
+				subtitleActive={streaming}
+				active={activeRightPanel === 'info'}
+				flat={Boolean(previewAttachment || project.hasTabBar || (botsMode && focusContextPath))}
+				tooltip={!classicMode
+					? `${t('myaaw.chat.bot_info')} (${formatShortcut('mod+shift+h')})`
+					: primaryTitle}
+				ariaLabel={!classicMode ? `${primaryTitle} — ${t('myaaw.chat.bot_info')}` : primaryTitle}
+				onclick={!classicMode ? toggleHistory : undefined}
+				class="max-w-[min(100%,18rem)] sm:max-w-[22rem]"
+			/>
+		{/if}
+	{/snippet}
+</TopBarLead>
+
 <TopBarActions id="chat-actions">
 	{#snippet children()}
 		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) moves them to the top bar. -->
-		<div class="flex items-center gap-1 md:hidden">
+		<div
+			class={cn(
+				'flex items-center md:hidden',
+				!(previewAttachment || project.hasTabBar || (botsMode && focusContextPath))
+					? 'gap-0.5 rounded-full border border-border/75 bg-card/85 p-1 shadow-sm backdrop-blur-md terminal:rounded-none frost-card'
+					: 'gap-1'
+			)}
+		>
 			{#if !classicMode}
 				<Button
 					variant={activeRightPanel === 'info' ? 'secondary' : 'ghost'}
@@ -5073,14 +5113,7 @@
 	<div class="flex min-w-0 flex-1">
 		<div
 			role="group"
-			class={[
-				'relative flex min-w-0 flex-1 flex-col',
-				focusMode
-					? ''
-					: previewAttachment || project.hasTabBar || (botsMode && focusContextPath)
-						? ''
-						: 'md:mt-14'
-			]}
+			class="relative flex min-w-0 flex-1 flex-col"
 			ondragenter={(event) => {
 				if (!hasWorkspaceFileDragData(event)) return;
 				event.preventDefault();
@@ -5238,6 +5271,12 @@
 								</span>
 							</button>
 						{/if}
+						{#if !focusMode && !previewAttachment && !project.hasTabBar && !(botsMode && focusContextPath) && items.length > 0}
+							<div
+								aria-hidden="true"
+								class="pointer-events-none absolute inset-x-0 top-0 z-10 h-16 bg-linear-to-b from-background/80 via-background/30 to-transparent"
+							></div>
+						{/if}
 						<div
 							bind:this={scroller}
 							class={cn(
@@ -5251,6 +5290,12 @@
 								class={cn(
 									'mx-auto relative w-full max-w-4xl space-y-5 px-4 py-6',
 									focusMode && items.length > 0 && 'pt-40',
+									!focusMode &&
+										!previewAttachment &&
+										!project.hasTabBar &&
+										!(botsMode && focusContextPath) &&
+										items.length > 0 &&
+										'pt-20',
 									railTurns.length > 1 && 'pr-8 md:pr-14',
 									// Nothing to read: sit in the middle of the column instead of
 									// hugging the top edge.
