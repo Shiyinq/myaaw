@@ -309,7 +309,7 @@
 				<button
 					{...props}
 					type="button"
-					class="flex size-7 shrink-0 items-center justify-center gap-1 rounded-full bg-muted/60 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 sm:h-8 sm:w-auto sm:gap-1.5 sm:px-2.5"
+					class="flex h-7 shrink-0 items-center justify-center rounded-full bg-muted/60 px-[7px] text-[11px] font-medium text-muted-foreground transition-[padding,background-color,color] duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 sm:h-8 sm:px-[9px] @[28rem]:px-2.5"
 					disabled={switchingModel || switchingThinking}
 					title={`${runtimeConfig?.preset ?? 'runtime'} · ${activeExternalModelLabel}${externalThinkingOptions.length > 0 ? ` · ${activeExternalThinkingLabel}` : ''}`}
 					aria-label={t('myaaw.chat.model_picker')}
@@ -326,15 +326,21 @@
 							class="h-3.5 w-3.5"
 						/>
 					{/if}
-					<span class="hidden truncate text-foreground/90 sm:inline sm:max-w-32 @[34rem]:max-w-44">
-						{activeExternalModelLabel}
-					</span>
-					{#if activeExternalThinkingValue && externalThinkingOptions.length > 0}
-						<span class="hidden shrink-0 font-normal text-muted-foreground/80 sm:inline">
-							{activeExternalThinkingLabel}
+					<span
+						class="grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity,margin] duration-150 ease-out @[28rem]:ml-1.5 @[28rem]:grid-cols-[1fr] @[28rem]:opacity-100"
+					>
+						<span class="flex min-w-0 items-center gap-1.5 overflow-hidden">
+							<span class="max-w-36 truncate whitespace-nowrap text-foreground/90">
+								{activeExternalModelLabel}
+							</span>
+							{#if activeExternalThinkingValue && externalThinkingOptions.length > 0}
+								<span class="shrink-0 whitespace-nowrap font-normal text-muted-foreground/80">
+									{activeExternalThinkingLabel}
+								</span>
+							{/if}
+							<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
 						</span>
-					{/if}
-					<ChevronDown class="hidden h-3 w-3 shrink-0 opacity-60 sm:inline" />
+					</span>
 				</button>
 			{/snippet}
 		</DropdownMenu.Trigger>
@@ -743,7 +749,7 @@
 					<button
 						{...props}
 						type="button"
-						class="flex size-7 shrink-0 items-center justify-center gap-1 rounded-full bg-muted/60 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 @[28rem]:w-auto @[28rem]:px-2.5 sm:h-8 sm:gap-1.5"
+						class="flex h-7 shrink-0 items-center justify-center rounded-full bg-muted/60 px-[7px] text-[11px] font-medium text-muted-foreground transition-[padding,background-color,color] duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 sm:h-8 sm:px-[9px] @[28rem]:px-2.5"
 						disabled={switchingApproval}
 						title={activeExternalPermissionLabel}
 						aria-label={t('myaaw.chat.approval_picker')}
@@ -757,10 +763,16 @@
 						{:else}
 							<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
 						{/if}
-						<span class="hidden whitespace-nowrap text-foreground/90 @[28rem]:inline">
-							{activeExternalPermissionLabel}
+						<span
+							class="grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity,margin] duration-150 ease-out @[28rem]:ml-1.5 @[28rem]:grid-cols-[1fr] @[28rem]:opacity-100"
+						>
+							<span class="flex min-w-0 items-center gap-1.5 overflow-hidden">
+								<span class="whitespace-nowrap text-foreground/90">
+									{activeExternalPermissionLabel}
+								</span>
+								<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
+							</span>
 						</span>
-						<ChevronDown class="hidden h-3 w-3 shrink-0 opacity-60 @[28rem]:inline" />
 					</button>
 				{/snippet}
 			</DropdownMenu.Trigger>
@@ -866,7 +878,7 @@
 				<button
 					{...props}
 					type="button"
-					class="flex size-7 shrink-0 items-center justify-center gap-1 rounded-full bg-muted/60 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 sm:h-8 sm:w-auto sm:gap-1.5 sm:px-2.5"
+					class="flex h-7 shrink-0 items-center justify-center rounded-full bg-muted/60 px-[7px] text-[11px] font-medium text-muted-foreground transition-[padding,background-color,color] duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 sm:h-8 sm:px-[9px] @[28rem]:px-2.5"
 					disabled={switchingModel || switchingThinking}
 					title={activeProvider
 						? `${activeProvider} · ${modelDisplayName(activeModel)}`
@@ -878,15 +890,21 @@
 					{:else}
 						<ModelIcon model={activeModel} provider={activeProvider} class="h-3.5 w-3.5" />
 					{/if}
-					<span class="hidden truncate text-foreground/90 sm:inline sm:max-w-32 @[34rem]:max-w-44">
-						{activeModel ? modelDisplayName(activeModel) : t('myaaw.chat.model_label')}
-					</span>
-					{#if activeThinkingValue && activeThinkingOptions.length > 0}
-						<span class="hidden shrink-0 font-normal text-muted-foreground/80 sm:inline">
-							{thinkingLabel(activeThinkingValue)}
+					<span
+						class="grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity,margin] duration-150 ease-out @[28rem]:ml-1.5 @[28rem]:grid-cols-[1fr] @[28rem]:opacity-100"
+					>
+						<span class="flex min-w-0 items-center gap-1.5 overflow-hidden">
+							<span class="max-w-36 truncate whitespace-nowrap text-foreground/90">
+								{activeModel ? modelDisplayName(activeModel) : t('myaaw.chat.model_label')}
+							</span>
+							{#if activeThinkingValue && activeThinkingOptions.length > 0}
+								<span class="shrink-0 whitespace-nowrap font-normal text-muted-foreground/80">
+									{thinkingLabel(activeThinkingValue)}
+								</span>
+							{/if}
+							<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
 						</span>
-					{/if}
-					<ChevronDown class="hidden h-3 w-3 shrink-0 opacity-60 sm:inline" />
+					</span>
 				</button>
 			{/snippet}
 		</DropdownMenu.Trigger>
@@ -1218,7 +1236,7 @@
 				<button
 					{...props}
 					type="button"
-					class="flex size-7 shrink-0 items-center justify-center gap-1 rounded-full bg-muted/60 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 @[28rem]:w-auto @[28rem]:px-2.5 sm:h-8 sm:gap-1.5"
+					class="flex h-7 shrink-0 items-center justify-center rounded-full bg-muted/60 px-[7px] text-[11px] font-medium text-muted-foreground transition-[padding,background-color,color] duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-none disabled:opacity-60 sm:h-8 sm:px-[9px] @[28rem]:px-2.5"
 					disabled={switchingApproval}
 					title={approvalMode === 'off'
 						? t('myaaw.chat.approval_full_access')
@@ -1232,12 +1250,18 @@
 					{:else}
 						<ShieldCheck class="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
 					{/if}
-					<span class="hidden whitespace-nowrap text-foreground/90 @[28rem]:inline">
-						{approvalMode === 'off'
-							? t('myaaw.chat.approval_full_access')
-							: t('myaaw.chat.approval_manual')}
+					<span
+						class="grid grid-cols-[0fr] opacity-0 transition-[grid-template-columns,opacity,margin] duration-150 ease-out @[28rem]:ml-1.5 @[28rem]:grid-cols-[1fr] @[28rem]:opacity-100"
+					>
+						<span class="flex min-w-0 items-center gap-1.5 overflow-hidden">
+							<span class="whitespace-nowrap text-foreground/90">
+								{approvalMode === 'off'
+									? t('myaaw.chat.approval_full_access')
+									: t('myaaw.chat.approval_manual')}
+							</span>
+							<ChevronDown class="h-3 w-3 shrink-0 opacity-60" />
+						</span>
 					</span>
-					<ChevronDown class="hidden h-3 w-3 shrink-0 opacity-60 @[28rem]:inline" />
 				</button>
 			{/snippet}
 		</DropdownMenu.Trigger>

@@ -6485,7 +6485,7 @@
 		<aside
 			inert={!rightSidebarOpen}
 			class={[
-				'fixed inset-y-0 right-0 z-50 w-full flex-col overflow-hidden border-l bg-card lg:relative lg:z-40 lg:h-full lg:max-w-none frost-drawer',
+				'fixed inset-y-0 right-0 z-50 w-full flex-col overflow-hidden border-l bg-card sm:w-88 sm:max-w-[85vw] sm:shadow-xl lg:relative lg:z-40 lg:h-full lg:max-w-none lg:shadow-none frost-drawer',
 				sidebarTransitionSuppressed
 					? 'lg:transition-none'
 					: 'lg:transition-[width] lg:duration-200',
