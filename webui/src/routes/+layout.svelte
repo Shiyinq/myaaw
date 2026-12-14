@@ -27,6 +27,7 @@
 	import { logger } from '$lib/utils/logger';
 
 	import ReloadPrompt from '$lib/components/ReloadPrompt.svelte';
+	import OverlayScrollbar from '$lib/components/common/OverlayScrollbar.svelte';
 	import { modeForTheme } from '$lib/theme';
 	import { isDesktopApp } from '$lib/constants/api';
 	import { documentDescription, documentTitle } from '$lib/utils/pageTitle';
@@ -145,6 +146,7 @@
 		if (!navigator.onLine) markOffline();
 		window.addEventListener('offline', markOffline);
 		window.addEventListener('online', markOnline);
+
 		// The desktop WebView ignores target="_blank"; hand those links to the OS.
 		const stopExternalLinks = isDesktopApp() ? interceptExternalLinks() : undefined;
 		return () => {
@@ -281,5 +283,6 @@
 			</div>
 		{/if}
 		<Toaster position="bottom-right" richColors />
+		<OverlayScrollbar />
 	{/if}
 </div>

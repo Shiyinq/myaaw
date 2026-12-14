@@ -4,6 +4,7 @@
 	import { ChevronsUpDown, Info, Keyboard, LogOut, Network, Settings2 } from 'lucide-svelte';
 	import AboutDialog from '$lib/components/app/AboutDialog.svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import { isDesktopApp } from '$lib/constants/api';
 	import { authStore, shortcutHelp } from '$lib/stores';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 
@@ -23,6 +24,7 @@
 	const { t } = useTranslation();
 	const initials = $derived((authStore.profile?.username ?? 'MY').slice(0, 2).toUpperCase());
 	const profileActive = $derived(page.url.pathname.startsWith('/app/profile'));
+	const desktopApp = $derived(Boolean(page.data.desktop) || isDesktopApp());
 
 	let aboutOpen = $state(false);
 
@@ -111,10 +113,12 @@
 			<Keyboard class="mr-2 h-4 w-4" />
 			{t('myaaw.shortcuts.title')}
 		</DropdownMenu.Item>
-		<DropdownMenu.Item onclick={() => (aboutOpen = true)}>
-			<Info class="mr-2 h-4 w-4" />
-			{t('myaaw.about.menu')}
-		</DropdownMenu.Item>
+		{#if !desktopApp}
+			<DropdownMenu.Item onclick={() => (aboutOpen = true)}>
+				<Info class="mr-2 h-4 w-4" />
+				{t('myaaw.about.menu')}
+			</DropdownMenu.Item>
+		{/if}
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item variant="destructive" onclick={logout}>
 			<LogOut class="mr-2 h-4 w-4" />
@@ -123,4 +127,6 @@
 	</DropdownMenu.Content>
 </DropdownMenu.Root>
 
-<AboutDialog bind:open={aboutOpen} />
+{#if !desktopApp}
+	<AboutDialog bind:open={aboutOpen} />
+{/if}

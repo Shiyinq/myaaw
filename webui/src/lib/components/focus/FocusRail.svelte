@@ -29,6 +29,7 @@
 -->
 <aside
 	data-desktop-sidebar
+	data-focus-rail
 	class="relative hidden w-14 shrink-0 flex-col items-center gap-1 border-r bg-card py-2 md:flex"
 	aria-label={t('myaaw.focus.rail_label')}
 >

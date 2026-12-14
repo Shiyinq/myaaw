@@ -1617,6 +1617,18 @@ html[data-desktop-macos='1'] .mini-rail-btn {
 	border-radius: 0.625rem;
 }
 
+/*
+ * Without MiniRail on macOS desktop:
+ * - Sidebars with SidebarBrand (Bots/Studio/Classic/Cockpit, both expanded and
+ *   compact/collapsed) match `[data-desktop-header]`'s `0.75rem` top inset so
+ *   the left-aligned Myaaw logo, wordmark, collapse/expand icon, and page
+ *   title all sit on the exact same horizontal row (center y = 40px) while the
+ *   48px brand mark still clears the native traffic lights cleanly below y = 22px.
+ * - FocusRail (`[data-focus-rail]`) renders a 40px brand icon (`h-10`) instead
+ *   of a 56px (`h-14`) header row, so `1.25rem` (0.5rem original + 0.75rem
+ *   desktop header offset) centers its icon on the exact same y = 40px row
+ *   while clearing the traffic lights identically to compact SidebarBrand.
+ */
 html[data-desktop-macos='1']
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar] {
@@ -1626,9 +1638,21 @@ html[data-desktop-macos='1']
 
 html[data-desktop-macos='1']
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
-	[data-desktop-sidebar]
+	[data-desktop-sidebar][data-focus-rail] {
+	padding-top: 1.25rem;
+}
+
+html[data-desktop-macos='1']
+	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
+	[data-desktop-sidebar]:has([data-sidebar-brand]) {
+	padding-top: 0.75rem;
+}
+
+html[data-desktop-macos='1']
+	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
+	[data-desktop-sidebar]:has([data-sidebar-brand])
 	[data-sidebar-expand] {
-	top: 3.375rem;
+	top: 1.75rem;
 }
 
 html[data-desktop-macos='1']
@@ -1649,6 +1673,30 @@ html[data-desktop-macos='1'] [data-desktop-header] {
  */
 html[data-desktop-macos='1'] [data-desktop-overlay-header] {
 	padding-left: 5.25rem;
+}
+
+/*
+ * Consistent cross-OS floating overlay scrollbars (macOS, Windows, Linux;
+ * Web & Desktop). Once OverlayScrollbar mounts (`data-overlay-scrollbar="1"`),
+ * native scrollbars are hidden with 0px layout gutter across every OS/browser
+ * so scrollable containers never shift right-hand margins while keeping full
+ * native scroll physics.
+ */
+@layer base {
+	@media screen {
+		html[data-overlay-scrollbar='1'],
+		html[data-overlay-scrollbar='1'] * {
+			scrollbar-width: none;
+			-ms-overflow-style: none;
+		}
+
+		html[data-overlay-scrollbar='1']::-webkit-scrollbar,
+		html[data-overlay-scrollbar='1'] *::-webkit-scrollbar {
+			display: none;
+			width: 0;
+			height: 0;
+		}
+	}
 }
 
 /*

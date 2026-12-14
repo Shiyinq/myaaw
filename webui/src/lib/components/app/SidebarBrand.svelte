@@ -24,7 +24,10 @@
 	right edge (not `ml-auto`, which slid it over the logo mid-transition) and only
 	fades in after the rail has finished widening.
 -->
-<div class="relative flex h-14 shrink-0 items-center overflow-hidden pr-2 pl-4 md:pr-0">
+<div
+	data-sidebar-brand
+	class="relative flex h-14 shrink-0 items-center overflow-hidden pr-2 pl-4 md:pr-0"
+>
 	<a
 		href="/app"
 		onclick={onClose}
