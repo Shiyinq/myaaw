@@ -124,6 +124,17 @@ func TestDesktopBridgeEvents(t *testing.T) {
 		t.Fatalf("cross-site GET events = %d, want %d", siteResp.StatusCode, http.StatusForbidden)
 	}
 
+	refReq, _ := http.NewRequest(http.MethodGet, srv.URL+desktopEventsPath, nil)
+	refReq.Header.Set("Referer", srv.URL+".evil.example/app")
+	refResp, err := http.DefaultClient.Do(refReq)
+	if err != nil {
+		t.Fatalf("foreign referer GET events: %v", err)
+	}
+	_ = refResp.Body.Close()
+	if refResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("foreign referer GET events = %d, want %d", refResp.StatusCode, http.StatusForbidden)
+	}
+
 	// Open a valid same-origin SSE connection and verify event delivery.
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+desktopEventsPath, nil)
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -144,22 +155,61 @@ func TestDesktopBridgeEvents(t *testing.T) {
 	}
 	_, _ = reader.ReadString('\n')
 
-	if !bridge.Send("close-tab") {
-		t.Fatalf("Send with connected client = false, want true")
+	readEvent := func(want string) {
+		t.Helper()
+		done := make(chan string, 1)
+		errCh := make(chan error, 1)
+		go func() {
+			evLine, err := reader.ReadString('\n')
+			if err != nil {
+				errCh <- err
+				return
+			}
+			// Drain "data: {}\n" and blank separator "\n".
+			_, _ = reader.ReadString('\n')
+			_, _ = reader.ReadString('\n')
+			done <- strings.TrimSpace(evLine)
+		}()
+
+		select {
+		case err := <-errCh:
+			t.Fatalf("reading SSE event %q: %v", want, err)
+		case got := <-done:
+			if got != "event: "+want {
+				t.Fatalf("SSE event line = %q, want %q", got, "event: "+want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for %q SSE event", want)
+		}
 	}
 
-	done := make(chan string, 1)
-	go func() {
-		evLine, _ := reader.ReadString('\n')
-		done <- strings.TrimSpace(evLine)
-	}()
-
-	select {
-	case got := <-done:
-		if got != "event: close-tab" {
-			t.Fatalf("SSE event line = %q, want %q", got, "event: close-tab")
+	for _, eventName := range []string{"close-tab", "reopen-tab", "open-about", "open-updates"} {
+		if !bridge.Send(eventName) {
+			t.Fatalf("Send(%q) with connected client = false, want true", eventName)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for close-tab SSE event")
+		readEvent(eventName)
+	}
+}
+
+func TestDesktopBootstrapJS(t *testing.T) {
+	js := desktopBootstrapJS("darwin")
+	wantSnippets := []string{
+		`window.__MYAAW_DESKTOP__ = true`,
+		`window.__MYAAW_PLATFORM__ = "darwin"`,
+		`new EventSource("/_desktop/events")`,
+		`es.addEventListener('close-tab'`,
+		`new CustomEvent('myaaw:close-tab',{cancelable:true})`,
+		`fetch("/_desktop/hide-window"`,
+		`es.addEventListener('reopen-tab'`,
+		`window.dispatchEvent(new CustomEvent('myaaw:reopen-tab'))`,
+		`es.addEventListener('open-about'`,
+		`window.dispatchEvent(new CustomEvent('myaaw:open-about'))`,
+		`es.addEventListener('open-updates'`,
+		`window.dispatchEvent(new CustomEvent('myaaw:open-updates'))`,
+	}
+	for _, snippet := range wantSnippets {
+		if !strings.Contains(js, snippet) {
+			t.Errorf("desktopBootstrapJS missing %q\ngot: %s", snippet, js)
+		}
 	}
 }

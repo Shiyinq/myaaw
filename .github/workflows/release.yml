@@ -189,12 +189,15 @@ jobs:
         if: matrix.goos == 'darwin'
         env:
           VERSION: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
           GOARCH: ${{ matrix.goarch }}
           MACOS_CERT_IDENTITY: ${{ secrets.MACOS_CERT_IDENTITY }}
         run: bash desktop/scripts/package-macos.sh --dmg
 
       - name: Package Windows Desktop (.exe & NSIS setup)
         if: matrix.goos == 'windows'
+        env:
+          COMMIT: ${{ github.sha }}
         shell: pwsh
         run: |
           $nsis = (Get-Command makensis -ErrorAction SilentlyContinue)?.Source
@@ -210,6 +213,7 @@ jobs:
         if: matrix.goos == 'linux'
         env:
           VERSION: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
           GOARCH: ${{ matrix.goarch }}
         run: bash desktop/scripts/package-linux.sh
 

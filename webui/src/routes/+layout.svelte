@@ -2,7 +2,7 @@
 	import '../app.css';
 	// KaTeX ships its own layout for the math markup that Markdown renders.
 	import 'katex/dist/katex.min.css';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -28,6 +28,7 @@
 
 	import ReloadPrompt from '$lib/components/ReloadPrompt.svelte';
 	import OverlayScrollbar from '$lib/components/common/OverlayScrollbar.svelte';
+	import AboutDialog from '$lib/components/app/AboutDialog.svelte';
 	import { modeForTheme } from '$lib/theme';
 	import { isDesktopApp } from '$lib/constants/api';
 	import { documentDescription, documentTitle } from '$lib/utils/pageTitle';
@@ -65,6 +66,8 @@
 	let mounted = $state(false);
 	let bootRetrying = $state(false);
 	let connectionStatus = $state<'offline' | 'restored' | null>(null);
+	let desktopAboutOpen = $state(false);
+	let desktopAboutAutoCheck = $state(false);
 
 	let badgeTimer: number | undefined;
 	let bootRetryTimer: number | undefined;
@@ -159,6 +162,37 @@
 	});
 
 	let desktopApp = $derived(Boolean(data?.desktop) || isDesktopApp());
+
+	$effect(() => {
+		if (!desktopAboutOpen && desktopAboutAutoCheck) {
+			desktopAboutAutoCheck = false;
+		}
+	});
+
+	$effect(() => {
+		if (!desktopApp) return;
+		const onOpenAbout = () => {
+			desktopAboutAutoCheck = false;
+			desktopAboutOpen = true;
+		};
+		const onOpenUpdates = () => {
+			if (desktopAboutOpen && desktopAboutAutoCheck) {
+				desktopAboutAutoCheck = false;
+				void tick().then(() => {
+					desktopAboutAutoCheck = true;
+				});
+			} else {
+				desktopAboutAutoCheck = true;
+				desktopAboutOpen = true;
+			}
+		};
+		window.addEventListener('myaaw:open-about', onOpenAbout);
+		window.addEventListener('myaaw:open-updates', onOpenUpdates);
+		return () => {
+			window.removeEventListener('myaaw:open-about', onOpenAbout);
+			window.removeEventListener('myaaw:open-updates', onOpenUpdates);
+		};
+	});
 
 	let isPublicPage = $derived(
 		(!desktopApp && page.url.pathname === '/') ||
@@ -286,3 +320,7 @@
 		<OverlayScrollbar />
 	{/if}
 </div>
+
+{#if desktopApp}
+	<AboutDialog bind:open={desktopAboutOpen} autoCheck={desktopAboutAutoCheck} />
+{/if}

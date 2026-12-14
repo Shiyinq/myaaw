@@ -21,8 +21,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// Version is set at build time via -ldflags "-X main.Version=...".
+// Version and Commit are set at build time via -ldflags "-X main.Version=... -X main.Commit=...".
 var Version = "dev"
+var Commit = ""
 
 // listenDesktopLoopback binds a deterministic loopback port so the desktop
 // WebView keeps a stable origin (preserving HttpOnly refresh cookies and
@@ -65,6 +66,8 @@ func formatDesktopDeviceName(raw string) string {
 }
 
 func main() {
+	cleanupStaleUpdateFiles()
+
 	ln, err := listenDesktopLoopback()
 	if err != nil {
 		log.Fatalf("failed to bind local desktop server: %v", err)
@@ -98,6 +101,20 @@ func main() {
 	}
 
 	bridge := newDesktopBridge()
+	openDesktopModal := func(eventName string) {
+		showMainWindow()
+		bridge.Send(eventName)
+	}
+	updater := newDesktopUpdater(desktopUpdaterOptions{
+		Version: Version,
+		Commit:  Commit,
+		QuitFunc: func() {
+			quitting.Store(true)
+			if app != nil {
+				app.Quit()
+			}
+		},
+	})
 	handler = withOpenExternal(handler, localOrigin, func(target string) error {
 		if app == nil {
 			return errors.New("desktop app is not ready")
@@ -105,6 +122,7 @@ func main() {
 		return app.Browser.OpenURL(target)
 	})
 	handler = withDesktopBridge(handler, localOrigin, bridge, hideMainWindow)
+	handler = withDesktopUpdater(handler, localOrigin, updater)
 
 	httpServer := &http.Server{
 		Handler:           handler,
@@ -117,6 +135,7 @@ func main() {
 	}()
 	defer func() {
 		bridge.Close()
+		updater.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(ctx)
@@ -167,7 +186,24 @@ func main() {
 	// and the window hides only when no tab or modal handles the event.
 	appMenu := app.NewMenu()
 	if runtime.GOOS == "darwin" {
-		appMenu.AddRole(application.AppMenu)
+		myaawMenu := appMenu.AddSubmenu("Myaaw")
+		myaawMenu.Add("About Myaaw").OnClick(func(_ *application.Context) {
+			openDesktopModal("open-about")
+		})
+		myaawMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
+			openDesktopModal("open-updates")
+		})
+		myaawMenu.AddSeparator()
+		myaawMenu.AddRole(application.Hide)
+		myaawMenu.AddRole(application.HideOthers)
+		myaawMenu.AddRole(application.UnHide)
+		myaawMenu.AddSeparator()
+		myaawMenu.Add("Quit Myaaw").
+			SetAccelerator("CmdOrCtrl+q").
+			OnClick(func(_ *application.Context) {
+				quitting.Store(true)
+				app.Quit()
+			})
 	}
 	fileMenu := appMenu.AddSubmenu("File")
 	fileMenu.Add("Close Tab").
@@ -195,6 +231,14 @@ func main() {
 		windowMenu := appMenu.AddSubmenu("Window")
 		windowMenu.AddRole(application.Minimise)
 		windowMenu.AddRole(application.Zoom)
+
+		helpMenu := appMenu.AddSubmenu("Help")
+		helpMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
+			openDesktopModal("open-updates")
+		})
+		helpMenu.Add("About Myaaw").OnClick(func(_ *application.Context) {
+			openDesktopModal("open-about")
+		})
 	}
 	app.Menu.Set(appMenu)
 
@@ -241,6 +285,9 @@ func main() {
 	})
 	trayMenu.Add("Hide Window").OnClick(func(_ *application.Context) {
 		hideMainWindow()
+	})
+	trayMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
+		openDesktopModal("open-updates")
 	})
 	trayMenu.AddSeparator()
 	trayMenu.Add("Quit").OnClick(func(_ *application.Context) {

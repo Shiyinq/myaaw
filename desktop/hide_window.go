@@ -12,18 +12,19 @@ const (
 	// window when Cmd/Ctrl+W is pressed with no closable file/diff tab active.
 	hideWindowPath = "/_desktop/hide-window"
 
-	// desktopEventsPath streams native menu shortcut events (close-tab,
-	// reopen-tab) to the desktop WebView over same-origin SSE. Wails v3's
-	// WebviewWindow.ExecJS queues into pendingJS unless /wails/runtime.js is
-	// loaded, which does not happen when the window loads our local loopback
-	// HTTP server directly.
+	// desktopEventsPath streams native menu events (close-tab, reopen-tab,
+	// open-about, open-updates) to the desktop WebView over same-origin SSE.
+	// Wails v3's WebviewWindow.ExecJS queues into pendingJS unless
+	// /wails/runtime.js is loaded, which does not happen when the window loads
+	// our local loopback HTTP server directly.
 	desktopEventsPath = "/_desktop/events"
 )
 
 // desktopBootstrapJS returns the WKUserScript/init JS injected into every page
 // loaded by the desktop WebView. It marks the environment as desktop and opens
-// a same-origin EventSource to desktopEventsPath so native Cmd/Ctrl+W and
-// Cmd/Ctrl+Shift+T menu accelerators reach the dashboard reliably.
+// a same-origin EventSource to desktopEventsPath so native menu accelerators
+// and actions (close-tab, reopen-tab, open-about, open-updates) reach the
+// dashboard reliably.
 func desktopBootstrapJS(goos string) string {
 	return fmt.Sprintf(
 		`window.__MYAAW_DESKTOP__ = true; window.__MYAAW_PLATFORM__ = %q;`+
@@ -41,6 +42,12 @@ func desktopBootstrapJS(goos string) string {
 			`});`+
 			`es.addEventListener('reopen-tab',function(){`+
 			`window.dispatchEvent(new CustomEvent('myaaw:reopen-tab'));`+
+			`});`+
+			`es.addEventListener('open-about',function(){`+
+			`window.dispatchEvent(new CustomEvent('myaaw:open-about'));`+
+			`});`+
+			`es.addEventListener('open-updates',function(){`+
+			`window.dispatchEvent(new CustomEvent('myaaw:open-updates'));`+
 			`});`+
 			`}catch(_){}`+
 			`})();`,
@@ -140,6 +147,10 @@ func serveDesktopEvents(w http.ResponseWriter, r *http.Request, localOrigin stri
 		return
 	}
 	if origin := r.Header.Get("Origin"); origin != "" && origin != localOrigin {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if ref := r.Header.Get("Referer"); ref != "" && ref != localOrigin && !strings.HasPrefix(ref, localOrigin+"/") {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
