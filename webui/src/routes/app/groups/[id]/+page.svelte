@@ -370,19 +370,33 @@
 	});
 
 	// Right panel state: unified between Group Inspector ('info' | 'attachments') and Project ('project').
+	// Right sidebar docks at `lg` (1024px). Slightly above that (1120px),
+	// having both sidebars open starts squeezing the chat transcript, so we
+	// smoothly slide it closed just like a manual hide (zero flash).
+	const RIGHT_DOCK_WIDTH = 1024;
+	const RIGHT_DOCK_QUERY = '(min-width: 1024px)';
+	const RIGHT_AUTO_HIDE_WIDTH = 1120;
+	const RIGHT_AUTO_HIDE_QUERY = '(min-width: 1120px)';
 	function readInspectorState(id: string): {
 		panel: ChatRightPanelKind | null;
 		tab: 'members' | 'attachments' | 'settings';
+		autoHiddenPanel: ChatRightPanelKind | null;
 	} {
 		const saved = readRightPanel(id);
-		if (!saved) return { panel: null, tab: 'members' };
-		// A closed sidebar must restore as closed, regardless of which panel was last active.
-		return { panel: saved.o ? saved.t : null, tab: saved.g ?? 'members' };
+		if (!saved) return { panel: null, tab: 'members', autoHiddenPanel: null };
+		const canAutoOpen = browser && window.innerWidth >= RIGHT_AUTO_HIDE_WIDTH;
+		// A closed sidebar must restore as closed, and cramped windows start closed.
+		return {
+			panel: canAutoOpen && saved.o ? saved.t : null,
+			tab: saved.g ?? 'members',
+			autoHiddenPanel: !canAutoOpen && saved.o ? saved.t : null
+		};
 	}
 	const initialInspector = readInspectorState(initialGroupId);
 	let activeRightPanel = $state<ChatRightPanelKind | null>(initialInspector.panel);
 	let inspectorTab = $state<'members' | 'attachments' | 'settings'>(initialInspector.tab);
 	let inspectorGroupId = initialGroupId;
+	let autoHiddenRightPanel: ChatRightPanelKind | null = initialInspector.autoHiddenPanel;
 	// Restoring another group's sidebar must not animate the width like an open/close.
 	let sidebarTransitionSuppressed = $state(false);
 	let suppressFrame = 0;
@@ -398,23 +412,50 @@
 	}
 	$effect(() => {
 		if (!browser) return;
-		const query = window.matchMedia('(min-width: 1024px)');
-		const onBreakpointChange = () => suppressSidebarTransition();
-		query.addEventListener('change', onBreakpointChange);
-		return () => query.removeEventListener('change', onBreakpointChange);
+		const dockQuery = window.matchMedia(RIGHT_DOCK_QUERY);
+		const onDockChange = () => suppressSidebarTransition();
+		dockQuery.addEventListener('change', onDockChange);
+
+		const autoHideQuery = window.matchMedia(RIGHT_AUTO_HIDE_QUERY);
+		const onAutoHideChange = () => {
+			if (!autoHideQuery.matches) {
+				if (activeRightPanel !== null) {
+					autoHiddenRightPanel = activeRightPanel;
+					activeRightPanel = null;
+				}
+			} else if (autoHiddenRightPanel !== null) {
+				const restored = autoHiddenRightPanel;
+				autoHiddenRightPanel = null;
+				activeRightPanel = restored;
+			}
+		};
+		autoHideQuery.addEventListener('change', onAutoHideChange);
+		return () => {
+			dockQuery.removeEventListener('change', onDockChange);
+			autoHideQuery.removeEventListener('change', onAutoHideChange);
+		};
 	});
 	$effect.pre(() => {
 		const id = page.params.id ?? '';
 		if (!id || id === inspectorGroupId) return;
 		inspectorGroupId = id;
 		const saved = readInspectorState(id);
+		autoHiddenRightPanel = saved.autoHiddenPanel;
 		suppressSidebarTransition();
 		activeRightPanel = saved.panel;
 		inspectorTab = saved.tab;
 	});
 	$effect(() => {
 		const id = page.params.id;
-		if (!browser || !id || id !== inspectorGroupId) return;
+		if (
+			!browser ||
+			window.innerWidth < RIGHT_DOCK_WIDTH ||
+			autoHiddenRightPanel !== null ||
+			!id ||
+			id !== inspectorGroupId
+		) {
+			return;
+		}
 		writeRightPanel(id, {
 			t: activeRightPanel ?? 'info',
 			o: activeRightPanel !== null,
@@ -460,7 +501,7 @@
 		untrack(() => {
 			project.setDirectory(wd, exists, git, scopeAgent, ctxId, { gitBranch: branch });
 			if (!wd && activeRightPanel === 'project') {
-				activeRightPanel = browser && window.innerWidth >= 1024 ? 'info' : null;
+				activeRightPanel = browser && window.innerWidth >= RIGHT_DOCK_WIDTH ? 'info' : null;
 			}
 		});
 	});
@@ -483,13 +524,14 @@
 	function showAttachmentInChat(item: GroupAttachment) {
 		previewAttachment = null;
 		project.selectChat();
-		if (browser && window.innerWidth < 1024 && activeRightPanel !== null) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH && activeRightPanel !== null) {
 			activeRightPanel = null;
 		}
 		void jumpToMessage(item.message_id);
 	}
 
 	function closeRightPanel() {
+		autoHiddenRightPanel = null;
 		activeRightPanel = null;
 		project.panelOpen = false;
 	}
@@ -499,6 +541,7 @@
 			project.dialogOpen = true;
 			return;
 		}
+		autoHiddenRightPanel = null;
 		if (activeRightPanel === 'project') {
 			closeRightPanel();
 			return;
@@ -508,6 +551,7 @@
 	}
 
 	function toggleAttachmentsPanel() {
+		autoHiddenRightPanel = null;
 		if (activeRightPanel === 'attachments') {
 			closeRightPanel();
 			return;
@@ -540,21 +584,21 @@
 
 	function openProjectFile(virtualPath: string) {
 		previewAttachment = null;
-		const mobile = browser && window.innerWidth < 1024;
+		const mobile = browser && window.innerWidth < RIGHT_DOCK_WIDTH;
 		project.openFile(virtualPath, mobile);
 		if (mobile) activeRightPanel = null;
 	}
 
 	function openProjectDiff(req: ProjectDiffTarget) {
 		previewAttachment = null;
-		const mobile = browser && window.innerWidth < 1024;
+		const mobile = browser && window.innerWidth < RIGHT_DOCK_WIDTH;
 		project.openDiff(req, mobile);
 		if (mobile) activeRightPanel = null;
 	}
 
 	function openProjectMultiDiff(req: ProjectMultiDiffTarget) {
 		previewAttachment = null;
-		const mobile = browser && window.innerWidth < 1024;
+		const mobile = browser && window.innerWidth < RIGHT_DOCK_WIDTH;
 		project.openMultiDiff(req, mobile);
 		if (mobile) activeRightPanel = null;
 	}
@@ -699,13 +743,13 @@
 	/** Reviews the workspace changes a group turn produced. */
 	function reviewFileChanges() {
 		openProjectMultiDiff({ scope: 'all' });
-		if (!browser || window.innerWidth >= 1024) openProjectPanel();
+		if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) openProjectPanel();
 	}
 
 	/** Opens one file a group turn changed in the diff viewer. */
 	function openFileChange(change: FileChange) {
 		openProjectDiff({ path: change.path, untracked: change.kind === 'added' });
-		if (!browser || window.innerWidth >= 1024) openProjectPanel();
+		if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) openProjectPanel();
 	}
 
 	/** Restores files a group turn changed to their pre-turn content. */
@@ -738,7 +782,7 @@
 
 	function toggleProjectTerminal() {
 		previewAttachment = null;
-		const mobile = browser && window.innerWidth < 1024;
+		const mobile = browser && window.innerWidth < RIGHT_DOCK_WIDTH;
 		project.toggleTerminal();
 		if (mobile) activeRightPanel = null;
 	}
@@ -843,6 +887,7 @@
 	}
 
 	function toggleInspector() {
+		autoHiddenRightPanel = null;
 		if (activeRightPanel === 'info') {
 			closeRightPanel();
 			return;

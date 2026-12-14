@@ -833,12 +833,40 @@
 			});
 		});
 	}
+	// Right sidebar docks at `lg` (1024px). Slightly above that (1120px),
+	// having both left and right sidebars open starts squeezing the chat
+	// transcript, so we smoothly slide the right sidebar closed just like a
+	// manual hide — without changing `position: relative` or suppressing the
+	// width transition (zero flash).
+	const RIGHT_DOCK_WIDTH = 1024;
+	const RIGHT_DOCK_QUERY = '(min-width: 1024px)';
+	const RIGHT_AUTO_HIDE_WIDTH = 1120;
+	const RIGHT_AUTO_HIDE_QUERY = '(min-width: 1120px)';
+	let autoHiddenRightByResize = false;
+
 	$effect(() => {
 		if (!browser) return;
-		const query = window.matchMedia('(min-width: 1024px)');
-		const onBreakpointChange = () => suppressSidebarTransition();
-		query.addEventListener('change', onBreakpointChange);
-		return () => query.removeEventListener('change', onBreakpointChange);
+		const dockQuery = window.matchMedia(RIGHT_DOCK_QUERY);
+		const onDockChange = () => suppressSidebarTransition();
+		dockQuery.addEventListener('change', onDockChange);
+
+		const autoHideQuery = window.matchMedia(RIGHT_AUTO_HIDE_QUERY);
+		const onAutoHideChange = () => {
+			if (!autoHideQuery.matches) {
+				if (historyOpen) {
+					autoHiddenRightByResize = true;
+					historyOpen = false;
+				}
+			} else if (autoHiddenRightByResize) {
+				autoHiddenRightByResize = false;
+				historyOpen = true;
+			}
+		};
+		autoHideQuery.addEventListener('change', onAutoHideChange);
+		return () => {
+			dockQuery.removeEventListener('change', onDockChange);
+			autoHideQuery.removeEventListener('change', onAutoHideChange);
+		};
 	});
 	let searchBox = $state<HTMLInputElement | null>(null);
 
@@ -858,7 +886,7 @@
 	 * never touched keeps the sidebar closed when it is opened again.
 	 */
 	function persistPanelState() {
-		if (!browser || window.innerWidth < 1024) return;
+		if (!browser || window.innerWidth < RIGHT_DOCK_WIDTH) return;
 		const id = conversationId;
 		panelSettledKey = `${agent ?? ''}:${id}`;
 		writeRightPanel(id, { t: rightTab, o: historyOpen, s: studioHistoryTab });
@@ -1201,7 +1229,7 @@
 			// the sidebar while the target chat loads.
 			if (detail.working_dir) {
 				showProjectSidebar();
-			} else if (!browser || window.innerWidth >= 1024) {
+			} else if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) {
 				rightTab = 'info';
 				historyOpen = true;
 				persistPanelState();
@@ -1214,20 +1242,20 @@
 				historyOpen &&
 				detail.working_dir &&
 				project.panelOpen &&
-				(!browser || window.innerWidth >= 1024)
+				(!browser || window.innerWidth >= RIGHT_DOCK_WIDTH)
 			) {
 				rightTab = 'project';
 				historyOpen = true;
 			} else if (rightTab === 'project' && (!detail.working_dir || !project.panelOpen)) {
 				rightTab = 'info';
-				if (browser && window.innerWidth < 1024) historyOpen = false;
+				if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) historyOpen = false;
 			}
 			panelSettledKey = panelKey;
 		}
 		// A project panel cannot survive a conversation that has no attached folder.
 		if (rightTab === 'project' && !detail.working_dir) {
 			rightTab = 'info';
-			if (browser && window.innerWidth < 1024) historyOpen = false;
+			if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) historyOpen = false;
 			panelSettledKey = panelKey;
 		}
 		const title = detail.title ?? '';
@@ -1885,7 +1913,8 @@
 		if (!previous || previous === currentAgent) return;
 
 		untrack(() => {
-			if (!browser || window.innerWidth < 1024) return;
+			autoHiddenRightByResize = false;
+			if (!browser || window.innerWidth < RIGHT_DOCK_WIDTH) return;
 			rightTab = 'info';
 			historyOpen = false;
 			pendingProjectSidebarSwap = false;
@@ -1980,7 +2009,8 @@
 
 		// Restore this conversation's own panel before the transcript loads; the
 		// heuristic in `applyTranscript` is skipped when this hits.
-		if (browser && window.innerWidth >= 1024) {
+		autoHiddenRightByResize = false;
+		if (browser && window.innerWidth >= RIGHT_DOCK_WIDTH) {
 			suppressSidebarTransition();
 			if (pendingProjectSidebarSwap) {
 				// The reader clicked a chat in the right sidebar; keep the panel open and
@@ -1991,7 +2021,9 @@
 				const saved = readRightPanel(currentConversation);
 				if (saved) {
 					rightTab = saved.t;
-					historyOpen = saved.o;
+					const canAutoOpen = window.innerWidth >= RIGHT_AUTO_HIDE_WIDTH;
+					historyOpen = canAutoOpen ? saved.o : false;
+					autoHiddenRightByResize = !canAutoOpen && saved.o;
 					studioHistoryTab = saved.s ?? 'history';
 					panelSettledKey = key;
 				} else {
@@ -3520,7 +3552,7 @@
 			proj.latest_conversation_id,
 			{ openPanelIfFresh: true, focusChat: true, gitBranch: proj.git_branch }
 		);
-		if (browser && window.innerWidth < 1024) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 			closeSidePanel();
 		} else {
 			showProjectSidebar();
@@ -3619,6 +3651,7 @@
 			project.dialogOpen = true;
 			return;
 		}
+		autoHiddenRightByResize = false;
 		if (activeRightPanel === kind) {
 			historyOpen = false;
 			project.panelOpen = false;
@@ -3633,7 +3666,8 @@
 
 	function showProjectSidebar() {
 		if (!agent || !project.workingDir) return;
-		if (!browser || window.innerWidth >= 1024) {
+		if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) {
+			autoHiddenRightByResize = false;
 			rightTab = 'project';
 			historyOpen = true;
 			project.panelOpen = true;
@@ -3647,6 +3681,7 @@
 
 	/** Closes whichever right-panel surface is currently open. */
 	function closeSidePanel() {
+		autoHiddenRightByResize = false;
 		historyOpen = false;
 		project.panelOpen = false;
 		persistPanelState();
@@ -3655,7 +3690,7 @@
 	function openConversation(id: string) {
 		focusContextPath = '';
 		previewAttachment = null;
-		if (browser && window.innerWidth < 1024) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 			closeSidePanel();
 		}
 		if (id !== conversationId) void goto(`${chatBase}/${id}`);
@@ -3667,14 +3702,14 @@
 		previewAttachment = null;
 		if (id === conversationId) {
 			if (project.workingDir) {
-				if (browser && window.innerWidth < 1024) closeSidePanel();
+				if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 				else showProjectSidebar();
-			} else if (browser && window.innerWidth < 1024) {
+			} else if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 				closeSidePanel();
 			}
 			return;
 		}
-		if (browser && window.innerWidth < 1024) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 			closeSidePanel();
 		} else {
 			pendingProjectSidebarSwap = true;
@@ -3737,19 +3772,19 @@
 	function openProjectFile(virtualPath: string) {
 		previewAttachment = null;
 		focusContextPath = '';
-		project.openFile(virtualPath, Boolean(browser && window.innerWidth < 1024));
+		project.openFile(virtualPath, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
 	}
 
 	function openProjectDiff(req: Parameters<typeof project.openDiff>[0]) {
 		previewAttachment = null;
 		focusContextPath = '';
-		project.openDiff(req, Boolean(browser && window.innerWidth < 1024));
+		project.openDiff(req, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
 	}
 
 	function openProjectMultiDiff(req: Parameters<typeof project.openMultiDiff>[0]) {
 		previewAttachment = null;
 		focusContextPath = '';
-		project.openMultiDiff(req, Boolean(browser && window.innerWidth < 1024));
+		project.openMultiDiff(req, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
 	}
 
 	function closeProjectTab(id: string) {
@@ -3893,8 +3928,11 @@
 	function reviewTurnFileChanges() {
 		previewAttachment = null;
 		focusContextPath = '';
-		project.openMultiDiff({ scope: 'all' }, Boolean(browser && window.innerWidth < 1024));
-		if (!browser || window.innerWidth >= 1024) showProjectSidebar();
+		project.openMultiDiff(
+			{ scope: 'all' },
+			Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH)
+		);
+		if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) showProjectSidebar();
 	}
 
 	/** Opens one file a turn changed in the diff viewer. */
@@ -3903,9 +3941,9 @@
 		focusContextPath = '';
 		project.openDiff(
 			{ path: change.path, untracked: change.kind === 'added' },
-			Boolean(browser && window.innerWidth < 1024)
+			Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH)
 		);
-		if (!browser || window.innerWidth >= 1024) showProjectSidebar();
+		if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) showProjectSidebar();
 	}
 
 	/** Restores files changed by a turn to their pre-turn content. */
@@ -3939,7 +3977,7 @@
 		previewAttachment = null;
 		focusContextPath = '';
 		project.toggleTerminal();
-		if (browser && window.innerWidth < 1024 && project.showingTerminal) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH && project.showingTerminal) {
 			project.panelOpen = false;
 		}
 	}
@@ -3955,9 +3993,9 @@
 	/** Opens one file in the shared preview pane. */
 	function openAttachment(item: ConversationAttachment) {
 		previewAttachment = item;
-		// On phones the right panel is a drawer over the column; close it so the
+		// Below xl the right panel is a drawer over the column; close it so the
 		// preview pane is what the reader sees.
-		if (browser && window.innerWidth < 1024) closeSidePanel();
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 	}
 
 	/**
@@ -3967,8 +4005,8 @@
 	 */
 	async function showAttachmentInChat(item: ConversationAttachment) {
 		previewAttachment = null;
-		// The panel may stay open on a wide screen; a phone drawer would cover the row.
-		if (browser && window.innerWidth < 1024) closeSidePanel();
+		// The panel may stay open on a wide screen; an overlay drawer would cover the row.
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 		await tick();
 		await revealMessage(item.message_index);
 	}
@@ -6629,7 +6667,7 @@
 							onClose={closeSidePanel}
 							onOpenContext={(path) => {
 								focusContextPath = path;
-								if (browser && window.innerWidth < 1024) closeSidePanel();
+								if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 							}}
 						/>
 					{:else if botsMode}
@@ -6651,7 +6689,7 @@
 							onClose={closeSidePanel}
 							onOpenContext={(path) => {
 								focusContextPath = path;
-								if (browser && window.innerWidth < 1024) closeSidePanel();
+								if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 							}}
 						/>
 					{:else}
