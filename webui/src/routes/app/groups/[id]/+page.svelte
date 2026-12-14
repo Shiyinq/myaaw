@@ -16,8 +16,10 @@
 		FileCode2,
 		FileText,
 		Folder,
+		FolderGit2,
+		FolderOpen,
 		Loader2,
-		PanelRight,
+		Paperclip,
 		Play,
 		Quote,
 		Reply,
@@ -2496,23 +2498,66 @@
 
 <TopBarActions id="group-chat">
 	{#if group}
-		<Button
-			variant={inspectorOpen ? 'secondary' : 'ghost'}
-			size="icon-sm"
-			class={[
-				'rounded-full lg:hidden',
-				!inspectorOpen && 'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
-			]}
-			onclick={toggleInspector}
-			title={`${inspectorOpen ? t('myaaw.groups.hide_inspector') : t('myaaw.groups.show_inspector')} (${formatShortcut('mod+shift+h')})`}
-			aria-label={inspectorOpen
-				? t('myaaw.groups.hide_inspector')
-				: t('myaaw.groups.show_inspector')}
-			aria-pressed={inspectorOpen}
-			aria-keyshortcuts="Control+Shift+H Meta+Shift+H"
-		>
-			<PanelRight class="h-4 w-4" />
-		</Button>
+		<!-- Desktop moves these actions to the vertical right Activity Bar; phones & tablets keep them in the top bar. -->
+		<div class="flex items-center gap-1 lg:hidden">
+			<Button
+				variant={activeRightPanel === 'info' ? 'secondary' : 'ghost'}
+				size="icon-sm"
+				class={[
+					'rounded-full',
+					activeRightPanel !== 'info' &&
+						'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
+				]}
+				onclick={toggleInspector}
+				title={`${activeRightPanel === 'info' ? t('myaaw.groups.hide_inspector') : t('myaaw.groups.show_inspector')} (${formatShortcut('mod+shift+h')})`}
+				aria-label={activeRightPanel === 'info'
+					? t('myaaw.groups.hide_inspector')
+					: t('myaaw.groups.show_inspector')}
+				aria-pressed={activeRightPanel === 'info'}
+				aria-keyshortcuts="Control+Shift+H Meta+Shift+H"
+			>
+				<Users class="h-4 w-4" />
+			</Button>
+			{#if workspaceAgent}
+				<Button
+					variant={activeRightPanel === 'project' ? 'secondary' : 'ghost'}
+					size="icon-sm"
+					class={[
+						'relative rounded-full',
+						activeRightPanel !== 'project' &&
+							'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
+					]}
+					onclick={openProjectPanel}
+					title={project.workingDir
+						? `${t('myaaw.workspace.tab_project')}: ${project.workingDir}`
+						: t('myaaw.workspace.attach_tooltip')}
+					aria-label={t('myaaw.workspace.tab_project')}
+					aria-pressed={activeRightPanel === 'project'}
+				>
+					{#if project.hasGit}
+						<FolderGit2 class={cn('h-4 w-4', project.workingDir && 'text-primary')} />
+					{:else}
+						<FolderOpen class={cn('h-4 w-4', project.workingDir && 'text-primary')} />
+					{/if}
+				</Button>
+			{/if}
+			<Button
+				variant={activeRightPanel === 'attachments' ? 'secondary' : 'ghost'}
+				size="icon-sm"
+				class={[
+					'rounded-full',
+					activeRightPanel !== 'attachments' &&
+						'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
+				]}
+				onclick={toggleAttachmentsPanel}
+				title={`${t('myaaw.chat.attachments_open')} (${formatShortcut('mod+shift+a')})`}
+				aria-label={t('myaaw.chat.attachments_open')}
+				aria-keyshortcuts="Control+Shift+A Meta+Shift+A"
+				aria-pressed={activeRightPanel === 'attachments'}
+			>
+				<Paperclip class="h-4 w-4" />
+			</Button>
+		</div>
 	{/if}
 </TopBarActions>
 
@@ -3600,10 +3645,10 @@
 		<aside
 			inert={!inspectorOpen}
 			class={[
-				'fixed inset-y-0 right-0 z-50 flex w-80 max-w-[85vw] shrink-0 flex-col overflow-hidden border-l bg-card shadow-xl frost-drawer transition-transform duration-200 ease-out lg:static lg:z-auto lg:h-full lg:max-w-none lg:translate-x-0 lg:shadow-none',
+				'fixed inset-y-0 right-0 z-50 flex w-full shrink-0 flex-col overflow-hidden border-l bg-card sm:w-88 sm:max-w-[85vw] sm:shadow-xl lg:static lg:z-auto lg:h-full lg:max-w-none lg:translate-x-0 lg:shadow-none frost-drawer',
 				sidebarTransitionSuppressed
-					? 'lg:transition-none'
-					: 'lg:transition-[width] lg:duration-200',
+					? 'transition-none'
+					: 'transition-transform duration-200 ease-out lg:transition-[width] lg:duration-200',
 				inspectorOpen
 					? activeRightPanel === 'project'
 						? 'translate-x-0 lg:w-68'

@@ -6480,22 +6480,23 @@
 				class="fixed inset-0 z-40 bg-black/40 lg:hidden"
 				aria-label={t('myaaw.focus.panel_close')}
 				onclick={closeSidePanel}
+				transition:fade={{ duration: 150 }}
 			></button>
 		{/if}
 		<aside
 			inert={!rightSidebarOpen}
 			class={[
-				'fixed inset-y-0 right-0 z-50 w-full flex-col overflow-hidden border-l bg-card sm:w-88 sm:max-w-[85vw] sm:shadow-xl lg:relative lg:z-40 lg:h-full lg:max-w-none lg:shadow-none frost-drawer',
+				'fixed inset-y-0 right-0 z-50 flex w-full shrink-0 flex-col overflow-hidden border-l bg-card sm:w-88 sm:max-w-[85vw] sm:shadow-xl lg:relative lg:z-40 lg:h-full lg:max-w-none lg:translate-x-0 lg:shadow-none frost-drawer',
 				sidebarTransitionSuppressed
-					? 'lg:transition-none'
-					: 'lg:transition-[width] lg:duration-200',
+					? 'transition-none'
+					: 'transition-transform duration-200 ease-out lg:transition-[width] lg:duration-200',
 				rightSidebarOpen
 					? activeRightPanel === 'project' || activeRightPanel === 'attachments'
-						? 'flex lg:w-68'
+						? 'translate-x-0 lg:w-68'
 						: botsMode || focusMode
-							? 'flex lg:w-88'
-							: 'flex lg:w-80'
-					: 'hidden lg:flex lg:w-0 lg:border-l-0'
+							? 'translate-x-0 lg:w-88'
+							: 'translate-x-0 lg:w-80'
+					: 'pointer-events-none translate-x-full lg:pointer-events-auto lg:w-0 lg:border-l-0'
 			]}
 		>
 			<div
