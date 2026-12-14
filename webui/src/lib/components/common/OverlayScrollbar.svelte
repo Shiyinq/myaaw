@@ -6,8 +6,33 @@
 	const CORNER_GAP = 10;
 	const MIN_THUMB = 32;
 	const IDLE_HIDE_MS = 900;
-	const CLEANUP_MS = 240;
+	const CLEANUP_MS = 220;
 	const EDGE_REVEAL_PX = 16;
+	const HOVER_THROTTLE_MS = 100;
+
+	const LAYOUT_TRANSITION_PROPS = new Set([
+		'width',
+		'max-width',
+		'min-width',
+		'height',
+		'max-height',
+		'transform',
+		'translate',
+		'left',
+		'right',
+		'flex-basis',
+		'margin-left',
+		'margin-right',
+		'padding-left',
+		'padding-right'
+	]);
+
+	interface VisibleRect {
+		top: number;
+		left: number;
+		right: number;
+		bottom: number;
+	}
 
 	interface AxisMetrics {
 		trackX: number;
@@ -21,6 +46,12 @@
 	interface ScrollbarEntry {
 		id: number;
 		el: Element;
+		root: boolean;
+		canY: boolean;
+		canX: boolean;
+		rect: VisibleRect;
+		observedW: number;
+		observedH: number;
 		shown: boolean;
 		v: AxisMetrics | null;
 		h: AxisMetrics | null;
@@ -55,10 +86,13 @@
 	const entries = new Map<Element, ScrollbarEntry>();
 	let nextId = 1;
 	let flushRaf = 0;
-	let hoverRaf = 0;
+	let hoverTimer: number | undefined;
+	let lastHoverCheckAt = 0;
 	let pendingHover: { clientX: number; clientY: number; target: Element } | null = null;
 	let drag: DragState | null = null;
 	let mounted = false;
+	let resizeObserver: ResizeObserver | null = null;
+	let observedElements = new Set<Element>();
 
 	function isRootScrollElement(el: Element): boolean {
 		return (
@@ -85,7 +119,7 @@
 		}
 		if (
 			el.closest(
-				'[data-desktop-sidebar], [data-mini-rail], [data-no-scrollbar], [data-overlay-scrollbar-layer]'
+				'[data-desktop-sidebar], [data-mini-rail], [data-no-scrollbar], [data-overlay-scrollbar-layer], [inert]'
 			)
 		) {
 			return true;
@@ -101,16 +135,17 @@
 		return false;
 	}
 
-	function getVisibleRect(
-		el: Element
-	): { top: number; left: number; right: number; bottom: number } | null {
-		if (isRootScrollElement(el)) {
+	function measureVisibleRect(
+		el: Element,
+		root: boolean,
+		cs: CSSStyleDeclaration
+	): VisibleRect | null {
+		if (root) {
 			return { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
 		}
 		const r = el.getBoundingClientRect();
 		if (r.width <= 0 || r.height <= 0) return null;
 
-		const cs = getComputedStyle(el);
 		let top = r.top + (parseFloat(cs.borderTopWidth) || 0);
 		let left = r.left + (parseFloat(cs.borderLeftWidth) || 0);
 		let right = r.right - (parseFloat(cs.borderRightWidth) || 0);
@@ -147,7 +182,14 @@
 		return { top, left, right, bottom };
 	}
 
-	function computeAxes(el: Element): { v: AxisMetrics | null; h: AxisMetrics | null } | null {
+	/**
+	 * Measure style + clipped rect ONCE when an entry is created (or on window resize).
+	 * Subsequent scroll frames read only scrollTop/scrollHeight/clientHeight with zero
+	 * getComputedStyle or ancestor walks.
+	 */
+	function measureEntryLayout(
+		el: Element
+	): { root: boolean; canY: boolean; canX: boolean; rect: VisibleRect } | null {
 		if (!el.isConnected || isScrollbarHidden(el)) return null;
 
 		const root = isRootScrollElement(el);
@@ -162,8 +204,9 @@
 		if (!hasOverflowY && !hasOverflowX) return null;
 
 		const cs = getComputedStyle(target);
-		const bodyCs = root && document.body ? getComputedStyle(document.body) : null;
+		if (cs.visibility === 'hidden' || cs.visibility === 'collapse') return null;
 
+		const bodyCs = root && document.body ? getComputedStyle(document.body) : null;
 		const canY =
 			hasOverflowY &&
 			(root
@@ -172,7 +215,6 @@
 					bodyCs?.overflowY !== 'hidden' &&
 					bodyCs?.overflowY !== 'clip'
 				: cs.overflowY === 'auto' || cs.overflowY === 'scroll' || cs.overflowY === 'overlay');
-
 		const canX =
 			hasOverflowX &&
 			(root
@@ -184,11 +226,32 @@
 
 		if (!canY && !canX) return null;
 
-		const rect = getVisibleRect(target);
+		const rect = measureVisibleRect(target, root, cs);
 		if (!rect) return null;
 
-		const scrollTop = root ? window.scrollY : target.scrollTop;
-		const scrollLeft = root ? window.scrollX : target.scrollLeft;
+		return { root, canY, canX, rect };
+	}
+
+	/**
+	 * Fast-path thumb update during active scrolling: zero getComputedStyle, zero
+	 * ancestor traversal, zero getBoundingClientRect.
+	 */
+	function computeAxesFast(
+		entry: ScrollbarEntry
+	): { v: AxisMetrics | null; h: AxisMetrics | null } | null {
+		const target = entry.root ? (document.scrollingElement ?? document.documentElement) : entry.el;
+		const scrollHeight = target.scrollHeight;
+		const scrollWidth = target.scrollWidth;
+		const clientHeight = entry.root ? window.innerHeight : target.clientHeight;
+		const clientWidth = entry.root ? window.innerWidth : target.clientWidth;
+
+		const canY = entry.canY && scrollHeight - clientHeight > 1;
+		const canX = entry.canX && scrollWidth - clientWidth > 1;
+		if (!canY && !canX) return null;
+
+		const { rect } = entry;
+		const scrollTop = entry.root ? window.scrollY : target.scrollTop;
+		const scrollLeft = entry.root ? window.scrollX : target.scrollLeft;
 
 		let v: AxisMetrics | null = null;
 		if (canY) {
@@ -201,12 +264,11 @@
 					Math.min(trackSize, (clientHeight / scrollHeight) * trackSize)
 				);
 				const progress = Math.max(0, Math.min(1, scrollTop / maxScroll));
-				const thumbOffset = progress * (trackSize - thumbSize);
 				v = {
 					trackX: rect.right,
 					trackY,
 					trackSize,
-					thumbOffset,
+					thumbOffset: progress * (trackSize - thumbSize),
 					thumbSize,
 					maxScroll
 				};
@@ -224,12 +286,11 @@
 					Math.min(trackSize, (clientWidth / scrollWidth) * trackSize)
 				);
 				const progress = Math.max(0, Math.min(1, scrollLeft / maxScroll));
-				const thumbOffset = progress * (trackSize - thumbSize);
 				h = {
 					trackX,
 					trackY: rect.bottom,
 					trackSize,
-					thumbOffset,
+					thumbOffset: progress * (trackSize - thumbSize),
 					thumbSize,
 					maxScroll
 				};
@@ -240,22 +301,113 @@
 		return { v, h };
 	}
 
-	function flushNow() {
-		flushRaf = 0;
+	function axisEqual(a: AxisMetrics | null, b: AxisMetrics | null): boolean {
+		if (a === b) return true;
+		if (!a || !b) return false;
+		return (
+			Math.abs(a.trackX - b.trackX) < 0.25 &&
+			Math.abs(a.trackY - b.trackY) < 0.25 &&
+			Math.abs(a.trackSize - b.trackSize) < 0.25 &&
+			Math.abs(a.thumbOffset - b.thumbOffset) < 0.25 &&
+			Math.abs(a.thumbSize - b.thumbSize) < 0.25 &&
+			a.maxScroll === b.maxScroll
+		);
+	}
+
+	function barsEqual(prev: RenderedBar[], next: RenderedBar[]): boolean {
+		if (prev.length !== next.length) return false;
+		for (let i = 0; i < prev.length; i++) {
+			const a = prev[i];
+			const b = next[i];
+			if (
+				a.id !== b.id ||
+				a.shown !== b.shown ||
+				a.hoveredAxis !== b.hoveredAxis ||
+				a.draggingAxis !== b.draggingAxis ||
+				!axisEqual(a.v, b.v) ||
+				!axisEqual(a.h, b.h)
+			) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	function observeElement(el: Element) {
+		if (!resizeObserver || observedElements.has(el) || isRootScrollElement(el)) return;
+		observedElements.add(el);
+		resizeObserver.observe(el);
+	}
+
+	function unobserveElement(el: Element) {
+		if (!resizeObserver || !observedElements.has(el)) return;
+		observedElements.delete(el);
+		resizeObserver.unobserve(el);
+	}
+
+	function clearEntryTimers(entry: ScrollbarEntry) {
+		if (entry.hideTimer !== undefined) {
+			window.clearTimeout(entry.hideTimer);
+			entry.hideTimer = undefined;
+		}
+		if (entry.cleanupTimer !== undefined) {
+			window.clearTimeout(entry.cleanupTimer);
+			entry.cleanupTimer = undefined;
+		}
+	}
+
+	function removeEntry(el: Element) {
+		const entry = entries.get(el);
+		if (!entry) return;
+		if (entry.draggingAxis) {
+			drag = null;
+		}
+		clearEntryTimers(entry);
+		unobserveElement(el);
+		entries.delete(el);
+	}
+
+	function dismissMatchingEntries(predicate: (el: Element) => boolean) {
+		if (entries.size === 0) return;
+		let removed = false;
+		for (const [el, entry] of entries) {
+			if (!entry.draggingAxis && predicate(el)) {
+				removeEntry(el);
+				removed = true;
+			}
+		}
+		if (removed) {
+			flushNow();
+		}
+	}
+
+	function flushNow(remeasureAll = false) {
+		if (flushRaf) {
+			window.cancelAnimationFrame(flushRaf);
+			flushRaf = 0;
+		}
 		const next: RenderedBar[] = [];
 		for (const [el, entry] of entries) {
 			if (!el.isConnected) {
-				clearEntryTimers(entry);
-				entries.delete(el);
+				removeEntry(el);
 				continue;
 			}
-			const axes = computeAxes(el);
-			if (!axes) {
-				if (entry.draggingAxis) {
-					drag = null;
+			if (remeasureAll) {
+				const layout = measureEntryLayout(el);
+				if (!layout) {
+					removeEntry(el);
+					continue;
 				}
-				clearEntryTimers(entry);
-				entries.delete(el);
+				entry.root = layout.root;
+				entry.canY = layout.canY;
+				entry.canX = layout.canX;
+				entry.rect = layout.rect;
+				entry.observedW = el.clientWidth;
+				entry.observedH = el.clientHeight;
+			}
+			const axes = computeAxesFast(entry);
+			if (!axes) {
+				removeEntry(el);
 				continue;
 			}
 			entry.v = axes.v;
@@ -270,23 +422,14 @@
 				draggingAxis: entry.draggingAxis
 			});
 		}
-		bars = next;
+		if (!barsEqual(bars, next)) {
+			bars = next;
+		}
 	}
 
 	function scheduleFlush() {
 		if (!flushRaf) {
-			flushRaf = window.requestAnimationFrame(flushNow);
-		}
-	}
-
-	function clearEntryTimers(entry: ScrollbarEntry) {
-		if (entry.hideTimer !== undefined) {
-			window.clearTimeout(entry.hideTimer);
-			entry.hideTimer = undefined;
-		}
-		if (entry.cleanupTimer !== undefined) {
-			window.clearTimeout(entry.cleanupTimer);
-			entry.cleanupTimer = undefined;
+			flushRaf = window.requestAnimationFrame(() => flushNow(false));
 		}
 	}
 
@@ -301,7 +444,7 @@
 			entry.cleanupTimer = window.setTimeout(() => {
 				entry.cleanupTimer = undefined;
 				if (!entry.shown && !entry.hoveredAxis && !entry.draggingAxis) {
-					entries.delete(entry.el);
+					removeEntry(entry.el);
 					scheduleFlush();
 				}
 			}, CLEANUP_MS);
@@ -309,23 +452,33 @@
 	}
 
 	function revealElement(el: Element) {
-		if (isScrollbarHidden(el)) return;
 		let entry = entries.get(el);
 		if (!entry) {
-			const axes = computeAxes(el);
-			if (!axes) return;
+			const layout = measureEntryLayout(el);
+			if (!layout) return;
 			entry = {
 				id: nextId++,
 				el,
+				root: layout.root,
+				canY: layout.canY,
+				canX: layout.canX,
+				rect: layout.rect,
+				observedW: el.clientWidth,
+				observedH: el.clientHeight,
 				shown: true,
-				v: axes.v,
-				h: axes.h,
+				v: null,
+				h: null,
 				hoveredAxis: null,
 				draggingAxis: null,
 				hideTimer: undefined,
 				cleanupTimer: undefined
 			};
+			const axes = computeAxesFast(entry);
+			if (!axes) return;
+			entry.v = axes.v;
+			entry.h = axes.h;
 			entries.set(el, entry);
+			observeElement(el);
 		} else {
 			entry.shown = true;
 		}
@@ -334,16 +487,20 @@
 	}
 
 	function clearAll() {
-		for (const entry of entries.values()) {
-			clearEntryTimers(entry);
+		for (const el of Array.from(entries.keys())) {
+			removeEntry(el);
 		}
-		entries.clear();
 		drag = null;
 		bars = [];
 	}
 
+	/**
+	 * Cheap edge-reveal check: bails out immediately via simple rect proximity before
+	 * touching getComputedStyle, and runs throttled to at most once per 100ms.
+	 */
 	function processHoverReveal() {
-		hoverRaf = 0;
+		hoverTimer = undefined;
+		lastHoverCheckAt = performance.now();
 		const info = pendingHover;
 		pendingHover = null;
 		if (!info || drag) return;
@@ -353,34 +510,35 @@
 		const root = document.scrollingElement ?? document.documentElement;
 
 		while (cur) {
-			if (!isScrollbarHidden(cur)) {
-				const isRoot = isRootScrollElement(cur);
-				const hasPotentialOverflow =
-					isRoot ||
-					cur.scrollHeight - cur.clientHeight > 1 ||
-					cur.scrollWidth - cur.clientWidth > 1;
-				if (hasPotentialOverflow) {
-					const axes = computeAxes(cur);
-					if (axes) {
-						const nearV =
-							axes.v !== null &&
-							clientX >= axes.v.trackX - EDGE_REVEAL_PX &&
-							clientX <= axes.v.trackX &&
-							clientY >= axes.v.trackY - TRACK_INSET &&
-							clientY <= axes.v.trackY + axes.v.trackSize + TRACK_INSET;
-						const nearH =
-							axes.h !== null &&
-							clientY >= axes.h.trackY - EDGE_REVEAL_PX &&
-							clientY <= axes.h.trackY &&
-							clientX >= axes.h.trackX - TRACK_INSET &&
-							clientX <= axes.h.trackX + axes.h.trackSize + TRACK_INSET;
-						if (nearV || nearH) {
-							revealElement(isRoot ? root : cur);
-							return;
-						}
-					}
+			const isRoot = isRootScrollElement(cur);
+			const target = isRoot ? root : cur;
+			const overflowY =
+				target.scrollHeight - (isRoot ? window.innerHeight : target.clientHeight) > 1;
+			const overflowX = target.scrollWidth - (isRoot ? window.innerWidth : target.clientWidth) > 1;
+
+			if (overflowY || overflowX) {
+				const r = isRoot
+					? { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight }
+					: target.getBoundingClientRect();
+				const nearV =
+					overflowY &&
+					clientX >= r.right - EDGE_REVEAL_PX &&
+					clientX <= r.right &&
+					clientY >= r.top &&
+					clientY <= r.bottom;
+				const nearH =
+					overflowX &&
+					clientY >= r.bottom - EDGE_REVEAL_PX &&
+					clientY <= r.bottom &&
+					clientX >= r.left &&
+					clientX <= r.right;
+
+				if ((nearV || nearH) && !isScrollbarHidden(target)) {
+					revealElement(target);
+					return;
 				}
 			}
+
 			if (cur === root) break;
 			cur = cur.parentElement ?? (cur !== root ? root : null);
 		}
@@ -417,9 +575,14 @@
 		event.preventDefault();
 		event.stopPropagation();
 
-		const root = isRootScrollElement(el);
 		const startScroll =
-			axis === 'v' ? (root ? window.scrollY : el.scrollTop) : root ? window.scrollX : el.scrollLeft;
+			axis === 'v'
+				? entry.root
+					? window.scrollY
+					: el.scrollTop
+				: entry.root
+					? window.scrollX
+					: el.scrollLeft;
 
 		entry.draggingAxis = axis;
 		entry.shown = true;
@@ -452,7 +615,7 @@
 			Math.min(maxScroll, startScroll + (delta / trackTravel) * maxScroll)
 		);
 
-		if (isRootScrollElement(entry.el)) {
+		if (entry.root) {
 			if (axis === 'v') {
 				window.scrollTo({ top: targetScroll, behavior: 'instant' });
 			} else {
@@ -497,9 +660,53 @@
 		mounted = true;
 		document.documentElement.dataset.overlayScrollbar = '1';
 
+		if (typeof ResizeObserver !== 'undefined') {
+			resizeObserver = new ResizeObserver((roEntries) => {
+				let changed = false;
+				for (const item of roEntries) {
+					const entry = entries.get(item.target);
+					if (!entry) continue;
+					const newW = item.target.clientWidth;
+					const newH = item.target.clientHeight;
+					// Ignore ResizeObserver's mandatory initial fire on observe() when
+					// the element's dimensions have not actually changed.
+					if (Math.abs(newW - entry.observedW) <= 1 && Math.abs(newH - entry.observedH) <= 1) {
+						continue;
+					}
+					entry.observedW = newW;
+					entry.observedH = newH;
+					if (entry.draggingAxis) {
+						// Active drag: remeasure in place.
+						const layout = measureEntryLayout(item.target);
+						if (layout) {
+							entry.rect = layout.rect;
+							entry.canY = layout.canY;
+							entry.canX = layout.canX;
+							changed = true;
+						}
+					} else {
+						// Container actually resized (e.g. sidebar/drawer toggled): dismiss
+						// fading thumb immediately so it never floats at the stale edge.
+						removeEntry(item.target);
+						changed = true;
+					}
+				}
+				if (changed) flushNow(false);
+			});
+		}
+
 		const onScroll = (event: Event) => {
 			const el = normalizeScrollElement(event.target);
 			if (!el) return;
+			// If an outer container scrolls while a child container had a fading bar,
+			// dismiss non-dragging other bars so none float at stale coordinates.
+			if (entries.size > 1 || (entries.size === 1 && !entries.has(el))) {
+				for (const [otherEl, otherEntry] of entries) {
+					if (otherEl !== el && !otherEntry.draggingAxis) {
+						removeEntry(otherEl);
+					}
+				}
+			}
 			revealElement(el);
 		};
 
@@ -511,16 +718,32 @@
 				clientY: event.clientY,
 				target: event.target
 			};
-			if (!hoverRaf) {
-				hoverRaf = window.requestAnimationFrame(processHoverReveal);
-			}
+			if (hoverTimer !== undefined) return;
+			const elapsed = performance.now() - lastHoverCheckAt;
+			const delay = Math.max(0, HOVER_THROTTLE_MS - elapsed);
+			hoverTimer = window.setTimeout(processHoverReveal, delay);
 		};
 
 		const onResize = () => {
-			if (entries.size > 0) scheduleFlush();
+			if (entries.size > 0) flushNow(true);
+		};
+
+		// When an ancestor drawer/sidebar starts sliding or resizing via CSS
+		// transition, dismiss only bars inside that transitioning container so
+		// hovering child cards never dismisses a scrollbar while scrolling.
+		const onTransitionStart = (event: TransitionEvent) => {
+			if (entries.size === 0 || drag) return;
+			if (!LAYOUT_TRANSITION_PROPS.has(event.propertyName)) return;
+			const target = event.target;
+			if (!(target instanceof Element)) return;
+			dismissMatchingEntries((el) => target === el || target.contains(el));
 		};
 
 		document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+		document.addEventListener('transitionstart', onTransitionStart, {
+			capture: true,
+			passive: true
+		});
 		window.addEventListener('pointermove', onPointerMove, { passive: true });
 		window.addEventListener('resize', onResize, { passive: true });
 
@@ -528,11 +751,15 @@
 			mounted = false;
 			delete document.documentElement.dataset.overlayScrollbar;
 			document.removeEventListener('scroll', onScroll, { capture: true });
+			document.removeEventListener('transitionstart', onTransitionStart, { capture: true });
 			window.removeEventListener('pointermove', onPointerMove);
 			window.removeEventListener('resize', onResize);
 			if (flushRaf) window.cancelAnimationFrame(flushRaf);
-			if (hoverRaf) window.cancelAnimationFrame(hoverRaf);
+			if (hoverTimer !== undefined) window.clearTimeout(hoverTimer);
 			clearAll();
+			resizeObserver?.disconnect();
+			resizeObserver = null;
+			observedElements.clear();
 		};
 	});
 </script>
