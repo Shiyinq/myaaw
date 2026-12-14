@@ -97,8 +97,14 @@
 	// and always showing the labels, because an icon rail that slides in over the
 	// page explains nothing. `compact` is the desktop-only "icons and no labels"
 	// state, so a phone ignores a collapse that was chosen on a wide screen.
+	const WIDE_MEDIA_QUERY = '(min-width: 768px)';
 	let drawerOpen = $state(false);
-	let wide = $state(false);
+	let wide = $state(
+		typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? window.matchMedia(WIDE_MEDIA_QUERY).matches
+			: false
+	);
+	let drawerTransitionSuppressed = $state(false);
 	// Classic mode is the chat-first shell of the first LLM apps: no Fleet
 	// shortcut and no page groups, just the agent picker and the chat list.
 	// Collapsing it keeps the same minimal rail on desktop.
@@ -253,14 +259,27 @@
 
 	$effect(() => {
 		if (typeof window === 'undefined') return;
-		const query = window.matchMedia('(min-width: 768px)');
+		const query = window.matchMedia(WIDE_MEDIA_QUERY);
+		let suppressFrame = 0;
 		const sync = () => {
+			if (wide !== query.matches) {
+				drawerTransitionSuppressed = true;
+				cancelAnimationFrame(suppressFrame);
+				suppressFrame = requestAnimationFrame(() => {
+					suppressFrame = requestAnimationFrame(() => {
+						drawerTransitionSuppressed = false;
+					});
+				});
+			}
 			wide = query.matches;
 			if (wide) drawerOpen = false;
 		};
 		sync();
 		query.addEventListener('change', sync);
-		return () => query.removeEventListener('change', sync);
+		return () => {
+			cancelAnimationFrame(suppressFrame);
+			query.removeEventListener('change', sync);
+		};
 	});
 
 	// A drawer that stays open hides the page it just navigated to.
@@ -946,10 +965,13 @@
 		data-desktop-sidebar-frame
 		inert={!wide && !drawerOpen}
 		class={[
-			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer transition-transform duration-200 md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none',
-			settingsRailOnly ? 'w-auto' : 'w-full',
+			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none md:transition-none',
+			drawerTransitionSuppressed
+				? 'transition-none'
+				: 'transition-[transform,visibility] duration-200',
+			settingsRailOnly ? 'w-auto' : 'w-full sm:w-88 sm:max-w-[85vw]',
 			focusMode ? 'hidden' : 'flex',
-			drawerOpen ? 'translate-x-0' : '-translate-x-full'
+			drawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full md:visible'
 		]}
 	>
 		{#if showAppNavRail}
@@ -1027,9 +1049,11 @@
 			class:hidden={isCockpitFullBleed}
 			class={focusMode && isChat
 				? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
-				: hasSplitSidebar || isChat || isGroupChat
-					? 'h-14 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
-					: 'h-14 shrink-0'}
+				: isChat || isGroupChat
+					? 'h-14 shrink-0 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30'
+					: hasSplitSidebar
+						? 'h-14 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
+						: 'h-14 shrink-0'}
 		>
 			<div
 				class={[
@@ -1067,7 +1091,11 @@
 				<div
 					class={[
 						hasSplitSidebar ? 'min-w-0 flex-1 lg:max-w-64 xl:max-w-72' : 'min-w-0 flex-1',
-						topBarTitle.desktopHidden ? 'lg:pointer-events-none lg:invisible' : ''
+						topBarTitle.desktopHidden
+							? isChat || isGroupChat
+								? 'md:pointer-events-none md:invisible'
+								: 'lg:pointer-events-none lg:invisible'
+							: ''
 					]}
 				>
 					{#if focusMode && isChat}

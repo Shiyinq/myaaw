@@ -394,6 +394,13 @@
 			});
 		});
 	}
+	$effect(() => {
+		if (!browser) return;
+		const query = window.matchMedia('(min-width: 1024px)');
+		const onBreakpointChange = () => suppressSidebarTransition();
+		query.addEventListener('change', onBreakpointChange);
+		return () => query.removeEventListener('change', onBreakpointChange);
+	});
 	$effect.pre(() => {
 		const id = page.params.id ?? '';
 		if (!id || id === inspectorGroupId) return;
@@ -2498,8 +2505,8 @@
 
 <TopBarActions id="group-chat">
 	{#if group}
-		<!-- Desktop moves these actions to the vertical right Activity Bar; phones & tablets keep them in the top bar. -->
-		<div class="flex items-center gap-1 lg:hidden">
+		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) moves them to the top bar. -->
+		<div class="flex items-center gap-1 md:hidden">
 			<Button
 				variant={activeRightPanel === 'info' ? 'secondary' : 'ghost'}
 				size="icon-sm"
@@ -2567,7 +2574,7 @@
 		role="group"
 		class={[
 			'relative flex min-h-0 min-w-0 flex-1 flex-col',
-			!previewAttachment && !project.hasTabBar && 'lg:pt-14'
+			!previewAttachment && !project.hasTabBar && 'md:pt-14'
 		]}
 		ondragenter={(event) => {
 			if (!hasWorkspaceFileDragData(event)) return;
@@ -3648,12 +3655,12 @@
 				'fixed inset-y-0 right-0 z-50 flex w-full shrink-0 flex-col overflow-hidden border-l bg-card sm:w-88 sm:max-w-[85vw] sm:shadow-xl lg:static lg:z-auto lg:h-full lg:max-w-none lg:translate-x-0 lg:shadow-none frost-drawer',
 				sidebarTransitionSuppressed
 					? 'transition-none'
-					: 'transition-transform duration-200 ease-out lg:transition-[width] lg:duration-200',
+					: 'transition-[transform,visibility] duration-200 ease-out lg:transition-[width,visibility] lg:duration-200',
 				inspectorOpen
 					? activeRightPanel === 'project'
-						? 'translate-x-0 lg:w-68'
-						: 'translate-x-0 lg:w-80'
-					: 'pointer-events-none translate-x-full lg:pointer-events-auto lg:w-0 lg:border-l-0'
+						? 'visible translate-x-0 lg:w-68'
+						: 'visible translate-x-0 lg:w-80'
+					: 'pointer-events-none invisible translate-x-full lg:w-0 lg:border-l-0'
 			]}
 		>
 			<div

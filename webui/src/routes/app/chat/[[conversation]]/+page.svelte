@@ -831,6 +831,13 @@
 			});
 		});
 	}
+	$effect(() => {
+		if (!browser) return;
+		const query = window.matchMedia('(min-width: 1024px)');
+		const onBreakpointChange = () => suppressSidebarTransition();
+		query.addEventListener('change', onBreakpointChange);
+		return () => query.removeEventListener('change', onBreakpointChange);
+	});
 	let searchBox = $state<HTMLInputElement | null>(null);
 
 	/** The panel currently visible inside the unified right sidebar, or null when collapsed. */
@@ -4980,8 +4987,8 @@
 
 <TopBarActions id="chat-actions">
 	{#snippet children()}
-		<!-- Desktop moves these actions to the vertical right Activity Bar; phones keep them in the top bar. -->
-		<div class="flex items-center gap-1 lg:hidden">
+		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) moves them to the top bar. -->
+		<div class="flex items-center gap-1 md:hidden">
 			{#if !classicMode}
 				<Button
 					variant={activeRightPanel === 'info' ? 'secondary' : 'ghost'}
@@ -5072,7 +5079,7 @@
 					? ''
 					: previewAttachment || project.hasTabBar || (botsMode && focusContextPath)
 						? ''
-						: 'lg:mt-14'
+						: 'md:mt-14'
 			]}
 			ondragenter={(event) => {
 				if (!hasWorkspaceFileDragData(event)) return;
@@ -6489,14 +6496,14 @@
 				'fixed inset-y-0 right-0 z-50 flex w-full shrink-0 flex-col overflow-hidden border-l bg-card sm:w-88 sm:max-w-[85vw] sm:shadow-xl lg:relative lg:z-40 lg:h-full lg:max-w-none lg:translate-x-0 lg:shadow-none frost-drawer',
 				sidebarTransitionSuppressed
 					? 'transition-none'
-					: 'transition-transform duration-200 ease-out lg:transition-[width] lg:duration-200',
+					: 'transition-[transform,visibility] duration-200 ease-out lg:transition-[width,visibility] lg:duration-200',
 				rightSidebarOpen
 					? activeRightPanel === 'project' || activeRightPanel === 'attachments'
-						? 'translate-x-0 lg:w-68'
+						? 'visible translate-x-0 lg:w-68'
 						: botsMode || focusMode
-							? 'translate-x-0 lg:w-88'
-							: 'translate-x-0 lg:w-80'
-					: 'pointer-events-none translate-x-full lg:pointer-events-auto lg:w-0 lg:border-l-0'
+							? 'visible translate-x-0 lg:w-88'
+							: 'visible translate-x-0 lg:w-80'
+					: 'pointer-events-none invisible translate-x-full lg:w-0 lg:border-l-0'
 			]}
 		>
 			<div
