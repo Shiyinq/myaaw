@@ -92,6 +92,15 @@ export const workspace = {
 			method: 'POST',
 			body: payload
 		}),
+	gitDiscardHunk: (
+		agent: string,
+		conversationId: string,
+		payload: { path: string; patch: string; staged?: boolean }
+	) =>
+		client<{ ok: boolean }>(gitBase(agent, conversationId, '/discard-hunk'), {
+			method: 'POST',
+			body: payload
+		}),
 	gitRevertTurn: (
 		agent: string,
 		conversationId: string,

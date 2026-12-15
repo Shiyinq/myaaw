@@ -24,9 +24,9 @@ func resolveUserPath() string {
 	return userPath
 }
 
-// resolveCommand resolves a command name to its absolute path.
+// ResolveCommand resolves a command name to its absolute path.
 // On Windows, also checks common extensions (.exe, .cmd, .bat).
-func resolveCommand(command string) string {
+func ResolveCommand(command string) string {
 	if filepath.IsAbs(command) {
 		return command
 	}
@@ -39,7 +39,8 @@ func resolveCommand(command string) string {
 	return command
 }
 
-// getUserEnv returns the current process environment as-is on Windows.
-func getUserEnv() []string {
+// UserEnv returns the current process environment as-is on Windows; services
+// already inherit the system PATH.
+func UserEnv() []string {
 	return os.Environ()
 }

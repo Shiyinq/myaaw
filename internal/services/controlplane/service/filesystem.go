@@ -15,9 +15,13 @@ import (
 )
 
 const (
-	maxReadSize  = 2 << 20 // 2 MiB
-	maxWriteSize = 2 << 20 // 2 MiB
-	maxSearch    = 50
+	maxReadSize          = 2 << 20 // 2 MiB
+	maxWriteSize         = 2 << 20 // 2 MiB
+	maxSearch            = 50
+	maxNameSearchResults = 200
+	maxNameSearchDepth   = 20
+	maxNameSearchEntries = 100000
+	maxNameSearchTimeout = 2 * time.Second
 )
 
 var (
@@ -77,11 +81,16 @@ type ContextContent struct {
 	ModTime string `json:"mod_time,omitempty"`
 }
 
-// SearchMatch is one matching line found under an agent root.
+// SearchMatch is one matching line (content mode) or path entry (name mode)
+// found under an agent root or attached project.
 type SearchMatch struct {
-	Path string `json:"path"`
-	Line int    `json:"line"`
-	Text string `json:"text"`
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	Text    string `json:"text"`
+	Name    string `json:"name,omitempty"`
+	RelPath string `json:"rel_path,omitempty"`
+	IsDir   bool   `json:"is_dir,omitempty"`
+	Size    int64  `json:"size,omitempty"`
 }
 
 type agentRoot struct {
@@ -431,6 +440,197 @@ func (s *FileService) SearchInProject(agentName, virtualPath, query, projectRoot
 		return nil, walkErr
 	}
 	return matches, nil
+}
+
+// SearchNames recursively searches filenames and relative paths under an agent root.
+func (s *FileService) SearchNames(agentName, virtualPath, query string, limit int) ([]SearchMatch, bool, error) {
+	return s.SearchNamesInProject(agentName, virtualPath, query, "", limit)
+}
+
+// SearchNamesInProject recursively searches filenames and relative paths under
+// an agent root or attached /project root, skipping heavy/noisy directories,
+// bounding traversal cost, and ranking exact basename > prefix > basename
+// substring > relative path substring.
+func (s *FileService) SearchNamesInProject(agentName, virtualPath, query, projectRoot string, limit int) ([]SearchMatch, bool, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, false, fmt.Errorf("%w: query must not be empty", ErrInvalidPath)
+	}
+	if limit <= 0 || limit > maxNameSearchResults {
+		limit = maxNameSearchResults
+	}
+	if virtualPath == "" {
+		if strings.TrimSpace(projectRoot) != "" {
+			virtualPath = "/project"
+		} else {
+			virtualPath = "/home"
+		}
+	}
+
+	abs, virtual, _, err := s.resolveWithProject(agentName, virtualPath, projectRoot)
+	if err != nil {
+		return nil, false, err
+	}
+
+	info, statErr := os.Stat(abs)
+	if statErr != nil {
+		if os.IsNotExist(statErr) {
+			return nil, false, ErrPathNotFound
+		}
+		return nil, false, statErr
+	}
+	if !info.IsDir() {
+		return nil, false, fmt.Errorf("%w: path is not a directory", ErrInvalidPath)
+	}
+
+	needle := strings.ToLower(strings.ReplaceAll(query, "\\", "/"))
+
+	type rankedMatch struct {
+		match     SearchMatch
+		depth     int
+		baseLower string
+		relLower  string
+	}
+
+	var buckets [4][]rankedMatch
+	bucketCap := limit * 4
+	if bucketCap > 800 {
+		bucketCap = 800
+	}
+	totalMatched := 0
+	visited := 0
+	truncated := false
+	start := time.Now()
+
+	walkErr := filepath.WalkDir(abs, func(filePath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if filePath == abs {
+			return nil
+		}
+		visited++
+		if visited > maxNameSearchEntries {
+			truncated = true
+			return fs.SkipAll
+		}
+		if visited&255 == 0 && time.Since(start) > maxNameSearchTimeout {
+			truncated = true
+			return fs.SkipAll
+		}
+		if entry.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+
+		name := entry.Name()
+		if entry.IsDir() && shouldSkipNameSearchDir(name) {
+			return fs.SkipDir
+		}
+
+		rel, relErr := filepath.Rel(abs, filePath)
+		if relErr != nil || rel == "." {
+			return nil
+		}
+		relSlash := filepath.ToSlash(rel)
+		depth := strings.Count(relSlash, "/")
+
+		baseLower := strings.ToLower(name)
+		relLower := strings.ToLower(relSlash)
+
+		rank := -1
+		switch {
+		case baseLower == needle:
+			rank = 0
+		case strings.HasPrefix(baseLower, needle):
+			rank = 1
+		case strings.Contains(baseLower, needle):
+			rank = 2
+		case strings.Contains(relLower, needle):
+			rank = 3
+		}
+
+		if rank >= 0 {
+			totalMatched++
+			if len(buckets[rank]) < bucketCap {
+				var size int64
+				if !entry.IsDir() {
+					if fi, fiErr := entry.Info(); fiErr == nil {
+						size = fi.Size()
+					}
+				}
+				buckets[rank] = append(buckets[rank], rankedMatch{
+					match: SearchMatch{
+						Path:    path.Join(virtual, relSlash),
+						Line:    0,
+						Text:    relSlash,
+						Name:    name,
+						RelPath: relSlash,
+						IsDir:   entry.IsDir(),
+						Size:    size,
+					},
+					depth:     depth,
+					baseLower: baseLower,
+					relLower:  relLower,
+				})
+			} else {
+				truncated = true
+			}
+		}
+
+		if entry.IsDir() && depth >= maxNameSearchDepth {
+			truncated = true
+			return fs.SkipDir
+		}
+		return nil
+	})
+	if walkErr != nil {
+		if os.IsNotExist(walkErr) {
+			return nil, false, ErrPathNotFound
+		}
+		return nil, false, walkErr
+	}
+
+	resultCap := totalMatched
+	if resultCap > limit {
+		resultCap = limit
+		truncated = true
+	}
+	results := make([]SearchMatch, 0, resultCap)
+	for rank := range buckets {
+		if len(results) >= limit {
+			break
+		}
+		bucket := buckets[rank]
+		if len(bucket) == 0 {
+			continue
+		}
+		sort.Slice(bucket, func(i, j int) bool {
+			if bucket[i].depth != bucket[j].depth {
+				return bucket[i].depth < bucket[j].depth
+			}
+			if len(bucket[i].baseLower) != len(bucket[j].baseLower) {
+				return len(bucket[i].baseLower) < len(bucket[j].baseLower)
+			}
+			return bucket[i].relLower < bucket[j].relLower
+		})
+		for _, item := range bucket {
+			results = append(results, item.match)
+			if len(results) >= limit {
+				break
+			}
+		}
+	}
+
+	return results, truncated, nil
+}
+
+func shouldSkipNameSearchDir(name string) bool {
+	switch name {
+	case ".git", "node_modules", ".venv", "venv", "__pycache__", ".svelte-kit", "dist", "target", ".next":
+		return true
+	default:
+		return false
+	}
 }
 
 // ListContext returns the allowed core files and .md files under memory/.

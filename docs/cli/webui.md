@@ -89,6 +89,11 @@ bundles (`index.html`), `webui run` serves the dashboard and reverse-proxies
 required — listening on `127.0.0.1:<port>` (override the bind host with `HOST`)
 and forwarding `/api/*` to `<api-url>`.
 
+The built-in `/api/*` reverse proxy also handles auth cookie and proxy-header hygiene:
+
+- **Restart-resilient sessions:** `webuiserver` forwards `Cookie` and `Set-Cookie`, rewriting upstream `Set-Cookie` paths to `Path=/api/` (host-only) and stripping `Secure` only when the incoming connection to `webuiserver` is plain HTTP. Web sessions survive `myaaw api restart` and `myaaw webui restart` automatically.
+- **Trusted proxy normalization (`MYAAW_TRUSTED_PROXIES`):** defaults to `127.0.0.1/32,::1/128`. Requests from untrusted peers have client-supplied `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto`, and `X-Myaaw-Device` stripped before forwarding so remote clients cannot spoof IPs, HTTPS scheme, or desktop device names. When nginx or another reverse proxy runs in front of `myaaw webui`, configure matching `MYAAW_TRUSTED_PROXIES` on both `myaaw webui` and `myaaw api`.
+
 Legacy Node bundles (`build/index.js`) are still supported as a fallback when
 present.
 
@@ -119,7 +124,7 @@ the login or Settings page.
 For a dashboard served to other people (frontend only, reached through a
 tunnel), use `--public` (or `MYAAW_WEBUI_PUBLIC=1 node build/index.js`). It makes
 `/setup` and its endpoints answer `404`, and hides the default-credentials hint
-and the setup link on the login page. See [WebUI security](../webui/security.md)
+and the setup link on the login page. See [WebUI security](../ui/security.md)
 for what this mode does and does not protect.
 
 The release currently publishes binaries for **linux/amd64** and **darwin/arm64**
@@ -143,11 +148,7 @@ myaaw webui uninstall
 
 ## Remote access
 
-Keep the control plane on loopback and expose it through a tunnel (Tailscale,
-Cloudflare, ngrok) or SSH port-forward. The login page has a **Server URL**
-field for this; leave it empty to use the local control plane, or enter the
-tunnel URL to connect directly. See [Remote WebUI Connection](../webui/remote-connection.md)
-and [WebUI Security](../webui/security.md).
+Keep the control plane on loopback and expose either `myaaw webui` (same-origin `/api` proxy, recommended for persistent `SameSite=Strict` refresh cookies) or `myaaw api` through nginx, a tunnel (Tailscale, Cloudflare, ngrok), or SSH port-forward. The login page also has a **Server URL** field for connecting to a remote control plane directly. See [Auth Reverse Proxy & nginx Guide](../ui/auth-proxy-nginx.md), [Remote WebUI Connection](../ui/remote-connection.md), and [WebUI Security](../ui/security.md).
 
 ## Notes
 

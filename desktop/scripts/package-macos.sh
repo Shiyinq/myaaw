@@ -40,7 +40,9 @@ if [[ -z "${RAW_VERSION}" ]]; then
 	RAW_VERSION="v0.1.0"
 fi
 SHORT_VERSION="${RAW_VERSION#v}"
-BUILD_NUMBER="${BUILD_NUMBER:-${SHORT_VERSION}}"
+GIT_COMMIT="${COMMIT:-$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || true)}"
+GIT_COMMIT="${GIT_COMMIT:0:8}"
+BUILD_NUMBER="${BUILD_NUMBER:-${GIT_COMMIT:-${SHORT_VERSION}}}"
 
 ARCH="${GOARCH:-$(uname -m)}"
 case "${ARCH}" in
@@ -55,7 +57,7 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 # Build native binary named "Myaaw" inside the bundle.
 CGO_ENABLED=1 GOOS=darwin GOARCH="${ARCH}" go -C "${ROOT_DIR}/desktop" build \
 	-tags production \
-	-ldflags "-s -w -X main.Version=${RAW_VERSION}" \
+	-ldflags "-s -w -X main.Version=${RAW_VERSION} -X main.Commit=${GIT_COMMIT}" \
 	-o "${MACOS_DIR}/${APP_NAME}" .
 
 TMP_WORKDIR="$(mktemp -d)"

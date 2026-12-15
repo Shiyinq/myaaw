@@ -523,7 +523,8 @@
 		>
 			<div
 				aria-hidden="true"
-				class="pointer-events-none absolute -top-20 -right-16 h-56 w-56 rounded-full bg-primary/6 blur-3xl"
+				class="pointer-events-none absolute inset-0 rounded-[inherit]"
+				style="background: radial-gradient(240px circle at calc(100% - 3rem) 2rem, color-mix(in oklab, var(--primary) 6%, transparent), transparent 72%);"
 			></div>
 
 			<div class="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

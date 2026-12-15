@@ -97,7 +97,7 @@ func TestAuthServiceReseedsAccountWhilePreservingSettings(t *testing.T) {
 		t.Fatalf("expected re-seeded default admin requiring password change, got user=%q role=%q mustChange=%v",
 			reloaded.Username(), reloaded.Role(), reloaded.MustChangePassword())
 	}
-	if _, _, err := reloaded.Login(DefaultUsername, DefaultPassword); err != nil {
+	if _, err := reloaded.Login(DefaultUsername, DefaultPassword, ClientMeta{}); err != nil {
 		t.Fatalf("expected default login to succeed after re-seed: %v", err)
 	}
 	gotSettings := reloaded.Settings()

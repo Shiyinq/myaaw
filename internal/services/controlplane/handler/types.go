@@ -38,6 +38,35 @@ type ChangeUsernameRequest struct {
 	NewUsername string `json:"new_username"`
 }
 
+type AuthLoginItem struct {
+	ID                string  `json:"id"`
+	Client            string  `json:"client"`
+	Browser           string  `json:"browser"`
+	OS                string  `json:"os"`
+	DeviceName        *string `json:"device_name"`
+	LastIP            string  `json:"last_ip"`
+	IsLocal           bool    `json:"is_local"`
+	CreatedAt         string  `json:"created_at"`
+	LastSeenAt        string  `json:"last_seen_at"`
+	ExpiresAt         string  `json:"expires_at"`
+	AbsoluteExpiresAt string  `json:"absolute_expires_at"`
+	RevokedAt         *string `json:"revoked_at,omitempty"`
+	RevokedReason     *string `json:"revoked_reason,omitempty"`
+	Status            string  `json:"status"`
+	Current           bool    `json:"current"`
+	CreatedIP         string  `json:"created_ip,omitempty"`
+	UserAgent         string  `json:"user_agent,omitempty"`
+}
+
+type AuthLoginsResponse struct {
+	Logins     []AuthLoginItem `json:"logins"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+}
+
+type LogoutAllResponse struct {
+	Revoked int `json:"revoked"`
+}
+
 type OKResponse struct {
 	OK bool `json:"ok" example:"true"`
 }
@@ -207,7 +236,8 @@ type FileListResponse struct {
 }
 
 type SearchResponse struct {
-	Matches []service.SearchMatch `json:"matches"`
+	Matches   []service.SearchMatch `json:"matches"`
+	Truncated bool                  `json:"truncated,omitempty"`
 }
 
 type LogsResponse struct {

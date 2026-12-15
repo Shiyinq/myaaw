@@ -1,6 +1,6 @@
 import { getRequestBase } from '$lib/constants';
 import { accessToken } from '$lib/stores/accessToken.svelte';
-import { toApiError } from '$lib/apis/client';
+import { clearLocalAuthState, refreshAccessToken, toApiError } from '$lib/apis/client';
 
 export interface SSEEvent {
 	event: string;
@@ -64,22 +64,46 @@ export async function streamSSE(path: string, options: StreamOptions): Promise<v
 	}
 }
 
-async function readStream(path: string, options: StreamOptions): Promise<void> {
-	const token = accessToken.value;
+async function openStream(
+	path: string,
+	options: StreamOptions,
+	authRetried: boolean
+): Promise<Response> {
+	const sentToken = accessToken.value;
 	const response = await fetch(`${getRequestBase()}${path}`, {
 		method: options.method ?? 'POST',
 		headers: {
 			'Content-Type': 'application/json',
 			Accept: 'text/event-stream',
-			...(token ? { Authorization: `Bearer ${token}` } : {})
+			...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {})
 		},
 		body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
 		signal: options.signal
 	});
 
+	if (response.status === 401) {
+		if (!authRetried) {
+			await refreshAccessToken({
+				staleToken: sentToken,
+				redirectOnUnauthorized: true
+			});
+			if (options.signal?.aborted) {
+				throw new DOMException('Aborted', 'AbortError');
+			}
+			return openStream(path, options, true);
+		}
+		clearLocalAuthState({ broadcast: true, redirect: true });
+		throw await toApiError(response);
+	}
+
 	if (!response.ok) {
 		throw await toApiError(response);
 	}
+	return response;
+}
+
+async function readStream(path: string, options: StreamOptions): Promise<void> {
+	const response = await openStream(path, options, false);
 	if (!response.body) {
 		throw new Error('Streaming is not supported by this browser');
 	}

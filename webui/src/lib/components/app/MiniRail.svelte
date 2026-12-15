@@ -26,6 +26,7 @@
 	import { isActiveHref } from '$lib/utils/nav';
 	import type { LucideIcon } from '$lib/types/icons';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import { isDesktopApp } from '$lib/constants/api';
 	import { agentSelection, authStore, shortcutHelp } from '$lib/stores';
 	import type { ShellMode } from '$lib/stores/preferences.svelte';
 	import { kanbanStore } from '$lib/stores/kanban.svelte';
@@ -36,6 +37,7 @@
 
 	let aboutOpen = $state(false);
 	let moreOpen = $state(false);
+	const desktopApp = $derived(Boolean(page.data.desktop) || isDesktopApp());
 	const agent = $derived(agentSelection.selected);
 	const sectionId = $props.id();
 	const moreLabel = $derived(
@@ -225,16 +227,18 @@
 			<Keyboard class="h-4.5 w-4.5" />
 		</button>
 
-		<button
-			type="button"
-			data-mini-rail-item="about"
-			class={itemClass(aboutOpen)}
-			title={t('myaaw.about.menu')}
-			aria-label={t('myaaw.about.menu')}
-			onclick={() => (aboutOpen = true)}
-		>
-			<Info class="h-4.5 w-4.5" />
-		</button>
+		{#if !desktopApp}
+			<button
+				type="button"
+				data-mini-rail-item="about"
+				class={itemClass(aboutOpen)}
+				title={t('myaaw.about.menu')}
+				aria-label={t('myaaw.about.menu')}
+				onclick={() => (aboutOpen = true)}
+			>
+				<Info class="h-4.5 w-4.5" />
+			</button>
+		{/if}
 
 		<a
 			href="/app/profile"
@@ -256,4 +260,6 @@
 	</div>
 </nav>
 
-<AboutDialog bind:open={aboutOpen} />
+{#if !desktopApp}
+	<AboutDialog bind:open={aboutOpen} />
+{/if}

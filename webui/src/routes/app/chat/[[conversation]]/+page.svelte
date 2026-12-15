@@ -30,6 +30,13 @@
 	import { tts } from '$lib/speech/tts.svelte';
 	import { cn } from '$lib/utils';
 	import { isOverlayOpen, isTypingTarget, matchesShortcut, formatShortcut } from '$lib/utils/keys';
+	import { isDesktopApp } from '$lib/constants/api';
+	import {
+		popNextReopenableTab,
+		pruneDeletedClosedTabs,
+		pushClosedTab,
+		pushClosedTabs
+	} from '$lib/utils/closedTabs';
 	import { getErrorMessage } from '$lib/utils/api';
 	import {
 		queueRevertedPaths,
@@ -39,6 +46,11 @@
 	} from '$lib/utils/revertContext';
 	import { notifyRevertResult } from '$lib/utils/fileChanges';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS, parseAskPrompt } from '$lib/utils/ask';
+	import {
+		hasWorkspaceFileDragData,
+		readWorkspaceFileDragData,
+		type WorkspaceFileRef
+	} from '$lib/utils/fileDrag';
 	import { stripAttachDirectives } from '$lib/utils/attachments';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
 	import {
@@ -51,7 +63,10 @@
 	import AttachmentPanel from '$lib/components/app/AttachmentPanel.svelte';
 	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
-	import ChatComposer from '$lib/components/app/ChatComposer.svelte';
+	import ChatComposer, {
+		composeFileRefsText,
+		extractFileRefTokens
+	} from '$lib/components/app/ChatComposer.svelte';
 	import ChatComposerControls from '$lib/components/app/ChatComposerControls.svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
@@ -72,12 +87,15 @@
 		ProjectTerminalGroup,
 		ProjectWorkspacePane
 	} from '$lib/components/workspace';
+	import type { FileAskQuotePayload } from '$lib/components/workspace/FileSelectionAsk.svelte';
 	import {
 		activeProjectScope,
 		createProjectWorkspace,
 		type ChatRightPanelKind
 	} from '$lib/stores/projectWorkspace.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
+	import TopBarLead from '$lib/components/app/TopBarLead.svelte';
+	import ChatRoomHeaderPill from '$lib/components/app/ChatRoomHeaderPill.svelte';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import ChatStep from '$lib/components/common/ChatStep.svelte';
 	import FileChangesCard from '$lib/components/common/FileChangesCard.svelte';
@@ -104,7 +122,9 @@
 		Cpu,
 		Database,
 		Download,
+		FileCode2,
 		FileText,
+		Folder,
 		FolderGit2,
 		FolderOpen,
 		Gauge,
@@ -143,6 +163,7 @@
 		LightboxImage,
 		Message,
 		ModelCapabilitiesView,
+		ProjectWorkspaceTab,
 		RuntimeOptions,
 		RuntimeView,
 		SessionStats,
@@ -188,6 +209,7 @@
 		quotes: AskQuote[];
 		images: PendingImage[];
 		files: PendingFile[];
+		fileRefs?: WorkspaceFileRef[];
 	}
 
 	/** A message typed while an answer streams; it waits above the composer. */
@@ -276,6 +298,15 @@
 	// Optional per-chat project workspace controller (files, multi-tab viewer, Git, terminal).
 	const project = createProjectWorkspace();
 	const terminalGroupHolder: { current?: ProjectTerminalGroup } = {};
+	let closedTabs = $state<ProjectWorkspaceTab[]>([]);
+	let closedTabsScopeKey = '';
+
+	$effect(() => {
+		const nextScope = `${agent ?? ''}:${conversationId}:${project.workingDir}`;
+		if (nextScope === closedTabsScopeKey) return;
+		closedTabsScopeKey = nextScope;
+		closedTabs = [];
+	});
 	// When opening a chat from the right Bot Info / History sidebar on desktop,
 	// swap that sidebar out for the Project Sidebar whenever the target chat has a project.
 	let pendingProjectSidebarSwap = false;
@@ -523,9 +554,50 @@
 	let switchingApproval = $state(false);
 	let pending = $state<PendingImage[]>([]);
 	let pendingFiles = $state<PendingFile[]>([]);
+	let pendingFileRefs = $state<WorkspaceFileRef[]>([]);
+	let fileRefDragOver = $state(false);
+	let workspaceDropHover = $state(false);
+	let gitRefreshTrigger = $state(0);
 	// Whether the composer holds something worth sending; while a run streams the
 	// action button swaps from Stop to queue-send only once this is true.
-	let canSend = $derived(input.trim().length > 0 || pending.length > 0 || pendingFiles.length > 0);
+	let canSend = $derived(
+		input.trim().length > 0 ||
+			pending.length > 0 ||
+			pendingFiles.length > 0 ||
+			pendingFileRefs.length > 0
+	);
+
+	// Track live tool completions and run finishes so the Git sidebar & badge
+	// refresh automatically while the agent is editing files.
+	let lastCompletedToolCount = 0;
+	let wasStreamingForGit = false;
+	$effect(() => {
+		const run = activeRun;
+		const isNowStreaming = Boolean(run?.streaming);
+		const completedTools = (run?.items ?? []).reduce(
+			(count, item) => count + (item.kind === 'tool' && !item.running ? 1 : 0),
+			0
+		);
+		if (!project.workingDir) {
+			lastCompletedToolCount = completedTools;
+			wasStreamingForGit = isNowStreaming;
+			return;
+		}
+		if (completedTools > lastCompletedToolCount || (wasStreamingForGit && !isNowStreaming)) {
+			gitRefreshTrigger += 1;
+		}
+		lastCompletedToolCount = completedTools;
+		wasStreamingForGit = isNowStreaming;
+	});
+
+	$effect(() => {
+		if (!workspaceDropHover) return;
+		const clear = () => {
+			workspaceDropHover = false;
+		};
+		window.addEventListener('dragend', clear);
+		return () => window.removeEventListener('dragend', clear);
+	});
 	// How a send is handled while the agent is still answering. The two modes are
 	// mutually exclusive in preferences; `none` leaves the composer editable but
 	// unsendable until the run stops.
@@ -761,6 +833,41 @@
 			});
 		});
 	}
+	// Right sidebar docks at `lg` (1024px). Slightly above that (1120px),
+	// having both left and right sidebars open starts squeezing the chat
+	// transcript, so we smoothly slide the right sidebar closed just like a
+	// manual hide — without changing `position: relative` or suppressing the
+	// width transition (zero flash).
+	const RIGHT_DOCK_WIDTH = 1024;
+	const RIGHT_DOCK_QUERY = '(min-width: 1024px)';
+	const RIGHT_AUTO_HIDE_WIDTH = 1120;
+	const RIGHT_AUTO_HIDE_QUERY = '(min-width: 1120px)';
+	let autoHiddenRightByResize = false;
+
+	$effect(() => {
+		if (!browser) return;
+		const dockQuery = window.matchMedia(RIGHT_DOCK_QUERY);
+		const onDockChange = () => suppressSidebarTransition();
+		dockQuery.addEventListener('change', onDockChange);
+
+		const autoHideQuery = window.matchMedia(RIGHT_AUTO_HIDE_QUERY);
+		const onAutoHideChange = () => {
+			if (!autoHideQuery.matches) {
+				if (historyOpen) {
+					autoHiddenRightByResize = true;
+					historyOpen = false;
+				}
+			} else if (autoHiddenRightByResize) {
+				autoHiddenRightByResize = false;
+				historyOpen = true;
+			}
+		};
+		autoHideQuery.addEventListener('change', onAutoHideChange);
+		return () => {
+			dockQuery.removeEventListener('change', onDockChange);
+			autoHideQuery.removeEventListener('change', onAutoHideChange);
+		};
+	});
 	let searchBox = $state<HTMLInputElement | null>(null);
 
 	/** The panel currently visible inside the unified right sidebar, or null when collapsed. */
@@ -779,7 +886,7 @@
 	 * never touched keeps the sidebar closed when it is opened again.
 	 */
 	function persistPanelState() {
-		if (!browser || window.innerWidth < 1024) return;
+		if (!browser || window.innerWidth < RIGHT_DOCK_WIDTH) return;
 		const id = conversationId;
 		panelSettledKey = `${agent ?? ''}:${id}`;
 		writeRightPanel(id, { t: rightTab, o: historyOpen, s: studioHistoryTab });
@@ -1122,7 +1229,7 @@
 			// the sidebar while the target chat loads.
 			if (detail.working_dir) {
 				showProjectSidebar();
-			} else if (!browser || window.innerWidth >= 1024) {
+			} else if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) {
 				rightTab = 'info';
 				historyOpen = true;
 				persistPanelState();
@@ -1135,20 +1242,20 @@
 				historyOpen &&
 				detail.working_dir &&
 				project.panelOpen &&
-				(!browser || window.innerWidth >= 1024)
+				(!browser || window.innerWidth >= RIGHT_DOCK_WIDTH)
 			) {
 				rightTab = 'project';
 				historyOpen = true;
 			} else if (rightTab === 'project' && (!detail.working_dir || !project.panelOpen)) {
 				rightTab = 'info';
-				if (browser && window.innerWidth < 1024) historyOpen = false;
+				if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) historyOpen = false;
 			}
 			panelSettledKey = panelKey;
 		}
 		// A project panel cannot survive a conversation that has no attached folder.
 		if (rightTab === 'project' && !detail.working_dir) {
 			rightTab = 'info';
-			if (browser && window.innerWidth < 1024) historyOpen = false;
+			if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) historyOpen = false;
 			panelSettledKey = panelKey;
 		}
 		const title = detail.title ?? '';
@@ -1806,7 +1913,8 @@
 		if (!previous || previous === currentAgent) return;
 
 		untrack(() => {
-			if (!browser || window.innerWidth < 1024) return;
+			autoHiddenRightByResize = false;
+			if (!browser || window.innerWidth < RIGHT_DOCK_WIDTH) return;
 			rightTab = 'info';
 			historyOpen = false;
 			pendingProjectSidebarSwap = false;
@@ -1901,7 +2009,8 @@
 
 		// Restore this conversation's own panel before the transcript loads; the
 		// heuristic in `applyTranscript` is skipped when this hits.
-		if (browser && window.innerWidth >= 1024) {
+		autoHiddenRightByResize = false;
+		if (browser && window.innerWidth >= RIGHT_DOCK_WIDTH) {
 			suppressSidebarTransition();
 			if (pendingProjectSidebarSwap) {
 				// The reader clicked a chat in the right sidebar; keep the panel open and
@@ -1912,7 +2021,9 @@
 				const saved = readRightPanel(currentConversation);
 				if (saved) {
 					rightTab = saved.t;
-					historyOpen = saved.o;
+					const canAutoOpen = window.innerWidth >= RIGHT_AUTO_HIDE_WIDTH;
+					historyOpen = canAutoOpen ? saved.o : false;
+					autoHiddenRightByResize = !canAutoOpen && saved.o;
 					studioHistoryTab = saved.s ?? 'history';
 					panelSettledKey = key;
 				} else {
@@ -1980,7 +2091,12 @@
 				if (!item || typeof item !== 'object') continue;
 				const quote = item as Partial<AskQuote>;
 				if (typeof quote.text !== 'string' || !quote.text.trim()) continue;
-				if (quote.source !== 'answer' && quote.source !== 'thinking' && quote.source !== 'tool') {
+				if (
+					quote.source !== 'answer' &&
+					quote.source !== 'thinking' &&
+					quote.source !== 'tool' &&
+					quote.source !== 'file'
+				) {
 					continue;
 				}
 				restored.push({
@@ -1991,7 +2107,11 @@
 					sourceId:
 						typeof quote.sourceId === 'string' && quote.sourceId ? quote.sourceId : undefined,
 					startOffset: typeof quote.startOffset === 'number' ? quote.startOffset : undefined,
-					endOffset: typeof quote.endOffset === 'number' ? quote.endOffset : undefined
+					endOffset: typeof quote.endOffset === 'number' ? quote.endOffset : undefined,
+					filePath:
+						typeof quote.filePath === 'string' && quote.filePath ? quote.filePath : undefined,
+					startLine: typeof quote.startLine === 'number' ? quote.startLine : undefined,
+					endLine: typeof quote.endLine === 'number' ? quote.endLine : undefined
 				});
 				if (restored.length >= MAX_ASK_QUOTES) break;
 			}
@@ -2039,7 +2159,7 @@
 								!!quote &&
 								typeof quote === 'object' &&
 								typeof (quote as AskQuote).text === 'string' &&
-								['answer', 'thinking', 'tool'].includes((quote as AskQuote).source)
+								['answer', 'thinking', 'tool', 'file'].includes((quote as AskQuote).source)
 						)
 					: [];
 
@@ -2168,6 +2288,7 @@
 				// A run may have delivered files or modified the attached project.
 				attachmentsRefresh += 1;
 				project.bumpRefresh();
+				gitRefreshTrigger += 1;
 				void refreshAttachmentCount();
 				// The run may land in the trace store just after `done`.
 				setTimeout(() => void refreshStats(currentAgent, statsId, true), 1500);
@@ -2828,6 +2949,71 @@
 		quotes = [];
 	}
 
+	function handleFileAskQuote(payload: FileAskQuotePayload) {
+		if (!payload?.text?.trim()) return;
+		if (quotes.length >= MAX_ASK_QUOTES) {
+			toastStore.error(t('myaaw.chat.ask_limit', { count: MAX_ASK_QUOTES }));
+			return;
+		}
+		const trimmed = payload.text.length > MAX_ASK_QUOTE_CHARS;
+		const text = trimmed ? payload.text.slice(0, MAX_ASK_QUOTE_CHARS).trimEnd() : payload.text;
+		const sourceLabel = payload.sourceLabel || payload.filePath;
+		const label = sourceLabel ? `file:${sourceLabel}` : undefined;
+		if (!quotes.some((quote) => quote.text === text && quote.label === label)) {
+			askCounter += 1;
+			quotes = [
+				...quotes,
+				{
+					id: `ask-${askCounter}`,
+					text,
+					source: 'tool',
+					label,
+					filePath: payload.filePath,
+					startLine: payload.startLine,
+					endLine: payload.endLine
+				}
+			];
+			if (trimmed) {
+				toastStore.warning(t('myaaw.chat.ask_trimmed', { count: MAX_ASK_QUOTE_CHARS }));
+			}
+		}
+		project.selectChat();
+		void tick().then(() => focusComposer());
+	}
+
+	function addFileRef(ref: WorkspaceFileRef) {
+		workspaceDropHover = false;
+		fileRefDragOver = false;
+		const cleanPath = ref.path
+			.trim()
+			.replace(/^\/project\/?/, '')
+			.replace(/^\/+/, '');
+		if (!cleanPath) return;
+		const name = ref.name.trim() || cleanPath.split('/').pop() || cleanPath;
+		if (!pendingFileRefs.some((item) => item.path === cleanPath)) {
+			pendingFileRefs = [...pendingFileRefs, { path: cleanPath, name, isDir: Boolean(ref.isDir) }];
+		}
+		if (!project.showingChat) {
+			project.selectChat();
+		}
+		void tick().then(() => focusComposer());
+	}
+
+	function removeFileRef(path: string) {
+		pendingFileRefs = pendingFileRefs.filter((item) => item.path !== path);
+	}
+
+	function extractQuoteFilePath(quote: AskQuote): string {
+		if (quote.filePath) return quote.filePath;
+		if (quote.label?.startsWith('file:')) {
+			return quote.label
+				.slice('file:'.length)
+				.replace(/:\d+(?:-\d+)?$/, '')
+				.trim();
+		}
+		return '';
+	}
+
 	function openQuotePreview(items: AskQuote[]) {
 		if (items.length > 0) quotePreview = items;
 	}
@@ -2901,6 +3087,12 @@
 	 * inside the transcript, so it follows the text while the view scrolls.
 	 */
 	async function locateAskQuote(quote: AskQuote) {
+		const quoteFile = extractQuoteFilePath(quote);
+		if (quoteFile && project.workingDir) {
+			const clean = quoteFile.replace(/^\/project\/?/, '').replace(/^\/+/, '');
+			if (clean) openProjectFile(`/project/${clean}`);
+			return;
+		}
 		if (!browser || !transcript) return;
 		const sourceId = quote.sourceId;
 		const selector = sourceId ? `[data-ask-id="${CSS.escape(sourceId)}"]` : '';
@@ -2952,6 +3144,19 @@
 	$effect(() => () => clearTimeout(locateTimer));
 
 	function askQuoteLabel(quote: AskQuote): string {
+		if (
+			quote.source === 'file' ||
+			quote.filePath ||
+			(quote.source === 'tool' && quote.label?.startsWith('file:'))
+		) {
+			return quote.filePath
+				? quote.startLine
+					? quote.endLine && quote.endLine !== quote.startLine
+						? `${quote.filePath}:${quote.startLine}-${quote.endLine}`
+						: `${quote.filePath}:${quote.startLine}`
+					: quote.filePath
+				: (quote.label?.replace(/^file:/, '').trim() ?? t('myaaw.chat.ask_source_file'));
+		}
 		if (quote.source === 'tool') {
 			return quote.label
 				? `${t('myaaw.chat.ask_source_tool')} · ${quote.label}`
@@ -2963,6 +3168,13 @@
 	}
 
 	function askQuoteIcon(quote: AskQuote) {
+		if (
+			quote.source === 'file' ||
+			quote.filePath ||
+			(quote.source === 'tool' && quote.label?.startsWith('file:'))
+		) {
+			return FileCode2;
+		}
 		return quote.source === 'tool' ? Wrench : quote.source === 'thinking' ? Brain : Quote;
 	}
 
@@ -2998,7 +3210,7 @@
 	 */
 	function submit(message: MessagePayload): boolean {
 		if (!agent) return false;
-		const text = message.text.trim();
+		const text = composeFileRefsText(message.text.trim(), message.fileRefs ?? []);
 		const images = message.images.map((item) => item.base64);
 		const files = message.files.map((item) => ({
 			name: item.name,
@@ -3085,7 +3297,12 @@
 		tts.stop();
 		cancelEdit();
 		const text = input.trim();
-		if (!text && pending.length === 0 && pendingFiles.length === 0) {
+		if (
+			!text &&
+			pending.length === 0 &&
+			pendingFiles.length === 0 &&
+			pendingFileRefs.length === 0
+		) {
 			// Enter on an empty composer promotes the head of the queue instead of
 			// doing nothing, so the reader can keep the agent moving with one key.
 			const [next] = queue;
@@ -3093,6 +3310,8 @@
 			return;
 		}
 		if (!agent) return;
+
+		const attachedFileRefs = [...pendingFileRefs];
 
 		// While an answer streams, the composer honours the chosen mode: queue the
 		// message, interrupt the run and send now, or (both off) just keep the text.
@@ -3106,6 +3325,7 @@
 						quotes: [...quotes],
 						images: pending,
 						files: pendingFiles,
+						fileRefs: attachedFileRefs,
 						createdAt: new Date().toISOString()
 					}
 				];
@@ -3114,16 +3334,34 @@
 				// The stop request is dispatched before the new stream, so the agent
 				// sees the interrupt first; starting the run here keeps the swap instant.
 				void activeRun?.stop();
-				if (!submit({ text, quotes: [...quotes], images: pending, files: pendingFiles })) return;
+				if (
+					!submit({
+						text,
+						quotes: [...quotes],
+						images: pending,
+						files: pendingFiles,
+						fileRefs: attachedFileRefs
+					})
+				)
+					return;
 			} else {
 				return;
 			}
-		} else if (!submit({ text, quotes: [...quotes], images: pending, files: pendingFiles })) {
+		} else if (
+			!submit({
+				text,
+				quotes: [...quotes],
+				images: pending,
+				files: pendingFiles,
+				fileRefs: attachedFileRefs
+			})
+		) {
 			return;
 		}
 
 		input = '';
 		quotes = [];
+		pendingFileRefs = [];
 		askAnchor = null;
 		clearPending();
 		if (composer) composer.style.height = '';
@@ -3157,6 +3395,11 @@
 		queue = queue.filter((entry) => entry.id !== item.id);
 		pending = [...pending, ...item.images];
 		pendingFiles = [...pendingFiles, ...item.files];
+		for (const ref of item.fileRefs ?? []) {
+			if (!pendingFileRefs.some((existing) => existing.path === ref.path)) {
+				pendingFileRefs = [...pendingFileRefs, ref];
+			}
+		}
 		quotes = [...quotes, ...item.quotes];
 		askCounter = Math.max(askCounter, nextAskCounter(item.quotes));
 		input = input.trim() ? `${input.trim()}\n\n${item.text}` : item.text;
@@ -3309,7 +3552,7 @@
 			proj.latest_conversation_id,
 			{ openPanelIfFresh: true, focusChat: true, gitBranch: proj.git_branch }
 		);
-		if (browser && window.innerWidth < 1024) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 			closeSidePanel();
 		} else {
 			showProjectSidebar();
@@ -3386,6 +3629,7 @@
 		sessionStats = null;
 		pending = [];
 		pendingFiles = [];
+		pendingFileRefs = [];
 		error = '';
 		loadKey = `${agent}:`;
 		rememberConversation('');
@@ -3407,6 +3651,7 @@
 			project.dialogOpen = true;
 			return;
 		}
+		autoHiddenRightByResize = false;
 		if (activeRightPanel === kind) {
 			historyOpen = false;
 			project.panelOpen = false;
@@ -3421,7 +3666,8 @@
 
 	function showProjectSidebar() {
 		if (!agent || !project.workingDir) return;
-		if (!browser || window.innerWidth >= 1024) {
+		if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) {
+			autoHiddenRightByResize = false;
 			rightTab = 'project';
 			historyOpen = true;
 			project.panelOpen = true;
@@ -3435,6 +3681,7 @@
 
 	/** Closes whichever right-panel surface is currently open. */
 	function closeSidePanel() {
+		autoHiddenRightByResize = false;
 		historyOpen = false;
 		project.panelOpen = false;
 		persistPanelState();
@@ -3443,7 +3690,7 @@
 	function openConversation(id: string) {
 		focusContextPath = '';
 		previewAttachment = null;
-		if (browser && window.innerWidth < 1024) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 			closeSidePanel();
 		}
 		if (id !== conversationId) void goto(`${chatBase}/${id}`);
@@ -3455,14 +3702,14 @@
 		previewAttachment = null;
 		if (id === conversationId) {
 			if (project.workingDir) {
-				if (browser && window.innerWidth < 1024) closeSidePanel();
+				if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 				else showProjectSidebar();
-			} else if (browser && window.innerWidth < 1024) {
+			} else if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 				closeSidePanel();
 			}
 			return;
 		}
-		if (browser && window.innerWidth < 1024) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 			closeSidePanel();
 		} else {
 			pendingProjectSidebarSwap = true;
@@ -3525,27 +3772,167 @@
 	function openProjectFile(virtualPath: string) {
 		previewAttachment = null;
 		focusContextPath = '';
-		project.openFile(virtualPath, Boolean(browser && window.innerWidth < 1024));
+		project.openFile(virtualPath, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
 	}
 
 	function openProjectDiff(req: Parameters<typeof project.openDiff>[0]) {
 		previewAttachment = null;
 		focusContextPath = '';
-		project.openDiff(req, Boolean(browser && window.innerWidth < 1024));
+		project.openDiff(req, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
 	}
 
 	function openProjectMultiDiff(req: Parameters<typeof project.openMultiDiff>[0]) {
 		previewAttachment = null;
 		focusContextPath = '';
-		project.openMultiDiff(req, Boolean(browser && window.innerWidth < 1024));
+		project.openMultiDiff(req, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
+	}
+
+	function closeProjectTab(id: string) {
+		const target = project.tabs.find((tab) => tab.id === id);
+		if (target) {
+			closedTabs = pushClosedTab(closedTabs, target);
+		}
+		project.closeTab(id);
+	}
+
+	function closeAllProjectTabs() {
+		const wasFileTab = project.showingFileTab;
+		if (project.tabs.length > 0) {
+			const active = project.activeTab;
+			const others = active
+				? project.tabs.filter((tab) => tab.id !== active.id)
+				: [...project.tabs];
+			const ordered = active ? [...others, active] : others;
+			closedTabs = pushClosedTabs(closedTabs, ordered);
+		}
+		project.clearTabs();
+		if (wasFileTab || project.activeTabId !== 'terminal') {
+			project.selectChat();
+		}
+	}
+
+	function closeOtherProjectTabs(keepId: string) {
+		const toCloseTabs = project.tabs.filter((tab) => tab.id !== keepId);
+		if (toCloseTabs.length > 0) {
+			closedTabs = pushClosedTabs(closedTabs, toCloseTabs);
+		}
+		for (const tab of toCloseTabs) {
+			project.closeTab(tab.id);
+		}
+		if (project.tabs.some((tab) => tab.id === keepId)) {
+			project.selectTab(keepId);
+		} else {
+			project.selectChat();
+		}
+	}
+
+	function reopenClosedTab() {
+		const { tab, rest } = popNextReopenableTab(closedTabs, project.tabs);
+		closedTabs = rest;
+		if (!tab) return;
+		if (tab.kind === 'file') {
+			openProjectFile(tab.path);
+		} else if (tab.kind === 'diff') {
+			openProjectDiff({
+				path: tab.path,
+				staged: tab.staged,
+				untracked: tab.untracked,
+				commit: tab.commit
+			});
+		} else if (tab.kind === 'multi-diff') {
+			openProjectMultiDiff({
+				scope: tab.scope,
+				commit: tab.commit,
+				label: tab.label
+			});
+		}
+	}
+
+	function handleWorkspaceCloseActiveTab(): boolean {
+		if (project.activeTab) {
+			closeProjectTab(project.activeTab.id);
+			return true;
+		}
+		if (project.showingTerminal) {
+			closeProjectTerminal();
+			return true;
+		}
+		return false;
+	}
+
+	$effect(() => {
+		if (!browser) return;
+		const onCloseTabEvent = (event: Event) => {
+			if (isOverlayOpen()) {
+				event.preventDefault();
+				return;
+			}
+			if (project.activeTabId !== 'chat' && handleWorkspaceCloseActiveTab()) {
+				event.preventDefault();
+			}
+		};
+		const onReopenTabEvent = (event: Event) => {
+			if (isOverlayOpen() || closedTabs.length === 0) return;
+			event.preventDefault();
+			reopenClosedTab();
+		};
+		const onTabShortcutKeydown = (event: KeyboardEvent) => {
+			if (event.isComposing) return;
+			if (matchesShortcut(event, 'alt+w')) {
+				if (isOverlayOpen()) return;
+				if (project.activeTabId !== 'chat' && handleWorkspaceCloseActiveTab()) {
+					event.preventDefault();
+				}
+				return;
+			}
+			if (matchesShortcut(event, 'alt+shift+t')) {
+				if (isOverlayOpen() || closedTabs.length === 0) return;
+				event.preventDefault();
+				reopenClosedTab();
+				return;
+			}
+			if (isDesktopApp()) {
+				if (matchesShortcut(event, 'mod+w')) {
+					if (isOverlayOpen()) {
+						event.preventDefault();
+						return;
+					}
+					if (project.activeTabId !== 'chat' && handleWorkspaceCloseActiveTab()) {
+						event.preventDefault();
+					}
+					return;
+				}
+				if (matchesShortcut(event, 'mod+shift+t')) {
+					if (isOverlayOpen() || closedTabs.length === 0) return;
+					event.preventDefault();
+					reopenClosedTab();
+				}
+			}
+		};
+		window.addEventListener('myaaw:close-tab', onCloseTabEvent);
+		window.addEventListener('myaaw:reopen-tab', onReopenTabEvent);
+		window.addEventListener('keydown', onTabShortcutKeydown);
+		return () => {
+			window.removeEventListener('myaaw:close-tab', onCloseTabEvent);
+			window.removeEventListener('myaaw:reopen-tab', onReopenTabEvent);
+			window.removeEventListener('keydown', onTabShortcutKeydown);
+		};
+	});
+
+	function bumpGitRefresh() {
+		project.bumpRefresh();
+		gitRefreshTrigger += 1;
 	}
 
 	/** Opens the whole workspace diff, as a code review of the turn. */
 	function reviewTurnFileChanges() {
 		previewAttachment = null;
 		focusContextPath = '';
-		project.openMultiDiff({ scope: 'all' }, Boolean(browser && window.innerWidth < 1024));
-		if (!browser || window.innerWidth >= 1024) showProjectSidebar();
+		project.openMultiDiff(
+			{ scope: 'all' },
+			Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH)
+		);
+		if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) showProjectSidebar();
 	}
 
 	/** Opens one file a turn changed in the diff viewer. */
@@ -3554,9 +3941,9 @@
 		focusContextPath = '';
 		project.openDiff(
 			{ path: change.path, untracked: change.kind === 'added' },
-			Boolean(browser && window.innerWidth < 1024)
+			Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH)
 		);
-		if (!browser || window.innerWidth >= 1024) showProjectSidebar();
+		if (!browser || window.innerWidth >= RIGHT_DOCK_WIDTH) showProjectSidebar();
 	}
 
 	/** Restores files changed by a turn to their pre-turn content. */
@@ -3578,6 +3965,7 @@
 				queueRevertedPaths(revertContextKey(agent, conversationId), result.reverted);
 			}
 			project.bumpRefresh();
+			gitRefreshTrigger += 1;
 			return result;
 		} catch (err) {
 			toastStore.error(getErrorMessage(err));
@@ -3589,7 +3977,7 @@
 		previewAttachment = null;
 		focusContextPath = '';
 		project.toggleTerminal();
-		if (browser && window.innerWidth < 1024 && project.showingTerminal) {
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH && project.showingTerminal) {
 			project.panelOpen = false;
 		}
 	}
@@ -3605,9 +3993,9 @@
 	/** Opens one file in the shared preview pane. */
 	function openAttachment(item: ConversationAttachment) {
 		previewAttachment = item;
-		// On phones the right panel is a drawer over the column; close it so the
+		// Below xl the right panel is a drawer over the column; close it so the
 		// preview pane is what the reader sees.
-		if (browser && window.innerWidth < 1024) closeSidePanel();
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 	}
 
 	/**
@@ -3617,8 +4005,8 @@
 	 */
 	async function showAttachmentInChat(item: ConversationAttachment) {
 		previewAttachment = null;
-		// The panel may stay open on a wide screen; a phone drawer would cover the row.
-		if (browser && window.innerWidth < 1024) closeSidePanel();
+		// The panel may stay open on a wide screen; an overlay drawer would cover the row.
+		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 		await tick();
 		await revealMessage(item.message_index);
 	}
@@ -4637,10 +5025,48 @@
 	</div>
 {/snippet}
 
+<TopBarLead id="chat-room">
+	{#snippet children()}
+		{#if agent && !focusMode}
+			{@const dmTitle = conversationId
+				? topBarTitle.chatTitle(`dm:${conversationId}`)
+				: topBarTitle.value}
+			{@const primaryTitle = dmTitle || agent}
+			{@const agentRunning = Boolean(agentSelection.current?.running)}
+			{@const statusText = streaming
+				? t('myaaw.chat.streaming')
+				: agentRunning
+					? t('myaaw.groups.online')
+					: t('myaaw.focus.status_stopped')}
+			{@const subtitle = dmTitle && dmTitle !== agent ? `${agent} · ${statusText}` : statusText}
+			<ChatRoomHeaderPill
+				title={primaryTitle}
+				{subtitle}
+				subtitleActive={streaming}
+				active={activeRightPanel === 'info'}
+				flat={Boolean(previewAttachment || project.hasTabBar || (botsMode && focusContextPath))}
+				tooltip={!classicMode
+					? `${t('myaaw.chat.bot_info')} (${formatShortcut('mod+shift+h')})`
+					: primaryTitle}
+				ariaLabel={!classicMode ? `${primaryTitle} — ${t('myaaw.chat.bot_info')}` : primaryTitle}
+				onclick={!classicMode ? toggleHistory : undefined}
+				class="max-w-[min(100%,18rem)] sm:max-w-[22rem]"
+			/>
+		{/if}
+	{/snippet}
+</TopBarLead>
+
 <TopBarActions id="chat-actions">
 	{#snippet children()}
-		<!-- Desktop moves these actions to the vertical right Activity Bar; phones keep them in the top bar. -->
-		<div class="flex items-center gap-1 lg:hidden">
+		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) moves them to the top bar. -->
+		<div
+			class={cn(
+				'flex items-center md:hidden',
+				!(previewAttachment || project.hasTabBar || (botsMode && focusContextPath))
+					? 'gap-0.5 rounded-full border border-border/75 bg-card/85 p-1 shadow-sm backdrop-blur-md terminal:rounded-none frost-card'
+					: 'gap-1'
+			)}
+		>
 			{#if !classicMode}
 				<Button
 					variant={activeRightPanel === 'info' ? 'secondary' : 'ghost'}
@@ -4724,15 +5150,48 @@
 <div class="relative flex h-full min-h-0">
 	<div class="flex min-w-0 flex-1">
 		<div
-			class={[
-				'flex min-w-0 flex-1 flex-col',
-				focusMode
-					? ''
-					: previewAttachment || project.hasTabBar || (botsMode && focusContextPath)
-						? ''
-						: 'lg:mt-14'
-			]}
+			role="group"
+			class="relative flex min-w-0 flex-1 flex-col"
+			ondragenter={(event) => {
+				if (!hasWorkspaceFileDragData(event)) return;
+				event.preventDefault();
+				if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+				workspaceDropHover = true;
+			}}
+			ondragover={(event) => {
+				if (!hasWorkspaceFileDragData(event)) return;
+				event.preventDefault();
+				if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+				workspaceDropHover = true;
+			}}
+			ondragleave={(event) => {
+				if (!workspaceDropHover) return;
+				const next = event.relatedTarget as Node | null;
+				if (next && event.currentTarget.contains(next)) return;
+				workspaceDropHover = false;
+			}}
+			ondrop={(event) => {
+				if (!hasWorkspaceFileDragData(event)) return;
+				event.preventDefault();
+				event.stopPropagation();
+				workspaceDropHover = false;
+				const ref = readWorkspaceFileDragData(event);
+				if (ref) addFileRef(ref);
+			}}
 		>
+			{#if workspaceDropHover && !project.showingChat}
+				<div
+					class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-sky-500 bg-sky-500/10 ring-2 ring-inset ring-sky-500/50 backdrop-blur-[1px]"
+					data-workspace-file-drop-overlay
+				>
+					<span
+						class="inline-flex items-center gap-1.5 rounded-full border border-sky-500/50 bg-background/95 px-3.5 py-1.5 text-xs font-medium text-sky-600 shadow-md dark:text-sky-400"
+					>
+						<FileCode2 class="h-4 w-4 shrink-0" />
+						{t('myaaw.chat.drop_file_ref')}
+					</span>
+				</div>
+			{/if}
 			{#if agent && previewAttachment}
 				<AttachmentPreview
 					{agent}
@@ -4765,7 +5224,9 @@
 						onSelectTerminal={() => project.selectTerminal()}
 						onCloseTerminal={closeProjectTerminal}
 						onSelectTab={(id) => project.selectTab(id)}
-						onCloseTab={(id) => project.closeTab(id)}
+						onCloseTab={closeProjectTab}
+						onCloseAllTabs={closeAllProjectTabs}
+						onCloseOtherTabs={closeOtherProjectTabs}
 					/>
 				{/if}
 
@@ -4775,9 +5236,11 @@
 						conversationId={projectConversationId}
 						activeTab={project.activeTab}
 						refreshKey={project.refreshKey}
-						onCloseTab={(id) => project.closeTab(id)}
+						onCloseTab={closeProjectTab}
 						onOpenFile={openProjectFile}
-						onSaved={() => project.bumpRefresh()}
+						onSaved={bumpGitRefresh}
+						onGitChanged={bumpGitRefresh}
+						onAskQuote={handleFileAskQuote}
 					/>
 				{/if}
 
@@ -4859,6 +5322,12 @@
 								class={cn(
 									'mx-auto relative w-full max-w-4xl space-y-5 px-4 py-6',
 									focusMode && items.length > 0 && 'pt-40',
+									!focusMode &&
+										!previewAttachment &&
+										!project.hasTabBar &&
+										!(botsMode && focusContextPath) &&
+										items.length > 0 &&
+										'pt-20',
 									railTurns.length > 1 && 'pr-8 md:pr-14',
 									// Nothing to read: sit in the middle of the column instead of
 									// hugging the top edge.
@@ -5285,16 +5754,56 @@
 																	</div>
 																</div>
 															{:else}
+																{@const parsedUserMessage = extractFileRefTokens(
+																	withoutContext(item.text)
+																)}
 																<div
 																	class="max-w-full wrap-break-word rounded-(--chat-bubble-radius) bg-secondary px-4 py-2.5 text-sm text-secondary-foreground ring-1 ring-(--chat-bubble-ring) terminal:bg-transparent terminal:px-0 terminal:py-0 terminal:text-foreground"
 																>
-																	<span
-																		class="mr-1.5 hidden select-none font-semibold text-muted-foreground terminal:inline"
-																	>
-																		❯
-																	</span><span class="whitespace-pre-wrap"
-																		>{withoutContext(item.text)}</span
-																	>
+																	{#if parsedUserMessage.refs.length > 0}
+																		<div
+																			class={cn(
+																				'flex flex-wrap items-center gap-1.5',
+																				parsedUserMessage.text && 'mb-1.5'
+																			)}
+																			data-message-file-refs
+																		>
+																			{#each parsedUserMessage.refs as ref (ref.path)}
+																				{#if !ref.isDir && project.workingDir}
+																					<button
+																						type="button"
+																						class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
+																						title={ref.path}
+																						onclick={() => openProjectFile(`/project/${ref.path}`)}
+																					>
+																						<FileCode2 class="h-3 w-3 shrink-0" />
+																						<span class="min-w-0 truncate">{ref.name}</span>
+																					</button>
+																				{:else}
+																					<span
+																						class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
+																						title={ref.path}
+																					>
+																						{#if ref.isDir}
+																							<Folder class="h-3 w-3 shrink-0" />
+																						{:else}
+																							<FileCode2 class="h-3 w-3 shrink-0" />
+																						{/if}
+																						<span class="min-w-0 truncate">{ref.name}</span>
+																					</span>
+																				{/if}
+																			{/each}
+																		</div>
+																	{/if}
+																	{#if parsedUserMessage.text}
+																		<span
+																			class="mr-1.5 hidden select-none font-semibold text-muted-foreground terminal:inline"
+																		>
+																			❯
+																		</span><span class="whitespace-pre-wrap"
+																			>{parsedUserMessage.text}</span
+																		>
+																	{/if}
 																</div>
 																{#if (item.quotes?.length ?? 0) > 0}
 																	{@const quoteCount = item.quotes?.length ?? 0}
@@ -5555,6 +6064,9 @@
 										bind:fileInput
 										bind:maximized={composerMaximized}
 										bind:dragOver
+										bind:fileRefDragOver
+										externalFileRefDragOver={workspaceDropHover && project.showingChat}
+										fileRefs={pendingFileRefs}
 										placeholder={t('myaaw.chat.placeholder')}
 										attachDisabled={pending.length >= MAX_IMAGES &&
 											pendingFiles.length >= MAX_FILES}
@@ -5577,6 +6089,8 @@
 											project.workingDir ? openProjectPanel() : (project.dialogOpen = true)}
 										onToggleTerminal={toggleProjectTerminal}
 										onFilesDrop={(files) => void addFiles(files)}
+										onWorkspaceFileDrop={addFileRef}
+										onRemoveFileRef={removeFileRef}
 										{onFileInput}
 										{onKeydown}
 										{onPaste}
@@ -6050,22 +6564,23 @@
 				class="fixed inset-0 z-40 bg-black/40 lg:hidden"
 				aria-label={t('myaaw.focus.panel_close')}
 				onclick={closeSidePanel}
+				transition:fade={{ duration: 150 }}
 			></button>
 		{/if}
 		<aside
 			inert={!rightSidebarOpen}
 			class={[
-				'fixed inset-y-0 right-0 z-50 w-full flex-col overflow-hidden border-l bg-card lg:relative lg:z-40 lg:h-full lg:max-w-none frost-drawer',
+				'fixed inset-y-0 right-0 z-50 flex w-full shrink-0 flex-col overflow-hidden border-l bg-card sm:w-88 sm:max-w-[85vw] sm:shadow-xl lg:relative lg:z-40 lg:h-full lg:max-w-none lg:translate-x-0 lg:shadow-none frost-drawer',
 				sidebarTransitionSuppressed
-					? 'lg:transition-none'
-					: 'lg:transition-[width] lg:duration-200',
+					? 'transition-none'
+					: 'transition-[translate,transform,visibility] duration-200 ease-out lg:transition-[width,visibility] lg:duration-200',
 				rightSidebarOpen
 					? activeRightPanel === 'project' || activeRightPanel === 'attachments'
-						? 'flex lg:w-68'
+						? 'visible translate-x-0 lg:w-68'
 						: botsMode || focusMode
-							? 'flex lg:w-88'
-							: 'flex lg:w-80'
-					: 'hidden lg:flex lg:w-0 lg:border-l-0'
+							? 'visible translate-x-0 lg:w-88'
+							: 'visible translate-x-0 lg:w-80'
+					: 'pointer-events-none invisible translate-x-full lg:w-0 lg:border-l-0'
 			]}
 		>
 			<div
@@ -6089,6 +6604,8 @@
 							workingDirExists={project.workingDirExists}
 							hasGit={project.hasGit}
 							refreshKey={project.refreshKey + projectsRefreshSeq}
+							isStreaming={streaming}
+							gitRefreshTrigger={gitRefreshTrigger + project.refreshKey}
 							terminalOpen={project.showingTerminal}
 							activeFilePath={project.activeFilePath}
 							subTab={project.sidebarTab}
@@ -6100,7 +6617,10 @@
 							onSelectConversation={openConversation}
 							onNewChatInProject={() => void newChat()}
 							onFileRenamed={(fromPath, toPath) => project.handleFileRenamed(fromPath, toPath)}
-							onFileDeleted={(deletedPath) => project.handleFileDeleted(deletedPath)}
+							onFileDeleted={(deletedPath) => {
+								closedTabs = pruneDeletedClosedTabs(closedTabs, deletedPath);
+								project.handleFileDeleted(deletedPath);
+							}}
 							onGitBranchChange={(branch) => {
 								const changed = project.gitBranch !== '' && project.gitBranch !== branch;
 								project.gitBranch = branch;
@@ -6147,7 +6667,7 @@
 							onClose={closeSidePanel}
 							onOpenContext={(path) => {
 								focusContextPath = path;
-								if (browser && window.innerWidth < 1024) closeSidePanel();
+								if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 							}}
 						/>
 					{:else if botsMode}
@@ -6169,7 +6689,7 @@
 							onClose={closeSidePanel}
 							onOpenContext={(path) => {
 								focusContextPath = path;
-								if (browser && window.innerWidth < 1024) closeSidePanel();
+								if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 							}}
 						/>
 					{:else}

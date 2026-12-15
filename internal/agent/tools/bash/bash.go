@@ -167,8 +167,9 @@ func (b *BashTool) executeCommand(parent context.Context, args BashArgs, tctx *t
 	// Using "bash -c" to allow complex commands (pipes, redirects, etc)
 	cmd := exec.CommandContext(ctx, "bash", "-c", args.Command)
 
-	// Set environment variables
-	cmd.Env = os.Environ() // Inherit current environment
+	// Daemons started by launchd/systemd inherit a minimal PATH, so use the
+	// login-shell PATH instead of os.Environ() for the user's toolchain.
+	cmd.Env = tools.UserEnv()
 	for k, v := range args.Env {
 		cmd.Env = tools.SetEnv(cmd.Env, k, v)
 	}

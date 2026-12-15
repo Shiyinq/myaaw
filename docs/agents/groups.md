@@ -97,7 +97,7 @@ When a user sends images (`images[]`) or documents (`files[]`) with `POST /group
 
 1. **Control Plane room copy (for UI, preview & Files tab)**:
    - Decoded files and images are persisted under `~/.myaaw/controlplane/group_uploads/<group_id>/<message_id>/<stored_name>` (`0700` dir, `0600` file), and their metadata (`GroupAttachment`) is saved in `group_messages.attachments_json`.
-   - Served via `GET /groups/:id/uploads/:msgId/:file` (`?download=1` forces download; path-traversal protected) and listed newest-first via `GET /groups/:id/attachments?limit=&offset=&kind=`.
+   - Served via `GET /groups/:id/uploads/:msgId/:file` (`?download=1` forces download; path-traversal protected) and listed newest-first via `GET /groups/:id/attachments?limit=&offset=&kind=`. Browser media elements (`<img>`/`<video>`) authenticate with short-lived HMAC-SHA256 signatures from `POST /groups/:id/uploads/sign` (`?exp=...&sig=...`) rather than putting bearer tokens in URLs, while explicit downloads fetch with the `Authorization: Bearer` header.
    - In the WebUI, images render as zoomable thumbnails (LightBox + download) and non-image files render as clickable chips above the user's message bubble; all uploads are also browsable in the **Files** tab of `GroupInspectorPanel` with preview and **Show in chat** auto-scroll.
    - Clearing chat history (`DELETE /groups/:id/messages`) or deleting the group (`DELETE /groups/:id`) automatically removes `~/.myaaw/controlplane/group_uploads/<group_id>/`.
 
@@ -161,7 +161,7 @@ sequenceDiagram
 
 | Guardrail | Behavior |
 | :--- | :--- |
-| **Authentication** | Every `/groups` and `/groups/:id/*` endpoint is registered **after** `cpMiddleware.RequireAuth(auth)` in `internal/services/controlplane/router.go`. Unauthenticated requests receive `401 Unauthorized`. |
+| **Authentication** | Every `/groups` and `/groups/:id/*` endpoint is registered **after** `cpMiddleware.RequireAuth(auth)` in `internal/services/controlplane/router.go`. Unauthenticated requests receive `401 Unauthorized` (raw `?token=` query parameters are not accepted; `GET /groups/:id/uploads/:msgId/:file` additionally accepts short-lived `exp`+`sig` HMAC signatures issued by `POST /groups/:id/uploads/sign`). Revoking a login immediately closes active `GET /groups/:id/stream` SSE connections bound to that login. |
 | **`max_turns` cap** | Defaults to `8` (configurable `1`–`50` per group). When `turn_count` reaches `max_turns` with speakers still queued, the run pauses cleanly (`paused: true`, `pause_reason: "max_turns"`) and emits `run_end` (`reason: "max_turns"`). |
 | **Manual `Stop` & `Continue`** | `POST /groups/:id/stop` cancels the run context, calls `POST /api/chat/stop` with the active `request_id` on the streaming agent so it stops spending LLM tokens immediately, and clears the queue. `POST /groups/:id/continue` resumes a paused run for `+N` extra turns (default `5`, clamped `1`–`20`). |
 | **Self-mention & duplicate prevention** | An agent cannot `@mention` itself into an infinite loop, and an agent already waiting in the queue is not duplicated. |
@@ -185,7 +185,7 @@ When a member agent (or one of its sub-agents) runs with approval mode enabled (
 
 ## 6. API & SSE Reference
 
-All Group Chat REST endpoints (`GET/POST /groups`, `GET/PATCH/DELETE /groups/:id`, `POST/DELETE /groups/:id/messages`, `POST /groups/:id/stop`, `POST /groups/:id/continue`) and the live Server-Sent Events stream (`GET /groups/:id/stream`) are served by the Control Plane behind `RequireAuth`.
+All Group Chat REST endpoints (`GET/POST /groups`, `GET/PATCH/DELETE /groups/:id`, `POST/DELETE /groups/:id/messages`, `POST /groups/:id/stop`, `POST /groups/:id/continue`, `POST /groups/:id/uploads/sign`) and the live Server-Sent Events stream (`GET /groups/:id/stream`) are served by the Control Plane behind `RequireAuth`.
 
 See [Control Plane API — Groups](../api/control-plane.md#23-groups) for the complete endpoint table, validation and error codes, JSON object shapes (`Group`, `GroupMember`, `GroupMessage`, `GroupRunState`), `curl` examples, and SSE event payloads.
 

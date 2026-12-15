@@ -7,22 +7,30 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"runtime"
+	"strings"
+	"sync/atomic"
 	"time"
+	"unicode"
 
 	"myaaw/internal/ports"
 	"myaaw/internal/webuiserver"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// Version is set at build time via -ldflags "-X main.Version=...".
+// Version and Commit are set at build time via -ldflags "-X main.Version=... -X main.Commit=...".
 var Version = "dev"
+var Commit = ""
 
 // listenDesktopLoopback binds a deterministic loopback port so the desktop
-// WebView keeps a stable origin (preserving localStorage/session across
-// launches) while serving everything over real same-origin HTTP/TCP (avoiding
-// macOS WKURLSchemeHandler POST body drops and opaque `wails://` origins).
+// WebView keeps a stable origin (preserving HttpOnly refresh cookies and
+// localStorage across launches on macOS WKWebView defaultDataStore, Windows
+// WebView2 %APPDATA% user data dir, and Linux WebKitGTK persistent storage)
+// while serving everything over real same-origin HTTP/TCP (avoiding macOS
+// WKURLSchemeHandler POST body drops and opaque `wails://` origins).
 func listenDesktopLoopback() (net.Listener, error) {
 	for port := ports.DesktopBase; port <= ports.DesktopMax; port++ {
 		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -33,7 +41,33 @@ func listenDesktopLoopback() (net.Listener, error) {
 	return net.Listen("tcp", "127.0.0.1:0")
 }
 
+func desktopDeviceName() string {
+	host, err := os.Hostname()
+	if err != nil {
+		return ""
+	}
+	return formatDesktopDeviceName(host)
+}
+
+func formatDesktopDeviceName(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range raw {
+		if !unicode.IsControl(r) {
+			b.WriteRune(r)
+		}
+	}
+	name := strings.TrimSpace(b.String())
+	const mdnsSuffix = ".local"
+	if len(name) >= len(mdnsSuffix) && strings.EqualFold(name[len(name)-len(mdnsSuffix):], mdnsSuffix) {
+		name = name[:len(name)-len(mdnsSuffix)]
+	}
+	return webuiserver.SanitizeDeviceName(name)
+}
+
 func main() {
+	cleanupStaleUpdateFiles()
+
 	ln, err := listenDesktopLoopback()
 	if err != nil {
 		log.Fatalf("failed to bind local desktop server: %v", err)
@@ -43,19 +77,52 @@ func main() {
 	handler := webuiserver.NewHandler(webuiserver.Options{
 		Assets:                   webAssetsFS(),
 		Desktop:                  true,
+		DeviceName:               desktopDeviceName(),
 		EnableDynamicRemoteProxy: true,
 		WebUIVersion:             Version,
 	})
 
-	// app is assigned below; the open-external route only runs once the window
-	// (and therefore the app) exists.
+	// app and mainWin are populated below before the window opens.
 	var app *application.App
+	var mainWin atomic.Pointer[application.WebviewWindow]
+	var quitting atomic.Bool
+
+	showMainWindow := func() {
+		if w := mainWin.Load(); w != nil {
+			w.Show()
+			w.UnMinimise()
+			w.Focus()
+		}
+	}
+	hideMainWindow := func() {
+		if w := mainWin.Load(); w != nil {
+			w.Hide()
+		}
+	}
+
+	bridge := newDesktopBridge()
+	openDesktopModal := func(eventName string) {
+		showMainWindow()
+		bridge.Send(eventName)
+	}
+	updater := newDesktopUpdater(desktopUpdaterOptions{
+		Version: Version,
+		Commit:  Commit,
+		QuitFunc: func() {
+			quitting.Store(true)
+			if app != nil {
+				app.Quit()
+			}
+		},
+	})
 	handler = withOpenExternal(handler, localOrigin, func(target string) error {
 		if app == nil {
 			return errors.New("desktop app is not ready")
 		}
 		return app.Browser.OpenURL(target)
 	})
+	handler = withDesktopBridge(handler, localOrigin, bridge, hideMainWindow)
+	handler = withDesktopUpdater(handler, localOrigin, updater)
 
 	httpServer := &http.Server{
 		Handler:           handler,
@@ -67,12 +134,12 @@ func main() {
 		}
 	}()
 	defer func() {
+		bridge.Close()
+		updater.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(ctx)
 	}()
-
-	var mainWindow *application.WebviewWindow
 
 	iconBytes := appIcon
 	if runtime.GOOS == "darwin" {
@@ -89,47 +156,123 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.myaaw.desktop",
 			OnSecondInstanceLaunch: func(_ application.SecondInstanceData) {
-				if mainWindow != nil {
-					mainWindow.Show()
-					mainWindow.UnMinimise()
-					mainWindow.Focus()
-				}
+				showMainWindow()
 			},
+		},
+		ShouldQuit: func() bool {
+			quitting.Store(true)
+			return true
+		},
+		OnShutdown: func() {
+			quitting.Store(true)
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
 
+	if runtime.GOOS == "darwin" {
+		app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(_ *application.ApplicationEvent) {
+			showMainWindow()
+		})
+		app.Event.OnApplicationEvent(events.Mac.ApplicationWillTerminate, func(_ *application.ApplicationEvent) {
+			quitting.Store(true)
+		})
+	}
+
 	// Standard native menus ensure clipboard shortcuts (Cmd/Ctrl+C/V/X/A/Z)
 	// work seamlessly inside the WebView across macOS, Windows, and Linux.
+	// File -> Close Tab owns Cmd/Ctrl+W so active file/diff tabs close first
+	// and the window hides only when no tab or modal handles the event.
 	appMenu := app.NewMenu()
 	if runtime.GOOS == "darwin" {
-		appMenu.AddRole(application.AppMenu)
+		myaawMenu := appMenu.AddSubmenu("Myaaw")
+		myaawMenu.Add("About Myaaw").OnClick(func(_ *application.Context) {
+			openDesktopModal("open-about")
+		})
+		myaawMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
+			openDesktopModal("open-updates")
+		})
+		myaawMenu.AddSeparator()
+		myaawMenu.AddRole(application.Hide)
+		myaawMenu.AddRole(application.HideOthers)
+		myaawMenu.AddRole(application.UnHide)
+		myaawMenu.AddSeparator()
+		myaawMenu.Add("Quit Myaaw").
+			SetAccelerator("CmdOrCtrl+q").
+			OnClick(func(_ *application.Context) {
+				quitting.Store(true)
+				app.Quit()
+			})
 	}
+	fileMenu := appMenu.AddSubmenu("File")
+	fileMenu.Add("Close Tab").
+		SetAccelerator("CmdOrCtrl+w").
+		OnClick(func(_ *application.Context) {
+			if w := mainWin.Load(); w != nil && w.IsVisible() {
+				if !bridge.Send("close-tab") {
+					hideMainWindow()
+				}
+			}
+		})
+	fileMenu.Add("Reopen Closed Tab").
+		SetAccelerator("CmdOrCtrl+Shift+t").
+		OnClick(func(_ *application.Context) {
+			if w := mainWin.Load(); w != nil && w.IsVisible() {
+				bridge.Send("reopen-tab")
+			}
+		})
 	appMenu.AddRole(application.EditMenu)
-	appMenu.AddRole(application.WindowMenu)
+	if runtime.GOOS == "darwin" {
+		appMenu.AddRole(application.WindowMenu)
+	} else {
+		// On Windows/Linux, application.WindowMenu includes CloseWindow (Ctrl+W),
+		// which would conflict with File -> Close Tab.
+		windowMenu := appMenu.AddSubmenu("Window")
+		windowMenu.AddRole(application.Minimise)
+		windowMenu.AddRole(application.Zoom)
+
+		helpMenu := appMenu.AddSubmenu("Help")
+		helpMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
+			openDesktopModal("open-updates")
+		})
+		helpMenu.Add("About Myaaw").OnClick(func(_ *application.Context) {
+			openDesktopModal("open-about")
+		})
+	}
 	app.Menu.Set(appMenu)
 
 	// EnableFileDrop stays off: Wails' native file drop lays an overlay over the
 	// WebView (macOS) that swallows OS drags and only reports file paths to Go,
 	// so the HTML5 drop events the chat composer uploads from never fire.
-	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "main",
-		Title:            "Myaaw",
-		Width:            1280,
-		Height:           820,
-		MinWidth:         900,
-		MinHeight:        600,
-		URL:              localOrigin + "/login",
-		JS:               fmt.Sprintf("window.__MYAAW_DESKTOP__ = true; window.__MYAAW_PLATFORM__ = %q;", runtime.GOOS),
-		EnableFileDrop:   false,
-		BackgroundType:   application.BackgroundTypeSolid,
-		BackgroundColour: application.NewRGB(23, 29, 48),
+	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:               "main",
+		Title:              "Myaaw",
+		Width:              1280,
+		Height:             820,
+		MinWidth:           900,
+		MinHeight:          600,
+		URL:                localOrigin + "/login",
+		JS:                 desktopBootstrapJS(runtime.GOOS),
+		UseApplicationMenu: true,
+		EnableFileDrop:     false,
+		BackgroundType:     application.BackgroundTypeSolid,
+		BackgroundColour:   application.NewRGB(23, 29, 48),
 		Mac: application.MacWindow{
 			TitleBar:                application.MacTitleBarHidden,
 			InvisibleTitleBarHeight: 32,
 		},
+	})
+	mainWin.Store(mainWindow)
+
+	// On macOS, clicking the red close button hides the window instead of
+	// destroying it so clicking the Dock icon reopens the live session.
+	// Cmd+Q / Tray Quit / system shutdown sets quitting=true so exit proceeds.
+	mainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if runtime.GOOS == "darwin" && !quitting.Load() {
+			e.Cancel()
+			hideMainWindow()
+		}
 	})
 
 	tray := app.SystemTray.New()
@@ -138,15 +281,17 @@ func main() {
 
 	trayMenu := app.NewMenu()
 	trayMenu.Add("Open Myaaw").OnClick(func(_ *application.Context) {
-		mainWindow.Show()
-		mainWindow.UnMinimise()
-		mainWindow.Focus()
+		showMainWindow()
 	})
 	trayMenu.Add("Hide Window").OnClick(func(_ *application.Context) {
-		mainWindow.Hide()
+		hideMainWindow()
+	})
+	trayMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
+		openDesktopModal("open-updates")
 	})
 	trayMenu.AddSeparator()
 	trayMenu.Add("Quit").OnClick(func(_ *application.Context) {
+		quitting.Store(true)
 		app.Quit()
 	})
 	tray.SetMenu(trayMenu)

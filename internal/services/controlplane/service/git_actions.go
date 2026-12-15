@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -234,6 +235,307 @@ func (s *GitService) Discard(agentName, convID string, userID int, paths []strin
 		}
 	}
 	return nil
+}
+
+var (
+	gitPatchIndexRe = regexp.MustCompile(`^index [0-9a-fA-F]{4,64}\.\.[0-9a-fA-F]{4,64}(?: (100644|100755))?$`)
+	gitPatchHunkRe  = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:\s.*)?$`)
+)
+
+// DiscardHunk reverts a single-file unified diff hunk from the working tree
+// (or unstages/reverts it from the index when staged == true) using
+// `git apply --reverse --unidiff-zero --whitespace=nowarn`.
+func (s *GitService) DiscardHunk(agentName, convID string, userID int, relPath, patch string, staged bool) error {
+	dir, err := s.resolveGitDir(agentName, convID, userID)
+	if err != nil {
+		return err
+	}
+	cleanPath, _, err := validateStrictGitRelPath(dir, relPath)
+	if err != nil {
+		return err
+	}
+	normalizedPatch, err := validateSingleFileHunkPatch(cleanPath, patch)
+	if err != nil {
+		return err
+	}
+
+	unlock := s.lockRepo(dir)
+	defer unlock()
+
+	// Re-validate path under repo lock to guard against symlink swaps.
+	if _, _, err := validateStrictGitRelPath(dir, cleanPath); err != nil {
+		return err
+	}
+
+	args := []string{"apply", "--reverse", "--unidiff-zero", "--whitespace=nowarn"}
+	if staged {
+		args = append(args, "--cached")
+	}
+	_, err = runGitWrite(dir, normalizedPatch, gitCommandTimeout, args...)
+	return err
+}
+
+func validateSingleFileHunkPatch(cleanPath, patch string) (string, error) {
+	if patch == "" || strings.TrimSpace(patch) == "" {
+		return "", fmt.Errorf("%w: patch is required", ErrInvalidGitArg)
+	}
+	if len(patch) > maxGitHunkPatchBytes {
+		return "", fmt.Errorf("%w: patch exceeds maximum allowed size", ErrInvalidGitArg)
+	}
+	if strings.ContainsRune(patch, '\x00') {
+		return "", fmt.Errorf("%w: patch contains NUL byte", ErrInvalidGitArg)
+	}
+
+	normalized := patch
+	if !strings.HasSuffix(normalized, "\n") {
+		normalized += "\n"
+	}
+
+	const (
+		phaseHeader = iota
+		phaseExpectPlus
+		phaseExpectHunk
+		phaseInHunk
+	)
+
+	lines := strings.Split(strings.TrimSuffix(normalized, "\n"), "\n")
+	phase := phaseHeader
+	var (
+		seenDiffGit         bool
+		seenAnyHeader       bool
+		seenIndex           bool
+		seenNewFileMode     bool
+		seenDeletedFileMode bool
+		seenOldMode         bool
+		seenNewMode         bool
+		oldIsDevNull        bool
+		newIsDevNull        bool
+		hunkCount           int
+		oldCount            int
+		newCount            int
+		oldSeen             int
+		newSeen             int
+		allowNoNewline      bool
+	)
+
+	for _, line := range lines {
+		switch phase {
+		case phaseHeader:
+			hdr := strings.TrimSuffix(line, "\r")
+			switch {
+			case strings.HasPrefix(hdr, "diff --git "):
+				if seenDiffGit || seenAnyHeader {
+					return "", fmt.Errorf("%w: duplicate or misplaced diff header", ErrInvalidGitArg)
+				}
+				if !matchesDiffGitHeader(hdr, cleanPath) {
+					return "", fmt.Errorf("%w: diff header path does not match target path", ErrInvalidGitArg)
+				}
+				seenDiffGit = true
+				seenAnyHeader = true
+			case strings.HasPrefix(hdr, "index "):
+				if seenIndex || !gitPatchIndexRe.MatchString(hdr) {
+					return "", fmt.Errorf("%w: invalid or unsupported index header", ErrInvalidGitArg)
+				}
+				seenIndex = true
+				seenAnyHeader = true
+			case strings.HasPrefix(hdr, "new file mode "):
+				mode := strings.TrimPrefix(hdr, "new file mode ")
+				if seenNewFileMode || seenDeletedFileMode || !isAllowedRegularGitMode(mode) {
+					return "", fmt.Errorf("%w: unsupported file mode header", ErrInvalidGitArg)
+				}
+				seenNewFileMode = true
+				seenAnyHeader = true
+			case strings.HasPrefix(hdr, "deleted file mode "):
+				mode := strings.TrimPrefix(hdr, "deleted file mode ")
+				if seenDeletedFileMode || seenNewFileMode || !isAllowedRegularGitMode(mode) {
+					return "", fmt.Errorf("%w: unsupported file mode header", ErrInvalidGitArg)
+				}
+				seenDeletedFileMode = true
+				seenAnyHeader = true
+			case strings.HasPrefix(hdr, "old mode "):
+				mode := strings.TrimPrefix(hdr, "old mode ")
+				if seenOldMode || !isAllowedRegularGitMode(mode) {
+					return "", fmt.Errorf("%w: unsupported file mode header", ErrInvalidGitArg)
+				}
+				seenOldMode = true
+				seenAnyHeader = true
+			case strings.HasPrefix(hdr, "new mode "):
+				mode := strings.TrimPrefix(hdr, "new mode ")
+				if seenNewMode || !isAllowedRegularGitMode(mode) {
+					return "", fmt.Errorf("%w: unsupported file mode header", ErrInvalidGitArg)
+				}
+				seenNewMode = true
+				seenAnyHeader = true
+			case strings.HasPrefix(hdr, "--- "):
+				isNull, ok := matchDiffFileSpec(strings.TrimPrefix(hdr, "--- "), "a/", cleanPath)
+				if !ok {
+					return "", fmt.Errorf("%w: patch source header does not match target path", ErrInvalidGitArg)
+				}
+				oldIsDevNull = isNull
+				seenAnyHeader = true
+				phase = phaseExpectPlus
+			default:
+				return "", fmt.Errorf("%w: unsupported patch header", ErrInvalidGitArg)
+			}
+
+		case phaseExpectPlus:
+			hdr := strings.TrimSuffix(line, "\r")
+			if !strings.HasPrefix(hdr, "+++ ") {
+				return "", fmt.Errorf("%w: expected +++ header after --- header", ErrInvalidGitArg)
+			}
+			isNull, ok := matchDiffFileSpec(strings.TrimPrefix(hdr, "+++ "), "b/", cleanPath)
+			if !ok {
+				return "", fmt.Errorf("%w: patch destination header does not match target path", ErrInvalidGitArg)
+			}
+			newIsDevNull = isNull
+			if oldIsDevNull && newIsDevNull {
+				return "", fmt.Errorf("%w: patch cannot have /dev/null on both sides", ErrInvalidGitArg)
+			}
+			if seenNewFileMode && !oldIsDevNull {
+				return "", fmt.Errorf("%w: new file patch must originate from /dev/null", ErrInvalidGitArg)
+			}
+			if seenDeletedFileMode && !newIsDevNull {
+				return "", fmt.Errorf("%w: deleted file patch must target /dev/null", ErrInvalidGitArg)
+			}
+			phase = phaseExpectHunk
+
+		case phaseExpectHunk:
+			hdr := strings.TrimSuffix(line, "\r")
+			if allowNoNewline && strings.HasPrefix(hdr, `\ `) {
+				allowNoNewline = false
+				continue
+			}
+			if hdr == "" && hunkCount > 0 {
+				allowNoNewline = false
+				continue
+			}
+			allowNoNewline = false
+			m := gitPatchHunkRe.FindStringSubmatch(hdr)
+			if m == nil {
+				return "", fmt.Errorf("%w: unexpected line outside hunk body", ErrInvalidGitArg)
+			}
+			var parseErr error
+			oldCount, parseErr = parseHunkCount(m[2])
+			if parseErr != nil {
+				return "", fmt.Errorf("%w: invalid hunk header", ErrInvalidGitArg)
+			}
+			newCount, parseErr = parseHunkCount(m[4])
+			if parseErr != nil {
+				return "", fmt.Errorf("%w: invalid hunk header", ErrInvalidGitArg)
+			}
+			if oldCount == 0 && newCount == 0 {
+				return "", fmt.Errorf("%w: empty hunk", ErrInvalidGitArg)
+			}
+			hunkCount++
+			oldSeen = 0
+			newSeen = 0
+			phase = phaseInHunk
+
+		case phaseInHunk:
+			if len(line) == 0 {
+				// Treat a blank line inside an active hunk as an empty context line.
+				oldSeen++
+				newSeen++
+			} else {
+				switch line[0] {
+				case ' ':
+					oldSeen++
+					newSeen++
+				case '-':
+					oldSeen++
+				case '+':
+					newSeen++
+				case '\\':
+					if !strings.HasPrefix(strings.TrimSuffix(line, "\r"), `\ `) {
+						return "", fmt.Errorf("%w: invalid hunk line", ErrInvalidGitArg)
+					}
+				default:
+					return "", fmt.Errorf("%w: invalid hunk line prefix", ErrInvalidGitArg)
+				}
+			}
+			if oldSeen > oldCount || newSeen > newCount {
+				return "", fmt.Errorf("%w: hunk line count mismatch", ErrInvalidGitArg)
+			}
+			if oldSeen == oldCount && newSeen == newCount {
+				phase = phaseExpectHunk
+				allowNoNewline = true
+			}
+		}
+	}
+
+	if phase != phaseExpectHunk || hunkCount == 0 {
+		return "", fmt.Errorf("%w: incomplete or empty hunk patch", ErrInvalidGitArg)
+	}
+	return normalized, nil
+}
+
+func isAllowedRegularGitMode(mode string) bool {
+	return mode == "100644" || mode == "100755"
+}
+
+func parseHunkCount(raw string) (int, error) {
+	if raw == "" {
+		return 1, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("invalid count")
+	}
+	return n, nil
+}
+
+func matchesDiffGitHeader(hdr, cleanPath string) bool {
+	rest := strings.TrimPrefix(hdr, "diff --git ")
+	if rest == "a/"+cleanPath+" b/"+cleanPath {
+		return true
+	}
+	// Handle Git C-style quoted paths: diff --git "a/..." "b/..."
+	left, rem, ok := parseGitQuotedToken(rest)
+	if !ok || !strings.HasPrefix(rem, " ") {
+		return false
+	}
+	right, tail, ok := parseGitQuotedToken(strings.TrimPrefix(rem, " "))
+	if !ok || tail != "" {
+		return false
+	}
+	return left == "a/"+cleanPath && right == "b/"+cleanPath
+}
+
+func matchDiffFileSpec(spec, prefix, cleanPath string) (isDevNull bool, ok bool) {
+	if spec == "/dev/null" || strings.HasPrefix(spec, "/dev/null\t") {
+		return true, true
+	}
+	var p string
+	if strings.HasPrefix(spec, `"`) {
+		unquoted, rem, parsed := parseGitQuotedToken(spec)
+		if !parsed || (rem != "" && !strings.HasPrefix(rem, "\t")) {
+			return false, false
+		}
+		p = unquoted
+	} else {
+		p = strings.SplitN(spec, "\t", 2)[0]
+	}
+	return false, p == prefix+cleanPath
+}
+
+func parseGitQuotedToken(raw string) (value, rest string, ok bool) {
+	if !strings.HasPrefix(raw, `"`) {
+		return "", "", false
+	}
+	for i := 1; i < len(raw); i++ {
+		if raw[i] == '\\' {
+			i++
+			continue
+		}
+		if raw[i] == '"' {
+			unquoted, err := strconv.Unquote(raw[:i+1])
+			if err != nil {
+				return "", "", false
+			}
+			return unquoted, raw[i+1:], true
+		}
+	}
+	return "", "", false
 }
 
 // Commit creates a commit (or amends HEAD when amend == true) using stdin so

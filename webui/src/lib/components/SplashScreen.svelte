@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
+	import MyaawWordmark from '$lib/components/common/MyaawWordmark.svelte';
 	import Logo from '$lib/components/common/Logo.svelte';
 	import AgentField from '$lib/components/landing/AgentField.svelte';
 </script>
@@ -16,6 +17,6 @@
 				<Logo class="h-24 w-24" />
 			{/snippet}
 		</Myaaw>
-		<span class="text-2xl font-bold tracking-tight">Myaaw</span>
+		<MyaawWordmark size="xl" />
 	</div>
 </div>

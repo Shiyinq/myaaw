@@ -19,7 +19,7 @@ myaaw api start --host 127.0.0.1 --port 16369  → control plane :16369 (daemon)
 
 - Agent servers keep running chat, tools, SQLite, channels, and the agent loop.
 - The control plane handles auth, management, filesystem, logs, and proxies chat to the agent server.
-- `--host` defaults to `127.0.0.1` (loopback). Use a tunnel or SSH to reach it remotely; see [Remote WebUI Connection](../webui/remote-connection.md).
+- `--host` defaults to `127.0.0.1` (loopback). Use a tunnel or SSH to reach it remotely; see [Remote WebUI Connection](../ui/remote-connection.md).
 - Swagger UI: `http://localhost:16369/docs/`.
 
 ## 2. Quick start
@@ -57,35 +57,122 @@ Store the returned `token` and send it on every other request:
 Authorization: Bearer <token>
 ```
 
-Credentials, synced dashboard settings, global external runtime defaults (`runtime_defaults`), and multi-agent group chats live in the SQLite database `~/.myaaw/controlplane/controlplane.db` (`0700` directory, `0600` database file, WAL mode). The `auth_account` table stores the username, bcrypt password hash (never plaintext), `role` (defaults to `"admin"`), and agent `user_id` (default `0`). Clients do not need to send `user_id`.
+Credentials, persistent login sessions (`auth_logins`, `auth_refresh_tokens`), synced dashboard settings, global external runtime defaults (`runtime_defaults`), Cockpit teams/Kanban boards, and multi-agent group chats live in the SQLite database `~/.myaaw/controlplane/controlplane.db` (`0700` directory, `0600` database file, WAL mode, schema v13). The `auth_account` table stores the username, bcrypt password hash (never plaintext), `role` (defaults to `"admin"`), and agent `user_id` (default `0`). Clients do not need to send `user_id`.
 
 ## 3. Authentication
 
-| Method | Path | Purpose |
-|---|---|---|
-| `POST` | `/auth/login` | `{username, password}` → `{token, expires_at, user_id, role, must_change_password}` |
-| `GET` | `/auth/me` | current `{username, user_id, role, must_change_password}` |
-| `POST` | `/auth/logout` | invalidate the current token |
-| `POST` | `/auth/change-password` | `{current_password, new_password}` |
-| `PUT` | `/auth/username` | `{password, new_username}` |
+The control plane uses a split-token model so browser and desktop logins survive `myaaw api restart` without storing raw bearer tokens in `localStorage` or SQLite:
 
-Tokens are valid for 24 hours. Changing the password invalidates all sessions. Restarting `myaaw api` also clears sessions (sessions stay in memory). `/health` and `/docs/*` are public; every other route requires the bearer token. The one exception is `GET /agents/:name/fs/raw`, which also accepts a valid short-lived `exp`+`sig` pair issued by `POST /agents/:name/fs/sign` (see Files below).
+| Token | Format | Default TTL | Storage |
+| :--- | :--- | :--- | :--- |
+| **Access token** | 32 random bytes (hex, opaque) | 15 minutes (`MYAAW_AUTH_ACCESS_TTL`) | Server memory (swept every 5 minutes) & client memory only |
+| **Refresh token** | 32 random bytes (hex, opaque) | 30 days sliding (`MYAAW_AUTH_REFRESH_TTL`), capped at 90 days absolute (`MYAAW_AUTH_REFRESH_ABSOLUTE_TTL`) | SHA-256 hash in SQLite (`auth_refresh_tokens`); plaintext only in `HttpOnly` cookie `myaaw_refresh` |
 
-The login response includes `user_id` (default `0`) and `role` (`"admin"` on the seeded account):
+### Auth routes
+
+| Visibility | Method | Path | Purpose |
+| :--- | :--- | :--- | :--- |
+| Public | `POST` | `/auth/login` | `{username, password}` → `200` `{token, expires_at, user_id, role, must_change_password}` (+ `Set-Cookie: myaaw_refresh` for `web`/`desktop` once password is changed) |
+| Public | `POST` | `/auth/refresh` | Rotate `myaaw_refresh` cookie → `200` `{token, expires_at, user_id, role, must_change_password}`. Requires `X-Myaaw-Client: web\|desktop` (`403` otherwise) |
+| Public | `POST` | `/auth/logout` | Revoke the current login (from refresh cookie and/or bearer token) and clear `myaaw_refresh` → `204`. Requires `X-Myaaw-Client: web\|desktop` when the cookie is present (`403` otherwise) |
+| `RequireAuth` | `GET` | `/auth/me` | Current `{username, user_id, role, must_change_password}` |
+| `RequireAuth` | `GET` | `/auth/logins` | Paginated login list (`?status=active\|history\|all&limit=50&cursor=...`) → `{logins, next_cursor?}` |
+| `RequireAuth` | `GET` | `/auth/logins/:id` | Detailed metadata for one login (adds `created_ip` and `user_agent`) |
+| `RequireAuth` | `DELETE` | `/auth/logins/:id` | Revoke one login and evict its in-memory access tokens (clears cookie if `current`) → `204` |
+| `RequireAuth` | `POST` | `/auth/logout-all` | Revoke every active login for the account, evict all access tokens, and clear cookie → `200 {"revoked": N}` |
+| `RequireAuth` | `POST` | `/auth/change-password` | `{current_password, new_password}` (min 8 chars) → atomically updates hash, revokes all logins/tokens, clears cookie → `200 {"ok": true}` |
+| `RequireAuth` | `PUT` | `/auth/username` | `{password, new_username}` → updates username while keeping active logins → `200 {"ok": true, "username": "..."}` |
+
+### Route protection & signed media URLs
+
+- **Public routes (before `RequireAuth`)**: `GET /health`, `GET /docs`, `GET /docs/*`, `POST /auth/login`, `POST /auth/refresh`, and `POST /auth/logout`. Keeping `/auth/refresh` and `/auth/logout` outside `RequireAuth` ensures clients can refresh or sign out cleanly even after `myaaw api restart` or after the 15-minute access token has expired.
+- **Bearer header only (no `?token=` fallback)**: `RequireAuth` reads the access token exclusively from the `Authorization` header (`Authorization: Bearer <token>`, or raw `<token>` for Swagger UI). Query-string `?token=` authentication is **not** accepted.
+- **Signed media/preview exceptions**: browser media elements and iframes that cannot attach `Authorization` headers authenticate with short-lived HMAC-SHA256 signatures (10-minute default `MEDIA_URL_TTL`, key at `~/.myaaw/config/media.key`):
+  - `GET /agents/:name/fs/raw` via `POST /agents/:name/fs/sign` (`?exp=...&sig=...`, see [Filesystem](#6-filesystem)).
+  - `GET /groups/:id/uploads/:msgId/:file` via `POST /groups/:id/uploads/sign` (`?exp=...&sig=...`, see [Groups](#23-groups)).
+  - `GET /agents/:name/project/preview/:token/*` (path-embedded signed preview token).
+
+### Client headers, CSRF, and `must_change_password`
+
+- **`X-Myaaw-Client`**: identifies the caller (`web` or `desktop`).
+  - On `POST /auth/login`: requests with `X-Myaaw-Client: web` or `desktop` receive a persistent `myaaw_refresh` cookie (unless `must_change_password` is `true`). Callers omitting the header (CLI, `curl`, Swagger UI) are recorded as `client: "api"` and receive only the short-lived bearer access token without creating orphan rows in `auth_refresh_tokens`.
+  - On `POST /auth/refresh` (always) and `POST /auth/logout` (whenever `myaaw_refresh` is sent): a valid `X-Myaaw-Client` (`web` or `desktop`) is **required** as CSRF defense-in-depth alongside `SameSite=Strict`; missing or invalid values return `403 Forbidden`.
+- **`X-Myaaw-Device`**: optional display label accepted only when `client` is `desktop` (control characters stripped, trimmed, max 64 runes; never used for authorization). The Myaaw desktop proxy populates it from `os.Hostname()`, while `myaaw webui` strips it on web requests.
+- **`must_change_password`**: `true` on a fresh install until the seeded `myaaw` / `myaawadmin` password is changed. While `must_change_password` is `true`, `POST /auth/login` does **not** issue a persistent refresh token/cookie and `POST /auth/refresh` rejects requests (`401`). The dashboard routes first-time logins to the profile page until the password is updated.
+- **Timing & error hygiene**: `POST /auth/login` runs a dummy bcrypt check when the username does not match to equalize timing, and auth handlers return generic `"internal server error"` messages on HTTP `500` without leaking raw error details.
+
+### Login & refresh response
+
+`POST /auth/login` and `POST /auth/refresh` return the same JSON payload:
 
 ```json
 {
   "token": "...",
-  "expires_at": "2026-10-20T20:00:00Z",
+  "expires_at": "2026-10-20T20:15:00Z",
   "user_id": 0,
   "role": "admin",
   "must_change_password": false
 }
 ```
 
-`must_change_password` is `true` on a fresh install until the seeded `myaaw` / `myaawadmin` password is changed. The dashboard routes first-time logins to the profile page when it is set.
+Chat and conversation endpoints use `user_id` automatically. Clients do not need to send `user_id` at all.
 
-Chat and conversation endpoints use this ID automatically. Clients do not need to send `user_id` at all.
+### Refresh cookie, rotation & reuse detection
+
+The control plane sets `myaaw_refresh` with `HttpOnly`, `SameSite=Strict`, host-only scope (no `Domain`), `Path=/` (rewritten by `myaaw webui` / desktop proxy to `/api/` or `/_webui/proxy/<scheme>/<host>/`), `Max-Age` clamped to `min(refreshTTL, absolute_expires_at - now)`, and `Secure` whenever the request arrived over HTTPS (direct TLS or `X-Forwarded-Proto: https` from a trusted proxy).
+
+Every `POST /auth/refresh` runs inside a SQLite `BEGIN IMMEDIATE` transaction:
+
+1. **Single-use atomic rotation**: marks the old token hash `rotated_at = now` conditionally (`WHERE rotated_at IS NULL AND revoked_at IS NULL`), inserts a new SHA-256 token hash for the same `login_id`, and advances `auth_logins.expires_at` (`min(now + refreshTTL, absolute_expires_at)`), `last_seen_at`, and `last_ip`.
+2. **10-second grace window**: if a rotated token is presented again within **10 seconds** (for example, a multi-tab race), the server returns `401` with `{"error":"refresh_in_progress","code":"refresh_in_progress"}` **without** clearing the cookie or revoking the login.
+3. **Reuse detection**: if a rotated token is presented **after** the 10-second grace window, the server revokes the entire login (`revoked_reason: "reuse"`), revokes all of its refresh tokens, immediately evicts all of its in-memory access tokens, clears the cookie, and returns `401`.
+4. **Automatic maintenance**: on startup and every 24 hours, the control plane prunes historical `auth_logins` (and cascading `auth_refresh_tokens`) older than 90 days past their `revoked_at` or `absolute_expires_at`, and sweeps expired in-memory access tokens every 5 minutes.
+
+### Login management (`/auth/logins`, `/auth/logout-all`)
+
+`GET /auth/logins` accepts `status=active` (default), `history` (revoked or expired), or `all`, `limit` (default `50`, max `100`), and an opaque `cursor` ordered newest-first by `(created_at DESC, id DESC)`:
+
+```json
+{
+  "logins": [
+    {
+      "id": "lg_0123456789abcdef0123456789abcdef",
+      "client": "web",
+      "browser": "Chrome",
+      "os": "macOS",
+      "device_name": null,
+      "last_ip": "Lokal",
+      "is_local": true,
+      "created_at": "2026-12-11T10:00:00Z",
+      "last_seen_at": "2026-12-11T18:00:00Z",
+      "expires_at": "2027-01-10T18:00:00Z",
+      "absolute_expires_at": "2027-03-11T10:00:00Z",
+      "status": "active",
+      "current": true
+    }
+  ],
+  "next_cursor": "..."
+}
+```
+
+- `status` is `"revoked"` (`revoked_at` set, with `revoked_reason` in `logout | logout_all | reuse | password_change`), `"expired"` (`expires_at <= now`, reflecting both sliding and absolute expiry), or `"active"`.
+- Loopback IPs (`127.0.0.0/8`, `::1`) are formatted as `last_ip: "Lokal"` with `is_local: true` so clients can localize the label.
+- `GET /auth/logins/:id` returns the same object plus `created_ip` and `user_agent` (omitted from the list endpoint).
+- Revoking a login (`DELETE /auth/logins/:id`, `POST /auth/logout-all`, or `POST /auth/change-password`) immediately removes its in-memory access tokens so subsequent API calls fail with `401` and closes active group SSE streams (`GET /groups/:id/stream`) subscribed to that `login_id`.
+
+### Auth environment variables & rate limits
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `MYAAW_TRUSTED_PROXIES` | `127.0.0.1/32,::1/128` | Comma-separated IPs/CIDRs trusted to supply `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`. Forwarded headers from untrusted peers are ignored. Never set `0.0.0.0/0` or `::/0`. See [Auth Reverse Proxy & nginx Guide](../ui/auth-proxy-nginx.md). |
+| `MYAAW_AUTH_ACCESS_TTL` | `15m` | Access token lifetime (Go duration). |
+| `MYAAW_AUTH_REFRESH_TTL` | `720h` (30d) | Sliding refresh token lifetime (Go duration). |
+| `MYAAW_AUTH_REFRESH_ABSOLUTE_TTL` | `2160h` (90d) | Absolute maximum login lifetime across rotations (Go duration). |
+| `MYAAW_AUTH_LOGIN_RPM` | `15` | Per-IP rate limit (requests/minute) for `POST /auth/login`. |
+| `MYAAW_AUTH_LOGIN_GLOBAL_RPM` | `60` | Global rate limit (requests/minute) across all IPs for `POST /auth/login`. |
+| `MYAAW_AUTH_REFRESH_RPM` | `60` | Per-IP rate limit (requests/minute) for `POST /auth/refresh`. |
+
+Rate limiters use a bounded 4,096-key table with expired/LRU eviction and return `429 Too Many Requests` with a `Retry-After` header (seconds).
 
 ## 4. Agents
 
@@ -487,7 +574,7 @@ Virtual roots are `/home`, `/user`, `/skills`, and `/jobs` — plus `/project` w
 | `DELETE` | `/agents/:name/fs?path=...&recursive=true&conversation_id=` | delete a file or directory |
 | `GET` | `/agents/:name/fs/raw?path=...&conversation_id=` | stream the raw bytes (images, video, audio, PDF, any binary) |
 | `POST` | `/agents/:name/fs/sign` | sign up to 200 media paths for a short-lived `/fs/raw` URL: `{"paths":[...], "conversation_id?":""}` → `{expires_at, urls:{path:"exp=…&sig=…"}}` |
-| `GET` | `/agents/:name/fs/search?q=milk&path=/home&conversation_id=` | search text |
+| `GET` | `/agents/:name/fs/search?q=milk&path=/home&conversation_id=&mode=&limit=` | search file contents (`mode=content`, default) or recursively search filenames/paths (`mode=name`, optional `limit` default/max `200`) |
 
 Editing an agent's instructions:
 
@@ -504,6 +591,11 @@ curl -X POST "http://localhost:16369/agents/myfriend/fs/write" \
 ```
 
 Limits: reads and writes are capped at 2 MiB, binary files return `415`, and the virtual roots cannot be deleted or renamed.
+
+`GET /agents/:name/fs/search` supports two modes via `mode`:
+
+- **`mode=content` (default when omitted):** case-insensitive substring scan across text file contents (capped at `50` matches), returning `{"matches": [{"path", "line", "text"}]}`.
+- **`mode=name`:** fast, case-insensitive recursive filename and relative-path search across `/project` (default when `conversation_id` — including `group:<id>` — has an attached working directory) or any agent root (`/home`, `/user`, `/skills`, `/jobs`). Skips `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.svelte-kit`, `dist`, `target`, `.next`, and symlinks; bounds depth (`20`), visited entries (`100,000`), traversal time (`2s`), and `limit` (default/max `200`); ranks exact basename > basename prefix > basename substring > relative-path substring. Returns `{"matches": [{"path", "rel_path", "name", "is_dir", "size", "line", "text"}], "truncated"?: true}` (`truncated` omitted when `false`). Unsupported `mode` values return `400`.
 
 `fs/raw` bypasses the text limits: it streams the file with its real `Content-Type`, supports `Range` (so `<video>` can seek), sends `X-Content-Type-Options: nosniff`, and adds `Content-Security-Policy: sandbox` for `svg`/`html`/`xml`. Pass `download=1` for `Content-Disposition: attachment`, e.g. `curl -OJ "http://localhost:16369/agents/myfriend/fs/raw?path=/home/pixel.png&download=1" -H "Authorization: Bearer $TOKEN"`.
 
@@ -1606,7 +1698,7 @@ An agent that has never recorded a run returns an empty summary (`runs: 0`) inst
 
 | Group | Endpoints |
 |---|---|
-| Auth | `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`, `POST /auth/change-password`, `PUT /auth/username` |
+| Auth | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me`, `GET /auth/logins`, `GET/DELETE /auth/logins/:id`, `POST /auth/logout-all`, `POST /auth/change-password`, `PUT /auth/username` |
 | Agents | `GET /agents`, `GET /capabilities`, `GET/DELETE /agents/:name`, `POST /agents/:name/onboard`, `POST /agents/:name/default` |
 | Chat | `POST /agents/:name/chat`, `POST /agents/:name/chat/stream`, `POST /agents/:name/chat/stop`, `GET /agents/:name/chat/runs`, `GET /agents/:name/chat/run/:id/stream`, `GET /events`, `GET /agents/:name/events` |
 | Approvals | `GET /agents/:name/approvals`, `POST /agents/:name/approvals/:id/decision`, `DELETE /agents/:name/approvals/grants`, `DELETE /agents/:name/approvals/grants/:key`, `DELETE /agents/:name/approvals/grants/:key/sessions/:conversation` |
@@ -1620,7 +1712,7 @@ An agent that has never recorded a run returns an empty summary (`runs: 0`) inst
 | Channels | `GET /channels`, `PUT/DELETE /channels/:channel` |
 | Config | `GET /config`, `PATCH /config`, `POST /config/reset`, `PATCH /config/reset` |
 | Conversations | `GET/POST /conversations`, `GET /conversations/activity?from=&to=`, `GET /conversations/projects`, `GET/PATCH/DELETE /conversations/:id`, `GET /conversations/:id/attachments?limit=&offset=&kind=`, `PUT /conversations/:id/pin`, `PUT /conversations/:id/folder`, `POST /conversations/:id/read`, `POST /conversations/:id/interactions` |
-| Git | `GET /conversations/:id/git/status`, `GET /git/log`, `GET /git/diff`, `GET /git/diffs`, `GET /git/commits/:hash`, `POST /git/stage`, `POST /git/unstage`, `POST /git/discard`, `POST /git/commit`, `GET /git/branches`, `POST /git/checkout`, `POST /git/fetch`, `POST /git/pull`, `POST /git/push`, `GET/POST /git/stashes`, `POST /git/stashes/apply`, `POST /git/stashes/pop`, `POST /git/stashes/drop` |
+| Git | `GET /conversations/:id/git/status`, `GET /git/log`, `GET /git/diff`, `GET /git/diffs`, `GET /git/commits/:hash`, `POST /git/stage`, `POST /git/unstage`, `POST /git/discard`, `POST /git/discard-hunk`, `POST /git/commit`, `GET /git/branches`, `POST /git/checkout`, `POST /git/fetch`, `POST /git/pull`, `POST /git/push`, `GET/POST /git/stashes`, `POST /git/stashes/apply`, `POST /git/stashes/pop`, `POST /git/stashes/drop` |
 | Chat folders | `GET /chat-folders`, `POST /chat-folders`, `PATCH /chat-folders/:folder`, `DELETE /chat-folders/:folder` |
 | Terminal | `GET/POST /terminal`, `GET /terminal-stream?ids=`, `GET/DELETE /terminal/:id`, `GET /terminal/:id/stream`, `POST /terminal/:id/input`, `POST /terminal/:id/resize`, `POST /terminal/:id/heartbeat` |
 | Logs | `GET /logs`, `GET /logs/stream` |
@@ -1628,7 +1720,7 @@ An agent that has never recorded a run returns an empty summary (`runs: 0`) inst
 | Cron | `GET/POST /cron`, `DELETE /cron/:id`, `POST /cron/:id/run`, `GET /cron/:id/history` |
 | Observability | `GET /observability/summary`, `GET /observability/sessions`, `GET /observability/sessions/:id`, `GET /observability/sessions/:id/stats`, `GET /observability/runs`, `GET /observability/runs/:id`, `DELETE /observability/runs` |
 | Backups | `GET/POST /backups`, `GET/DELETE /backups/:name`, `POST /backups/:name/restore` |
-| Groups | `GET/POST /groups`, `GET/PATCH/DELETE /groups/:id`, `POST/DELETE /groups/:id/messages`, `POST /groups/:id/interactions`, `POST /groups/:id/stop`, `POST /groups/:id/continue`, `GET /groups/:id/stream` |
+| Groups | `GET/POST /groups`, `GET/PATCH/DELETE /groups/:id`, `POST/DELETE /groups/:id/messages`, `POST /groups/:id/interactions`, `POST /groups/:id/read`, `POST /groups/:id/stop`, `POST /groups/:id/continue`, `GET /groups/:id/attachments`, `POST /groups/:id/uploads/sign`, `GET /groups/:id/uploads/:msgId/:file`, `GET /groups/:id/stream` |
 | Settings | `GET /settings`, `PATCH /settings` |
 | System | `GET /health`, `GET /docs/*` |
 
@@ -1639,21 +1731,23 @@ All `/agents/...` paths are prefixed with `/agents/:name`. `GET /capabilities`, 
 | Status | Meaning |
 |---|---|
 | `400` | invalid JSON, invalid path/group ID, or invalid config/request |
-| `401` | missing, invalid, or expired token |
-| `403` | conversation belongs to another user |
-| `404` | agent, group, provider, channel, job, conversation, log file, or backup archive not found |
+| `401` | missing, invalid, or expired token/signature (`code: "refresh_in_progress"` during the 10-second refresh grace window) |
+| `403` | forbidden (conversation belongs to another user, or missing/invalid `X-Myaaw-Client` CSRF header on auth endpoints) |
+| `404` | agent, group, login, provider, channel, job, conversation, log file, or backup archive not found |
 | `409` | agent already exists, server already running, or group run is not paused |
 | `413` | file too large |
 | `415` | binary file |
+| `429` | rate limit exceeded (`Retry-After` header included in seconds) |
 | `502` | agent server is not reachable |
 
 ## 20. Security notes
 
-- There is no rate limiting in the first version.
-- The control plane binds `127.0.0.1` by default (`--host`). To reach it remotely, use a tunnel or SSH port-forward instead of binding `0.0.0.0`. See [Remote WebUI Connection](../webui/remote-connection.md) and [WebUI Security](../webui/security.md).
+- **Rate limiting**: `POST /auth/login` enforces both a per-IP limit (`MYAAW_AUTH_LOGIN_RPM`, default `15`/min) and a global cap (`MYAAW_AUTH_LOGIN_GLOBAL_RPM`, default `60`/min); `POST /auth/refresh` enforces a per-IP limit (`MYAAW_AUTH_REFRESH_RPM`, default `60`/min). Rate limiters use bounded 4,096-entry maps and resolve client IPs only through `MYAAW_TRUSTED_PROXIES`.
+- **Trusted proxies**: `MYAAW_TRUSTED_PROXIES` defaults to `127.0.0.1/32,::1/128`. Forwarded IP/scheme headers (`X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto`) from untrusted peers are ignored. See [Auth Reverse Proxy & nginx Guide](../ui/auth-proxy-nginx.md) for Cloudflare, ngrok, and Tailscale proxy configurations.
+- The control plane binds `127.0.0.1` by default (`--host`). To reach it remotely, use a tunnel, reverse proxy, or SSH port-forward instead of binding `0.0.0.0`. See [Remote WebUI Connection](../ui/remote-connection.md) and [WebUI Security](../ui/security.md).
 - `/api/*` on the agent servers still has no auth; only the control plane protects access. Do not expose agent ports directly.
 - Tools can run Bash, filesystem, and Python operations, so control-plane access is privileged.
-- CORS defaults to loopback origins (`localhost` / `127.0.0.1` / `::1`). Set `ALLOWED_ORIGINS` (comma-separated) for a remote dashboard, or `ALLOWED_ORIGINS=*` for development. The control plane allows `Authorization` in CORS preflight requests. Daemon units carry no environment, so `myaaw api start --allowed-origins https://panel.example.com` is how the value reaches `api start`/`api restart`.
+- **CORS & credentials**: CORS defaults to loopback origins (`localhost` / `127.0.0.1` / `::1`) with `AllowCredentials: true`, allowing `Origin`, `Content-Type`, `Accept`, `Authorization`, `X-Myaaw-Client`, and `X-Myaaw-Device`. Set `ALLOWED_ORIGINS` (comma-separated explicit origins) for a cross-origin dashboard. Setting `ALLOWED_ORIGINS=*` (or including `*` in the list) **disables `AllowCredentials`** so cross-origin credentialed requests cannot steal refresh cookies — use explicit origins or a same-origin `/api` proxy for persistent browser sessions. Daemon units carry no environment, so `myaaw api start --allowed-origins https://panel.example.com` is how the value reaches `api start`/`api restart`.
 - The optional terminal (section 21) hands out a full shell; keep it off unless the control plane stays on loopback.
 
 ## 21. Terminal
@@ -1704,7 +1798,8 @@ Host-level archives on disk: `~/.myaaw-backups` by default, overridable with `MY
 | `POST` | `/backups/:name/restore` | apply it, body `{agent?, force, start, restore_packages}` |
 
 - `:name` must be an archive the server produced. Anything that is not `myaaw-backup-<agent>-<stamp>.tar.gz` inside the backup directory answers `404`, so the routes cannot read or delete arbitrary files.
-- SQLite databases are copied with `VACUUM INTO`, so a running daemon does not produce a torn archive.
+- SQLite databases are copied with `VACUUM INTO`, so a running daemon does not produce a torn archive. With `no_secrets: true`, the global `controlplane/controlplane.db` snapshot strips `auth_account`, `auth_logins`, and `auth_refresh_tokens` so credentials, IP/device history, and token hashes are never exported.
+- Restoring a global archive clears `auth_refresh_tokens` in the restored `controlplane.db` so older snapshots cannot revive revoked or rotated refresh tokens.
 - Restoring stops the agent daemon when it is running, writes a pre-restore archive, then replaces `~/.myaaw/agents/<agent>`. Without `force`, an existing agent is refused with `400`.
 - `start: true` starts the daemon again after a successful restore; it defaults to `false`.
 - Restore rewrites an agent directory, so the control plane token is as powerful here as on the CLI. Keep the API on loopback.
@@ -1736,7 +1831,8 @@ Host-level multi-agent chat rooms coordinated by the control plane. Rooms, membe
 | `POST` | `/groups/:id/stop` | cancel the active run and send a best-effort `/api/chat/stop` to the running agent (`{"stopped", "run_state"}`) |
 | `POST` | `/groups/:id/continue` | resume a run paused at `max_turns` for `+extra_turns` → `202` `{"continued": true, "run_state"}` (`409` if not paused) |
 | `GET` | `/groups/:id/attachments?limit=&offset=&kind=` | list uploaded images/files and agent `@attach(...)` deliverables in the group, newest first (`GroupAttachmentsPage`) |
-| `GET` | `/groups/:id/uploads/:msgId/:file?download=1` | serve one uploaded file/image for a group message (`download=1` forces attachment download) |
+| `POST` | `/groups/:id/uploads/sign` | sign 1–200 group upload paths (`{"paths":["<msgId>/<storedName>", ...]}`) → `{expires_at, urls:{path:"exp=...&sig=..."}}` |
+| `GET` | `/groups/:id/uploads/:msgId/:file?download=1` | serve one uploaded file/image for a group message (accepts bearer token or signed `exp`+`sig` suffix; `download=1` forces attachment download) |
 | `GET` | `/groups/:id/stream` | subscribe to live group Server-Sent Events (`text/event-stream`) |
 
 ### Validation & error rules
@@ -1757,6 +1853,7 @@ Host-level multi-agent chat rooms coordinated by the control plane. Rooms, membe
   - `offset`: optional 0-based index into the chronological transcript (default `0`). Pass a negative value (e.g. `offset=-1` with `limit=50`) to fetch the **tail page** of the latest `limit` messages.
   - `before_id`: optional message ID cursor. Returns up to `limit` messages strictly older than that message's `seq`, ordered oldest → newest — immune to concurrent SSE inserts at the bottom.
   - Queries use the indexed `seq` column (`idx_group_messages_group_seq`) so paged fetches never load the full transcript.
+- **Group upload signing (`POST /groups/:id/uploads/sign`)**: mirrors `POST /agents/:name/fs/sign` so browser `<img>`/`<video>` elements can render group uploads without putting bearer tokens in URLs. Send `{"paths":["<msgId>/<storedName>", ...]}` (1–200 entries) with a bearer token, then append the returned `exp=...&sig=...` suffix to `GET /groups/:id/uploads/:msgId/:file`. Each HMAC-SHA256 signature is scoped to `group:<id>` and `<msgId>/<storedName>`, expires after `MEDIA_URL_TTL` (default 10 minutes), and returns `401 {"error":"invalid or expired media signature"}` when invalid or expired.
 - **Continue (`POST /groups/:id/continue`)**: body is optional (`{"extra_turns": 5}` by default; values are clamped to `1`–`20`). Returns `409 {"error":"group run is not paused"}` when the group is not paused or has an empty queue.
 
 ### Examples
@@ -1915,7 +2012,7 @@ Optional per-chat working directory (`working_dir`) support lets a conversation 
 
 ### Per-conversation Git Source Control
 
-All routes below operate on the Git repository attached to conversation `:id` (requiring conversation ownership and a valid Git worktree; serialized per repository with a mutex, `GIT_TERMINAL_PROMPT=0`, and credential scrubbing on errors/output).
+All routes below operate on the Git repository attached to conversation `:id` — including multi-agent group rooms via `:id = group:<groupId>` (requiring conversation/group access and a valid Git worktree; serialized per repository with a mutex, `GIT_TERMINAL_PROMPT=0`, and credential scrubbing on errors/output).
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -1927,6 +2024,7 @@ All routes below operate on the Git repository attached to conversation `:id` (r
 | `POST` | `/agents/:name/conversations/:id/git/stage` | stage `{paths?, all?}` |
 | `POST` | `/agents/:name/conversations/:id/git/unstage` | unstage `{paths?, all?}` |
 | `POST` | `/agents/:name/conversations/:id/git/discard` | discard unstaged edits `{paths?, all?, include_untracked?}` (never removes gitignored files) |
+| `POST` | `/agents/:name/conversations/:id/git/discard-hunk` | revert a single unified-diff hunk `{path, patch, staged?}` → `{"ok": true}` (`staged: true` unstages/reverts the hunk from the index via `--cached`) |
 | `POST` | `/agents/:name/conversations/:id/git/commit` | create or amend a commit `{message, amend?}` |
 | `GET` | `/agents/:name/conversations/:id/git/branches` | list local and remote branches |
 | `POST` | `/agents/:name/conversations/:id/git/checkout` | switch to or create a branch `{branch, create?, from?}` |
@@ -1938,6 +2036,8 @@ All routes below operate on the Git repository attached to conversation `:id` (r
 | `POST` | `/agents/:name/conversations/:id/git/stashes/apply` | apply stash `{ref?}` without dropping |
 | `POST` | `/agents/:name/conversations/:id/git/stashes/pop` | apply and remove stash `{ref?}` |
 | `POST` | `/agents/:name/conversations/:id/git/stashes/drop` | permanently drop stash `{ref}` |
+
+- **`POST .../git/discard-hunk` security & validation:** works for both DM conversations and Group chats (`:id = group:<groupId>`). Validates that `path` is clean, repo-relative (rejects `..`, `.`, leading/trailing `/`, `\`, NUL/CR/LF, `.git`, and direct symlink targets) and resolves strictly inside the resolved Git repository root (re-checked under the per-repo lock). Validates `patch` (capped at `2 MiB`, no NUL bytes) as a single-file unified diff whose `diff --git` / `---` / `+++` headers match `path` (or `/dev/null` for added/deleted files) with verified hunk line counts, rejecting multi-file patches, binary/`GIT binary patch`, `rename`/`copy` headers, and symlink/gitlink modes (`120000`/`160000`). Executes `git apply --reverse --unidiff-zero --whitespace=nowarn` (plus `--cached` when `staged: true`, never `--unsafe-paths`) over stdin without a shell, ensuring a trailing newline.
 
 ## 25. Dashboard Settings
 
@@ -1985,7 +2085,7 @@ curl -X PATCH http://localhost:16369/settings \
 
 ## 26. Cockpit (Teams & Kanban)
 
-Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v12). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v13). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
 
 ### Team endpoints
 

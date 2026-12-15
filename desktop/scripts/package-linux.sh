@@ -17,6 +17,8 @@ RAW_VERSION="${VERSION:-$(git -C "${ROOT_DIR}" tag --sort=-creatordate | head -n
 if [[ -z "${RAW_VERSION}" ]]; then
 	RAW_VERSION="v0.1.0"
 fi
+GIT_COMMIT="${COMMIT:-$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || true)}"
+GIT_COMMIT="${GIT_COMMIT:0:8}"
 # Debian package versions must start with a digit.
 DEB_VERSION="${RAW_VERSION#v}"
 if [[ ! "${DEB_VERSION}" =~ ^[0-9] ]]; then
@@ -43,7 +45,7 @@ mkdir -p \
 echo "📦 Building ${APP_NAME} Desktop (${RAW_VERSION}, linux/${ARCH})..."
 CGO_ENABLED=1 GOOS=linux GOARCH="${ARCH}" go -C "${ROOT_DIR}/desktop" build \
 	-tags production,gtk3 \
-	-ldflags "-s -w -X main.Version=${RAW_VERSION}" \
+	-ldflags "-s -w -X main.Version=${RAW_VERSION} -X main.Commit=${GIT_COMMIT}" \
 	-o "${STAGE_DIR}/usr/bin/${PKG_NAME}" .
 chmod 0755 "${STAGE_DIR}/usr/bin/${PKG_NAME}"
 

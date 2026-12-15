@@ -1,5 +1,6 @@
 param(
     [string]$Version = "",
+    [string]$Commit = "",
     [string]$Arch = "amd64",
     [switch]$SkipInstaller,
     [switch]$RequireInstaller
@@ -20,6 +21,18 @@ if (-not (Test-Path $AssetsIndex)) {
 if (-not $Version) {
     $Version = (& git -C $RootDir tag --sort=-creatordate 2>$null | Select-Object -First 1)
     if (-not $Version) { $Version = "v0.1.0" }
+}
+if (-not $Commit) {
+    $Commit = $env:COMMIT
+}
+if (-not $Commit) {
+    $Commit = (& git -C $RootDir rev-parse --short HEAD 2>$null | Select-Object -First 1)
+}
+if ($Commit) {
+    $Commit = $Commit.Trim()
+    if ($Commit.Length -gt 8) {
+        $Commit = $Commit.Substring(0, 8)
+    }
 }
 $ShortVersion = $Version.TrimStart('v')
 # Windows VI_FIXEDFILEINFO requires dotted numeric version (e.g. 2026.12.7.0).
@@ -105,7 +118,7 @@ try {
     $env:GOARCH = $Arch
     & go -C $DesktopDir build `
         -tags production `
-        -ldflags "-H=windowsgui -s -w -X main.Version=$Version" `
+        -ldflags "-H=windowsgui -s -w -X main.Version=$Version -X main.Commit=$Commit" `
         -o $OutExe .
     if ($LASTEXITCODE -ne 0) { throw "go build failed with exit code $LASTEXITCODE" }
     Write-Host "Packaged portable executable: $OutExe"

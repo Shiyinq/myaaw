@@ -170,7 +170,8 @@ func (p *PythonTool) executePython(parent context.Context, args PythonArgs, tctx
 	// Create venv if it doesn't exist
 	if _, err := os.Stat(pythonBin); os.IsNotExist(err) {
 		log.Println("Creating Python virtual environment...")
-		cmd := exec.CommandContext(parent, "python3", "-m", "venv", venvDir)
+		cmd := exec.CommandContext(parent, tools.ResolveCommand("python3"), "-m", "venv", venvDir)
+		cmd.Env = tools.UserEnv()
 		if output, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Sprintf("Error creating virtual environment: %v\nOutput: %s", err, string(output))
 		}
@@ -188,6 +189,7 @@ func (p *PythonTool) executePython(parent context.Context, args PythonArgs, tctx
 			// Using pip install from venv
 			pipArgs := append([]string{"install"}, packages...)
 			cmd := exec.CommandContext(parent, pipBin, pipArgs...)
+			cmd.Env = tools.UserEnv()
 			if output, err := cmd.CombinedOutput(); err != nil {
 				return fmt.Sprintf("Error installing packages: %v\nOutput: %s", err, string(output))
 			}
@@ -206,7 +208,8 @@ func (p *PythonTool) executePython(parent context.Context, args PythonArgs, tctx
 	cmd := exec.CommandContext(ctx, pythonBin, scriptPath)
 
 	// Expose the active agent root to skills that persist their own data.
-	cmd.Env = os.Environ()
+	// UserEnv carries the login-shell PATH so scripts can find user toolchains.
+	cmd.Env = tools.UserEnv()
 	if agentRoot, err := agentdir.ActiveRoot(); err == nil {
 		cmd.Env = tools.SetEnv(cmd.Env, "MYAAW_AGENT", agentdir.Active())
 		cmd.Env = tools.SetEnv(cmd.Env, "MYAAW_AGENT_ROOT", agentRoot)

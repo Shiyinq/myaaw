@@ -213,6 +213,124 @@ func TestFileServiceSearch(t *testing.T) {
 	}
 }
 
+func TestFileServiceSearchNamesRecursiveProject(t *testing.T) {
+	home, _ := setupFileAgent(t)
+	files := NewFileService()
+
+	projectRoot := filepath.Join(home, "sample-project")
+	createFile := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(projectRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", full, err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", full, err)
+		}
+	}
+
+	// Deeply nested files inside unexpanded folders + ranking candidates.
+	createFile("deep/nested/folder/router", "exact match")
+	createFile("internal/services/controlplane/router.go", "package controlplane")
+	createFile("internal/services/controlplane/router_test.go", "package controlplane")
+	createFile("src/components/my_router.svelte", "<script></script>")
+	createFile("router/sub/index.ts", "export {}")
+
+	// Heavy/noisy directories that MUST be skipped.
+	for _, skipped := range []string{
+		".git/hooks/router.go",
+		"node_modules/pkg/router.js",
+		".venv/lib/router.py",
+		"venv/lib/router.py",
+		"__pycache__/router.pyc",
+		".svelte-kit/generated/router.js",
+		"dist/router.js",
+		"target/debug/router.rs",
+		".next/server/router.js",
+	} {
+		createFile(skipped, "ignored")
+	}
+
+	// Symlink inside project pointing outside MUST be skipped.
+	outsideDir := filepath.Join(home, "outside-dir")
+	if err := os.MkdirAll(outsideDir, 0o755); err == nil {
+		_ = os.WriteFile(filepath.Join(outsideDir, "router-secret.txt"), []byte("secret"), 0o644)
+		_ = os.Symlink(outsideDir, filepath.Join(projectRoot, "linked-outside"))
+	}
+
+	// Case-insensitive search across /project (default root when projectRoot is set).
+	matches, truncated, err := files.SearchNamesInProject("myfriend", "", "ROUTER", projectRoot, 200)
+	if err != nil {
+		t.Fatalf("SearchNamesInProject: %v", err)
+	}
+	if truncated {
+		t.Fatalf("expected truncated=false, got true")
+	}
+
+	// Verify none of the skipped directories or symlinks appeared.
+	for _, m := range matches {
+		for _, forbidden := range []string{
+			".git/", "node_modules/", ".venv/", "venv/", "__pycache__/",
+			".svelte-kit/", "dist/", "target/", ".next/", "linked-outside",
+		} {
+			if filepath.ToSlash(m.RelPath) == forbidden || len(m.RelPath) >= len(forbidden) && m.RelPath[:len(forbidden)] == forbidden {
+				t.Fatalf("unexpected skipped path in results: %+v", m)
+			}
+		}
+	}
+
+	// Verify ranking order:
+	// Rank 0 (exact basename): "router" (dir, depth 0) and "deep/nested/folder/router" (file, depth 3)
+	// Rank 1 (basename prefix): "internal/services/controlplane/router.go", "internal/services/controlplane/router_test.go"
+	// Rank 2 (basename substring): "src/components/my_router.svelte"
+	// Rank 3 (rel path substring): "router/sub" (dir), "router/sub/index.ts" (file)
+	if len(matches) < 6 {
+		t.Fatalf("expected at least 6 matches, got %d: %+v", len(matches), matches)
+	}
+	if matches[0].RelPath != "router" || !matches[0].IsDir {
+		t.Fatalf("matches[0] = %+v, want exact basename dir 'router'", matches[0])
+	}
+	if matches[1].RelPath != "deep/nested/folder/router" || matches[1].Path != "/project/deep/nested/folder/router" || matches[1].IsDir || matches[1].Size != int64(len("exact match")) {
+		t.Fatalf("matches[1] = %+v, want exact basename file 'deep/nested/folder/router'", matches[1])
+	}
+	if matches[2].RelPath != "internal/services/controlplane/router.go" {
+		t.Fatalf("matches[2] = %+v, want prefix 'internal/services/controlplane/router.go'", matches[2])
+	}
+	if matches[3].RelPath != "internal/services/controlplane/router_test.go" {
+		t.Fatalf("matches[3] = %+v, want prefix 'internal/services/controlplane/router_test.go'", matches[3])
+	}
+	if matches[4].RelPath != "src/components/my_router.svelte" {
+		t.Fatalf("matches[4] = %+v, want substring 'src/components/my_router.svelte'", matches[4])
+	}
+
+	// Relative path substring search finds deeply nested file.
+	pathMatches, _, err := files.SearchNamesInProject("myfriend", "/project", "nested/folder/router", projectRoot, 50)
+	if err != nil {
+		t.Fatalf("SearchNamesInProject path query: %v", err)
+	}
+	if len(pathMatches) != 1 || pathMatches[0].RelPath != "deep/nested/folder/router" {
+		t.Fatalf("pathMatches = %+v", pathMatches)
+	}
+
+	// Limit capping sets truncated=true.
+	limited, isTrunc, err := files.SearchNamesInProject("myfriend", "/project", "router", projectRoot, 2)
+	if err != nil {
+		t.Fatalf("SearchNamesInProject limited: %v", err)
+	}
+	if len(limited) != 2 || !isTrunc {
+		t.Fatalf("limited len=%d truncated=%v, want 2/true", len(limited), isTrunc)
+	}
+
+	// Agent workspace (/home) recursive name search also works without projectRoot.
+	homeMatches, _, err := files.SearchNames("myfriend", "/home", "todo", 50)
+	if err != nil {
+		t.Fatalf("SearchNames /home: %v", err)
+	}
+	if len(homeMatches) != 1 || homeMatches[0].Path != "/home/notes/todo.md" || homeMatches[0].Name != "todo.md" {
+		t.Fatalf("homeMatches = %+v", homeMatches)
+	}
+}
+
 func TestFileServiceUnknownAgent(t *testing.T) {
 	setupFileAgent(t)
 	files := NewFileService()

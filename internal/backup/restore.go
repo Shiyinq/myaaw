@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -236,6 +237,13 @@ func restoreGlobal(root, staging string, manifest Manifest, opts RestoreOptions)
 			}
 		}
 		if file.Path == controlPlaneArchivePath {
+			// Sanitize staged controlplane.db BEFORE moving into place so a failure or
+			// race never leaves stale refresh tokens at the live path.
+			if err := clearRestoredRefreshTokens(src); err != nil {
+				return RestoreResult{}, fmt.Errorf("clear restored refresh tokens: %w", err)
+			}
+			_ = os.Remove(src + "-wal")
+			_ = os.Remove(src + "-shm")
 			// Drop stale WAL/SHM side files so SQLite never replays old pages onto the restored DB.
 			_ = os.Remove(dst + "-wal")
 			_ = os.Remove(dst + "-shm")
@@ -252,6 +260,29 @@ func restoreGlobal(root, staging string, manifest Manifest, opts RestoreOptions)
 		Files: len(manifest.Files),
 		Note:  "restart the control plane API to load the restored configuration",
 	}, nil
+}
+
+// clearRestoredRefreshTokens removes all persisted refresh tokens from a
+// staged controlplane.db so older snapshots cannot revive revoked/rotated
+// tokens or trigger false reuse detection, then VACUUMs to flush WAL/pages.
+func clearRestoredRefreshTokens(dbPath string) error {
+	db, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	if _, err := db.Exec(`DELETE FROM auth_refresh_tokens`); err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return nil
+		}
+		return err
+	}
+	if _, err := db.Exec(`VACUUM`); err != nil {
+		return err
+	}
+	return nil
 }
 
 // globalRestorePath maps an archive entry to its on-disk location. Flat

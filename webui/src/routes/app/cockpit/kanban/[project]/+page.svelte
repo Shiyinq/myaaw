@@ -340,40 +340,44 @@
 	{/if}
 </svelte:head>
 
-<div class="relative flex h-full min-h-0 flex-col overflow-hidden bg-background">
+<div class="relative flex h-full min-h-0 flex-col overflow-hidden">
 	{#if activeProject}
-		<!-- Active Project Board Toolbar (borderless, matching Myaaw's top header) -->
-		<div class="flex min-h-14 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
-			<div class="flex min-w-0 items-center gap-1.5 pl-9 md:pl-0">
-				<a
-					href="/app/cockpit/kanban"
-					aria-label={t('myaaw.kanban.back_to_projects')}
-					title={t('myaaw.kanban.back_to_projects')}
-					class="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+		<!-- Active Project Board Toolbar (frosted pill bar matching Myaaw's top header) -->
+		<div class="flex min-h-16 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
+			<div class="flex min-w-0 items-center pl-13 md:pl-0">
+				<div
+					class="inline-flex h-11 max-w-full items-center gap-1.5 rounded-full border border-border/75 bg-card/85 pr-3.5 pl-1.5 shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
 				>
-					<ArrowLeft class="size-3.5 shrink-0" />
-					<span class="hidden sm:inline">{t('myaaw.kanban.projects_heading')}</span>
-				</a>
-				<span class="text-border" aria-hidden="true">/</span>
-				<span
-					class={['size-2 shrink-0 rounded-full', colorDots[activeProject.color] ?? 'bg-primary']}
-				></span>
-				<h1
-					class="max-w-40 truncate text-base font-bold tracking-tight text-foreground sm:max-w-64 sm:text-lg"
-				>
-					{activeProject.name}
-				</h1>
-				<span
-					class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
-				>
-					{headerTotalCount}
-				</span>
+					<a
+						href="/app/cockpit/kanban"
+						aria-label={t('myaaw.kanban.back_to_projects')}
+						title={t('myaaw.kanban.back_to_projects')}
+						class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
+					>
+						<ArrowLeft class="size-3.5 shrink-0" />
+						<span class="hidden sm:inline">{t('myaaw.kanban.projects_heading')}</span>
+					</a>
+					<span class="text-border" aria-hidden="true">/</span>
+					<span
+						class={['size-2 shrink-0 rounded-full', colorDots[activeProject.color] ?? 'bg-primary']}
+					></span>
+					<h1
+						class="max-w-32 truncate text-sm font-semibold tracking-tight text-foreground sm:max-w-60"
+					>
+						{activeProject.name}
+					</h1>
+					<span
+						class="shrink-0 rounded-full bg-muted/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
+					>
+						{headerTotalCount}
+					</span>
+				</div>
 			</div>
 
 			{#if kanbanStore.assigneeFilter}
 				<button
 					type="button"
-					class="inline-flex h-7 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-[11px] font-medium text-primary hover:bg-primary/15"
+					class="inline-flex h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15"
 					onclick={() => kanbanStore.clearAssigneeFilter()}
 				>
 					<span>{resolveActor(kanbanStore.assigneeFilter).name}</span>
@@ -385,7 +389,7 @@
 				<button
 					type="button"
 					data-kanban-active-status-chip
-					class="inline-flex h-7 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-[11px] font-medium text-primary hover:bg-primary/15"
+					class="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15"
 					onclick={() => kanbanStore.clearStatusFilter()}
 				>
 					<span class={['size-1.5 rounded-full', statusDotClass(kanbanStore.statusFilter)]}></span>
@@ -398,7 +402,7 @@
 				<button
 					type="button"
 					data-kanban-active-priority-chip
-					class="inline-flex h-7 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-[11px] font-medium text-primary hover:bg-primary/15"
+					class="inline-flex h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15"
 					onclick={() => kanbanStore.clearPriorityFilter()}
 				>
 					<span>{t(`myaaw.kanban.priority_${kanbanStore.priorityFilter}`)}</span>
@@ -406,13 +410,13 @@
 				</button>
 			{/if}
 
-			<div class="relative order-last w-full sm:order-none sm:ml-auto sm:w-52">
+			<div class="relative order-last w-full sm:order-none sm:ml-auto sm:w-56">
 				<Search
-					class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+					class="pointer-events-none absolute top-1/2 left-3.5 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
 				/>
 				<input
 					type="search"
-					class="h-8 w-full rounded-md border bg-background pr-2.5 pl-8 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+					class="h-11 w-full rounded-full border border-border/75 bg-card/85 pr-4 pl-9 text-[13px] shadow-sm backdrop-blur-md outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 terminal:rounded-none frost-card"
 					placeholder={t('myaaw.kanban.search_placeholder')}
 					value={searchInput}
 					oninput={(event) => handleSearchInput(event.currentTarget.value)}
@@ -421,7 +425,7 @@
 
 			<div class="ml-auto flex items-center gap-1.5 sm:ml-0 sm:gap-2">
 				<div
-					class="inline-flex h-8 items-center rounded-md border bg-muted/40 p-0.5"
+					class="inline-flex h-11 items-center rounded-full border border-border/75 bg-card/85 p-1 shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
 					role="group"
 					aria-label={t('myaaw.kanban.view_mode_label')}
 				>
@@ -432,9 +436,9 @@
 						aria-label={t('myaaw.kanban.view_board')}
 						title={t('myaaw.kanban.view_board')}
 						class={[
-							'inline-flex h-full items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors',
+							'inline-flex h-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors terminal:rounded-none',
 							viewMode === 'board'
-								? 'bg-background text-foreground shadow-xs'
+								? 'bg-muted text-foreground shadow-xs'
 								: 'text-muted-foreground hover:text-foreground'
 						]}
 						onclick={() => setViewMode('board')}
@@ -449,9 +453,9 @@
 						aria-label={t('myaaw.kanban.view_table')}
 						title={t('myaaw.kanban.view_table')}
 						class={[
-							'inline-flex h-full items-center gap-1 rounded-sm px-2 text-xs font-medium transition-colors',
+							'inline-flex h-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors terminal:rounded-none',
 							viewMode === 'table'
-								? 'bg-background text-foreground shadow-xs'
+								? 'bg-muted text-foreground shadow-xs'
 								: 'text-muted-foreground hover:text-foreground'
 						]}
 						onclick={() => setViewMode('table')}
@@ -464,10 +468,10 @@
 				<button
 					type="button"
 					class={[
-						'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors',
+						'inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium shadow-sm backdrop-blur-md transition-colors terminal:rounded-none sm:px-3.5',
 						kanbanStore.showOutcomes
-							? 'border-primary/40 bg-primary/10 text-primary'
-							: 'bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
+							? 'border-primary/40 bg-primary/15 text-primary'
+							: 'border-border/75 bg-card/85 text-muted-foreground hover:bg-card/95 hover:text-foreground frost-card'
 					]}
 					onclick={() => kanbanStore.toggleOutcomes()}
 				>
@@ -478,11 +482,13 @@
 
 				<button
 					type="button"
-					class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-xs transition-opacity hover:opacity-90 sm:px-3"
+					class="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary text-[13px] font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:w-auto sm:px-4"
 					onclick={() => openCreateCard('todo')}
+					aria-label={t('myaaw.kanban.new_card')}
+					title={t('myaaw.kanban.new_card')}
 				>
-					<Plus class="size-3.5 shrink-0" />
-					<span>{t('myaaw.kanban.new_card')}</span>
+					<Plus class="size-4 shrink-0 sm:size-3.5" />
+					<span class="hidden sm:inline">{t('myaaw.kanban.new_card')}</span>
 				</button>
 			</div>
 		</div>

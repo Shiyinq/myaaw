@@ -230,6 +230,39 @@ func (h *Handler) DiscardConversationGit(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"ok": true})
 }
 
+type gitDiscardHunkRequest struct {
+	Path   string `json:"path"`
+	Patch  string `json:"patch"`
+	Staged bool   `json:"staged"`
+}
+
+// DiscardConversationGitHunk reverts a single unified-diff hunk in the working
+// tree or unstages/reverts a staged hunk from the index when staged=true.
+// @Summary      Discard a single Git diff hunk
+// @Tags         Git
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        name path string true "Agent name"
+// @Param        id path string true "Conversation ID"
+// @Param        request body gitDiscardHunkRequest true "Target path, single-file unified diff patch, and optional staged flag"
+// @Success      200 {object} OKResponse
+// @Failure      400 {object} common.ErrorResponse
+// @Failure      401 {object} common.ErrorResponse
+// @Failure      403 {object} common.ErrorResponse
+// @Failure      404 {object} common.ErrorResponse
+// @Router       /agents/{name}/conversations/{id}/git/discard-hunk [post]
+func (h *Handler) DiscardConversationGitHunk(c fiber.Ctx) error {
+	var req gitDiscardHunkRequest
+	if err := c.Bind().Body(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	if err := h.git.DiscardHunk(c.Params("name"), c.Params("id"), h.requestUserID(c), req.Path, req.Patch, req.Staged); err != nil {
+		return gitError(c, err)
+	}
+	return c.JSON(fiber.Map{"ok": true})
+}
+
 type gitCommitRequest struct {
 	Message string `json:"message"`
 	Amend   bool   `json:"amend"`

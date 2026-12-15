@@ -11,6 +11,7 @@ export * from './contacts.svelte';
 export * from './context.svelte';
 export * from './conversations.svelte';
 export * from './cron.svelte';
+export * from './desktop.svelte';
 export * from './files.svelte';
 export * from './groups.svelte';
 export * from './logs.svelte';

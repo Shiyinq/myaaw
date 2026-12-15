@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 
 	"myaaw/internal/ports"
 )
@@ -18,7 +20,9 @@ var (
 )
 
 const (
-	DefaultReleaseAPIURL = "https://api.github.com/repos/Shiyinq/myaaw/releases/latest"
+	DefaultReleaseAPIURL  = "https://api.github.com/repos/Shiyinq/myaaw/releases/latest"
+	DefaultTrustedProxies = "127.0.0.1/32,::1/128"
+	MaxDeviceNameLength   = 64
 )
 
 // Options configures the shared WebUI HTTP handler used by both `myaaw webui`
@@ -43,6 +47,17 @@ type Options struct {
 
 	// Desktop indicates the UI is running inside the native Wails desktop app.
 	Desktop bool
+
+	// DeviceName is the desktop machine name forwarded as `X-Myaaw-Device` when
+	// Desktop is true. Ignored (and incoming `X-Myaaw-Device` stripped) when
+	// Desktop is false.
+	DeviceName string
+
+	// TrustedProxies is a comma-separated list of IP addresses or CIDR ranges
+	// trusted to supply `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`.
+	// When empty, resolved from `MYAAW_TRUSTED_PROXIES`, defaulting to loopback
+	// (`127.0.0.1/32,::1/128`).
+	TrustedProxies string
 
 	// EnableDynamicRemoteProxy enables `/_webui/proxy/<scheme>/<host>/...` so
 	// the desktop WebView can connect to any remote control plane without CORS
@@ -200,4 +215,72 @@ func (o Options) runtimeConfig() RuntimeConfig {
 		WebUIVersion:    o.resolveWebUIVersion(),
 		Desktop:         o.Desktop,
 	}
+}
+
+// SanitizeDeviceName strips control characters, trims surrounding whitespace,
+// and caps the result to MaxDeviceNameLength runes.
+func SanitizeDeviceName(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for _, r := range raw {
+		if !unicode.IsControl(r) {
+			b.WriteRune(r)
+		}
+	}
+	cleaned := strings.TrimSpace(b.String())
+	if cleaned == "" {
+		return ""
+	}
+	runes := []rune(cleaned)
+	if len(runes) > MaxDeviceNameLength {
+		return strings.TrimSpace(string(runes[:MaxDeviceNameLength]))
+	}
+	return cleaned
+}
+
+func (o Options) resolveDeviceName() string {
+	if !o.Desktop {
+		return ""
+	}
+	return SanitizeDeviceName(o.DeviceName)
+}
+
+func (o Options) resolveTrustedProxies() []netip.Prefix {
+	raw := strings.TrimSpace(o.TrustedProxies)
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("MYAAW_TRUSTED_PROXIES"))
+	}
+	if raw == "" {
+		raw = DefaultTrustedProxies
+	}
+	return parseTrustedProxies(raw)
+}
+
+func parseTrustedProxies(raw string) []netip.Prefix {
+	parts := strings.Split(raw, ",")
+	prefixes := make([]netip.Prefix, 0, len(parts))
+	for _, part := range parts {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			continue
+		}
+		if strings.Contains(token, "/") {
+			p, err := netip.ParsePrefix(token)
+			if err != nil {
+				continue
+			}
+			prefixes = append(prefixes, p.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(token)
+		if err != nil {
+			continue
+		}
+		addr = addr.Unmap().WithZone("")
+		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return prefixes
 }

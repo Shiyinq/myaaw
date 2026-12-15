@@ -1,7 +1,59 @@
+<script module lang="ts">
+	import type { WorkspaceFileRef } from '$lib/utils/fileDrag';
+
+	const FILE_REF_LINE = /^\[(File|Folder):\s*([^\]]+)\]\s*$/;
+
+	/**
+	 * Formats workspace path references as lightweight path-only tokens ahead of
+	 * the user's message text (never embedding file contents and never interfering
+	 * with Group Chat `@agent` routing).
+	 */
+	export function composeFileRefsText(text: string, refs: WorkspaceFileRef[]): string {
+		if (refs.length === 0) return text;
+		const lines = refs.map((ref) => {
+			const clean = ref.path
+				.trim()
+				.replace(/^\/project\/?/, '')
+				.replace(/^\/+/, '');
+			const safe = clean.startsWith('@') ? `./${clean}` : clean;
+			return ref.isDir ? `[Folder: ${safe}]` : `[File: ${safe}]`;
+		});
+		const header = lines.join('\n');
+		const trimmed = text.trim();
+		return trimmed ? `${header}\n\n${trimmed}` : header;
+	}
+
+	/**
+	 * Splits leading `[File: ...]` / `[Folder: ...]` path reference tokens from a
+	 * sent message so the bubble can display them as highlighted chips.
+	 */
+	export function extractFileRefTokens(raw: string): { refs: WorkspaceFileRef[]; text: string } {
+		if (!raw) return { refs: [], text: '' };
+		const lines = raw.split('\n');
+		const refs: WorkspaceFileRef[] = [];
+		let idx = 0;
+		while (idx < lines.length) {
+			const match = FILE_REF_LINE.exec(lines[idx]);
+			if (!match) break;
+			const isDir = match[1] === 'Folder';
+			const rawPath = match[2].trim().replace(/^\.\//, '');
+			if (!rawPath) break;
+			const name = rawPath.replace(/\/+$/, '').split('/').pop() || rawPath;
+			refs.push({ path: rawPath, name, isDir });
+			idx += 1;
+		}
+		if (refs.length === 0) return { refs: [], text: raw };
+		while (idx < lines.length && lines[idx].trim() === '') idx += 1;
+		return { refs, text: lines.slice(idx).join('\n') };
+	}
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import {
 		Check,
+		FileCode2,
+		Folder,
 		FolderGit2,
 		FolderOpen,
 		GitBranch,
@@ -13,11 +65,13 @@
 		Plus,
 		Send,
 		Square,
-		SquareTerminal
+		SquareTerminal,
+		X
 	} from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { useTranslation } from '$lib/i18n/useTranslation';
+	import { hasWorkspaceFileDragData, readWorkspaceFileDragData } from '$lib/utils/fileDrag';
 	import { formatShortcut } from '$lib/utils/keys';
 	import { cn } from '$lib/utils';
 
@@ -27,6 +81,9 @@
 		fileInput?: HTMLInputElement | null;
 		maximized?: boolean;
 		dragOver?: boolean;
+		fileRefDragOver?: boolean;
+		externalFileRefDragOver?: boolean;
+		fileRefs?: WorkspaceFileRef[];
 		placeholder: string;
 		accept?: string;
 		attachDisabled?: boolean;
@@ -45,6 +102,8 @@
 		onProjectClick?: () => void;
 		onToggleTerminal?: () => void;
 		onFilesDrop?: (files: FileList | null | undefined) => void;
+		onWorkspaceFileDrop?: (ref: WorkspaceFileRef) => void;
+		onRemoveFileRef?: (path: string) => void;
 		onFileInput?: (event: Event) => void;
 		onInput?: (event: Event) => void;
 		onKeydown?: (event: KeyboardEvent) => void;
@@ -67,6 +126,9 @@
 		fileInput = $bindable<HTMLInputElement | null>(null),
 		maximized = $bindable(false),
 		dragOver = $bindable(false),
+		fileRefDragOver = $bindable(false),
+		externalFileRefDragOver = false,
+		fileRefs = [],
 		placeholder,
 		accept = DEFAULT_ACCEPT,
 		attachDisabled = false,
@@ -85,6 +147,8 @@
 		onProjectClick,
 		onToggleTerminal,
 		onFilesDrop,
+		onWorkspaceFileDrop,
+		onRemoveFileRef,
 		onFileInput,
 		onInput,
 		onKeydown,
@@ -103,6 +167,18 @@
 	let expanded = $state(false);
 	let tall = $state(false);
 	let attachMenuOpen = $state(false);
+	let isFileRefDragActive = $derived(fileRefDragOver || externalFileRefDragOver);
+
+	// Ensure drag highlights always clear if a drag is cancelled outside the window.
+	$effect(() => {
+		if (!dragOver && !fileRefDragOver) return;
+		const clear = () => {
+			dragOver = false;
+			fileRefDragOver = false;
+		};
+		window.addEventListener('dragend', clear);
+		return () => window.removeEventListener('dragend', clear);
+	});
 
 	function autosize(node: HTMLTextAreaElement) {
 		const resize = () => {
@@ -212,24 +288,49 @@
 	role="group"
 	class={cn('mx-auto flex w-full max-w-4xl flex-col', maximized && 'min-h-0 flex-1')}
 	ondragenter={(event) => {
+		if (hasWorkspaceFileDragData(event)) {
+			acceptFileDrag(event);
+			fileRefDragOver = true;
+			dragOver = false;
+			return;
+		}
 		if (!hasFiles(event)) return;
 		acceptFileDrag(event);
 	}}
 	ondragover={(event) => {
+		if (hasWorkspaceFileDragData(event)) {
+			acceptFileDrag(event);
+			fileRefDragOver = true;
+			dragOver = false;
+			return;
+		}
 		if (!hasFiles(event)) return;
 		acceptFileDrag(event);
 		dragOver = true;
+		fileRefDragOver = false;
 	}}
 	ondragleave={(event) => {
 		event.preventDefault();
 		const next = event.relatedTarget as Node | null;
 		if (next && event.currentTarget.contains(next)) return;
 		dragOver = false;
+		fileRefDragOver = false;
 	}}
 	ondrop={(event) => {
+		if (hasWorkspaceFileDragData(event)) {
+			event.preventDefault();
+			event.stopPropagation();
+			fileRefDragOver = false;
+			dragOver = false;
+			const ref = readWorkspaceFileDragData(event);
+			if (ref) onWorkspaceFileDrop?.(ref);
+			return;
+		}
+		if (!hasFiles(event)) return;
 		event.preventDefault();
 		event.stopPropagation();
 		dragOver = false;
+		fileRefDragOver = false;
 		onFilesDrop?.(event.dataTransfer?.files);
 	}}
 >
@@ -240,6 +341,17 @@
 			>
 				<span class="size-1.5 animate-pulse rounded-full bg-destructive"></span>
 				{t('myaaw.chat.speech_listening')}
+			</span>
+		</div>
+	{/if}
+
+	{#if isFileRefDragActive}
+		<div class="order-2 mb-1.5 flex justify-center" data-file-ref-drop-hint>
+			<span
+				class="inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/12 px-2.5 py-1 text-[11px] font-medium text-sky-600 shadow-xs dark:text-sky-400"
+			>
+				<FileCode2 class="h-3.5 w-3.5 shrink-0" />
+				{t('myaaw.chat.drop_file_ref')}
 			</span>
 		</div>
 	{/if}
@@ -351,14 +463,17 @@
 		</DropdownMenu.Root>
 
 		<div
+			data-composer-box
+			data-file-ref-drag-over={isFileRefDragActive ? 'true' : undefined}
 			class={cn(
 				'@container relative flex min-h-11 min-w-0 flex-1 border bg-card shadow-sm transition-colors terminal:rounded-none sm:min-h-12 frost-card',
 				maximized
 					? 'min-h-0 flex-col items-stretch self-stretch rounded-2xl px-3 pt-1.5 pb-2'
-					: expanded
-						? 'flex-col items-stretch rounded-[1.75rem] px-3 pt-1 pb-1.5'
+					: expanded || fileRefs.length > 0
+						? 'flex-col items-stretch rounded-[1.75rem] px-3 pt-1.5 pb-1.5'
 						: 'items-center gap-1 rounded-[1.75rem] pr-1.5 pl-2.5',
-				dragOver && 'border-ring ring-2 ring-ring/30'
+				dragOver && !isFileRefDragActive && 'border-ring ring-2 ring-ring/30',
+				isFileRefDragActive && 'border-sky-500 bg-sky-500/10 ring-2 ring-sky-500/75'
 			)}
 		>
 			{#if tall || maximized}
@@ -379,36 +494,93 @@
 					{/if}
 				</button>
 			{/if}
-			<textarea
-				bind:this={textarea}
-				bind:value
-				use:autosize
-				oninput={onInput}
-				onkeydown={onKeydown}
-				onpaste={onPaste}
-				onclick={onClick}
-				rows={1}
-				{placeholder}
-				class={cn(
-					'block w-full resize-none overflow-y-auto bg-transparent px-1 py-2.5 text-sm leading-5 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
-					maximized
-						? 'min-h-0 flex-1'
-						: expanded
-							? 'max-h-40 min-h-9 flex-none sm:min-h-10'
-							: 'max-h-40 min-h-9 flex-1 sm:min-h-10',
-					expanded && 'pb-1.5',
-					(tall || maximized) && 'pr-9'
-				)}
-			></textarea>
-			{#if controls}
+			{#if fileRefs.length > 0}
 				<div
 					class={cn(
-						'flex shrink-0 items-center gap-0.5 sm:gap-1',
-						expanded || maximized ? 'justify-end pt-1' : 'mb-[7px] self-end'
+						'flex flex-wrap items-center gap-1.5 pt-1 pb-0.5',
+						(tall || maximized) && 'pr-9'
 					)}
+					data-file-refs
 				>
-					{@render controls()}
+					{#each fileRefs as ref (ref.path)}
+						<span
+							class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
+							title={ref.path}
+							data-file-ref={ref.path}
+						>
+							{#if ref.isDir}
+								<Folder class="h-3 w-3 shrink-0" />
+							{:else}
+								<FileCode2 class="h-3 w-3 shrink-0" />
+							{/if}
+							<span class="min-w-0 truncate">{ref.name}</span>
+							{#if onRemoveFileRef}
+								<button
+									type="button"
+									class="ml-0.5 grid size-3.5 shrink-0 place-items-center rounded-full text-sky-600/75 transition-colors hover:bg-sky-500/20 hover:text-sky-700 dark:text-sky-400/80 dark:hover:text-sky-300"
+									onclick={() => onRemoveFileRef(ref.path)}
+									aria-label={t('myaaw.chat.remove_file_ref')}
+									title={t('myaaw.chat.remove_file_ref')}
+								>
+									<X class="h-2.5 w-2.5" />
+								</button>
+							{/if}
+						</span>
+					{/each}
 				</div>
+			{/if}
+			{#if fileRefs.length > 0 && !expanded && !maximized}
+				<div class="flex min-w-0 items-center gap-1">
+					<textarea
+						bind:this={textarea}
+						bind:value
+						use:autosize
+						oninput={onInput}
+						onkeydown={onKeydown}
+						onpaste={onPaste}
+						onclick={onClick}
+						rows={1}
+						{placeholder}
+						class="block max-h-40 min-h-9 w-full flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-5 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] sm:min-h-10 [&::-webkit-scrollbar]:hidden"
+					></textarea>
+					{#if controls}
+						<div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
+							{@render controls()}
+						</div>
+					{/if}
+				</div>
+			{:else}
+				<textarea
+					bind:this={textarea}
+					bind:value
+					use:autosize
+					oninput={onInput}
+					onkeydown={onKeydown}
+					onpaste={onPaste}
+					onclick={onClick}
+					rows={1}
+					{placeholder}
+					class={cn(
+						'block w-full resize-none overflow-y-auto bg-transparent px-1 py-2.5 text-sm leading-5 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
+						maximized
+							? 'min-h-0 flex-1'
+							: expanded
+								? 'max-h-40 min-h-9 flex-none sm:min-h-10'
+								: 'max-h-40 min-h-9 flex-1 sm:min-h-10',
+						expanded && 'pb-1.5',
+						(tall || maximized) && 'pr-9'
+					)}
+				></textarea>
+				{#if controls}
+					<div
+						class={cn(
+							'flex shrink-0 items-center gap-0.5 sm:gap-1',
+							expanded || maximized ? 'justify-end pt-1' : 'mb-[7px] self-end'
+						)}
+					>
+						{@render controls()}
+					</div>
+				{/if}
 			{/if}
 		</div>
 

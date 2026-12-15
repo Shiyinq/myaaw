@@ -25,3 +25,23 @@ export const topBarSlot = {
 		}
 	}
 };
+
+let leadSlot = $state<TopBarSlot | null>(null);
+
+/**
+ * Optional leading widget in the top bar (e.g. the Telegram-style floating room
+ * pill in DM and Group chats). Replaces the plain `<h1>` while mounted.
+ */
+export const topBarLeadSlot = {
+	get current() {
+		return leadSlot;
+	},
+	set(next: TopBarSlot) {
+		leadSlot = next;
+	},
+	clear(id?: string) {
+		if (!id || leadSlot?.id === id) {
+			leadSlot = null;
+		}
+	}
+};

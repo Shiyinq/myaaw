@@ -14,7 +14,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 )
 
-const controlPlaneSchemaVersion = 12
+const controlPlaneSchemaVersion = 13
 
 var controlPlaneSchemaV1 = []string{
 	`CREATE TABLE IF NOT EXISTS auth_account (
@@ -190,6 +190,10 @@ func (c *ControlPlaneDB) migrate() error {
 			_ = tx.Rollback()
 			return err
 		}
+		if err := applyAuthLoginsSchemaV13(tx); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
 	} else {
 		if version < 2 {
 			if _, err := tx.Exec(`ALTER TABLE group_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT ''`); err != nil {
@@ -288,6 +292,12 @@ func (c *ControlPlaneDB) migrate() error {
 				return fmt.Errorf("apply controlplane schema v12: %w", err)
 			}
 		}
+		if version < 13 {
+			if err := applyAuthLoginsSchemaV13(tx); err != nil {
+				_ = tx.Rollback()
+				return err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit controlplane schema: %w", err)
@@ -316,6 +326,48 @@ func applyCockpitSchemaV8(tx *sql.Tx) error {
 	}
 	if err := kanban.SeedDefaultsTx(tx, now); err != nil {
 		return fmt.Errorf("apply controlplane schema v8 (seed kanban): %w", err)
+	}
+	return nil
+}
+
+func applyAuthLoginsSchemaV13(tx *sql.Tx) error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS auth_logins (
+			id                  TEXT PRIMARY KEY,
+			account_id          INTEGER NOT NULL DEFAULT 1,
+			client              TEXT NOT NULL,
+			device_name         TEXT,
+			browser             TEXT,
+			os                  TEXT,
+			user_agent          TEXT,
+			created_ip          TEXT,
+			last_ip             TEXT,
+			created_at          INTEGER NOT NULL,
+			last_seen_at        INTEGER NOT NULL,
+			expires_at          INTEGER NOT NULL,
+			absolute_expires_at INTEGER NOT NULL,
+			revoked_at          INTEGER,
+			revoked_reason      TEXT
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_auth_logins_account
+			ON auth_logins(account_id, created_at DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_auth_logins_active
+			ON auth_logins(account_id, revoked_at, expires_at)`,
+		`CREATE TABLE IF NOT EXISTS auth_refresh_tokens (
+			token_hash TEXT PRIMARY KEY,
+			login_id   TEXT NOT NULL REFERENCES auth_logins(id) ON DELETE CASCADE,
+			created_at INTEGER NOT NULL,
+			expires_at INTEGER NOT NULL,
+			rotated_at INTEGER,
+			revoked_at INTEGER
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_auth_refresh_login
+			ON auth_refresh_tokens(login_id)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("apply controlplane schema v13 (auth_logins): %w", err)
+		}
 	}
 	return nil
 }

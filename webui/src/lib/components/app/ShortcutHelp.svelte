@@ -1,11 +1,31 @@
 <script lang="ts">
 	import * as Dialog from '$lib/components/ui/dialog';
+	import { isDesktopApp } from '$lib/constants/api';
 	import { shortcutHelp } from '$lib/stores/shortcutHelp.svelte';
-	import { shortcutGroups } from '$lib/shortcuts';
+	import { shortcutGroups, type ShortcutGroup } from '$lib/shortcuts';
 	import { formatShortcut, isMac } from '$lib/utils/keys';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 
 	const { t } = useTranslation();
+
+	const displayGroups = $derived.by<ShortcutGroup[]>(() => {
+		// Re-check desktop state whenever the dialog opens so late hydration stays accurate.
+		void shortcutHelp.open;
+		const desktop = isDesktopApp();
+		const workspaceGroup: ShortcutGroup = {
+			titleKey: 'myaaw.shortcuts.group_workspace',
+			entries: desktop
+				? [
+						{ combo: 'mod+w', labelKey: 'myaaw.shortcuts.close_tab_desktop' },
+						{ combo: 'mod+shift+t', labelKey: 'myaaw.shortcuts.reopen_tab' }
+					]
+				: [
+						{ combo: 'alt+w', labelKey: 'myaaw.shortcuts.close_tab' },
+						{ combo: 'alt+shift+t', labelKey: 'myaaw.shortcuts.reopen_tab' }
+					]
+		};
+		return [...shortcutGroups, workspaceGroup];
+	});
 </script>
 
 <Dialog.Root open={shortcutHelp.open} onOpenChange={(value) => shortcutHelp.set(value)}>
@@ -18,7 +38,7 @@
 			</Dialog.Header>
 
 			<div class="max-h-[60vh] space-y-5 overflow-y-auto pr-1">
-				{#each shortcutGroups as group (group.titleKey)}
+				{#each displayGroups as group (group.titleKey)}
 					<section class="space-y-1.5">
 						<p class="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
 							{t(group.titleKey)}

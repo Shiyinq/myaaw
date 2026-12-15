@@ -136,7 +136,7 @@ myaaw-backup-global-<timestamp>.tar.gz
   config/tool_prices.json
 ```
 
-`controlplane/controlplane.db` is captured as a live single-file SQLite snapshot via `VACUUM INTO` (no `-wal`/`-shm` side files) and holds control-plane credentials, UI settings, and multi-agent group chats. With `--no-secrets`, `auth_account` is deleted from the temporary snapshot (`DELETE FROM auth_account; VACUUM;`) so UI settings and group chats are still backed up without leaking `password_hash`; on restore to a fresh host, `myaaw api` automatically seeds default credentials (`myaaw` / `myaawadmin`, `role: "admin"`, `must_change_password: true`) while preserving the restored settings and groups.
+`controlplane/controlplane.db` is captured as a live single-file SQLite snapshot via `VACUUM INTO` (no `-wal`/`-shm` side files) and holds control-plane credentials, persistent login records (`auth_logins`, `auth_refresh_tokens`), UI settings, runtime defaults, Cockpit teams/Kanban boards, and multi-agent group chats. With `--no-secrets`, `auth_refresh_tokens`, `auth_logins`, and `auth_account` are deleted from the temporary snapshot (`VACUUM`ed afterwards and recorded in `manifest.Excludes`) so UI settings and group chats are still backed up without leaking `password_hash`, login IP/device/User-Agent history, or refresh token hashes; on restore to a fresh host, `myaaw api` automatically seeds default credentials (`myaaw` / `myaawadmin`, `role: "admin"`, `must_change_password: true`) while preserving the restored settings and groups.
 
 ## Manifest
 
@@ -154,7 +154,7 @@ Archives are written to a temporary file, synced, then renamed. Permissions: arc
 | `--include-logs` | Include `logs/`, `.logs/`, `cron/runs/`, and `jobs/*.log`. |
 | `--include-venv` | Include `home/.venv` (same platform only). |
 | `--include-caches` | Include `.playwright-mcp/` and `tmp/`. |
-| `--no-secrets` | Exclude `.env`, blank `api_key` in `config/config.json`, blank tokens in `contacts.json`, strip `auth_account` from the `controlplane/controlplane.db` snapshot (preserving settings and group chats). |
+| `--no-secrets` | Exclude `.env`, blank `api_key` in `config/config.json`, blank tokens in `contacts.json`, and strip `auth_account`, `auth_logins`, and `auth_refresh_tokens` from the `controlplane/controlplane.db` snapshot (preserving settings and group chats). |
 | `--json` | Print a machine-readable summary. |
 
 ## Restore
@@ -219,7 +219,7 @@ Restore flags:
 myaaw restore myaaw-backup-global-20261027-002704.tar.gz --force
 ```
 
-Restores `agents.json` and the model tables into `~/.myaaw/config/`, and `controlplane/controlplane.db` into `~/.myaaw/controlplane/controlplane.db` (mode `0600`). Existing files are copied to `<name>.pre-restore-<timestamp>` first, and stale `controlplane.db-wal` / `controlplane.db-shm` side files are removed so SQLite never replays old WAL frames onto the restored database. Restart the control plane API afterwards.
+Restores `agents.json` and the model tables into `~/.myaaw/config/`, and `controlplane/controlplane.db` into `~/.myaaw/controlplane/controlplane.db` (mode `0600`). Existing files are copied to `<name>.pre-restore-<timestamp>` first, stale `controlplane.db-wal` / `controlplane.db-shm` side files are removed so SQLite never replays old WAL frames onto the restored database, and `auth_refresh_tokens` is cleared (`DELETE FROM auth_refresh_tokens`) so older snapshots cannot revive revoked or rotated refresh tokens or trigger false reuse detection. Restart the control plane API afterwards (clients sign in once to start a fresh refresh cycle).
 
 ### Manual extraction
 
@@ -247,7 +247,7 @@ Every `files[]` entry in `manifest.json` has the expected `sha256`.
 
 ## Security
 
-- Archives contain `.env`, provider API keys, A2A tokens, and `controlplane/controlplane.db` (which includes the control-plane password hash unless `--no-secrets` is used).
+- Archives contain `.env`, provider API keys, A2A tokens, and `controlplane/controlplane.db` (which includes the control-plane password hash, login history, and refresh token hashes unless `--no-secrets` is used).
 - Archives are created with mode `0600`; the default directory uses `0700`.
 - Use `--no-secrets` for shareable backups.
 - Nothing in the backup process prints secret values.

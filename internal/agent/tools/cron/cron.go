@@ -7,6 +7,7 @@ import (
 	"myaaw/internal/agentdir"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -254,24 +255,25 @@ func (t *CronTool) CallTool(arguments string, ctx *tools.ToolsContext) string {
 		return fmt.Sprintf("Unknown action: %s", action)
 	}
 
-	// Execute command
-	// Relies on 'myaaw' being in PATH or the current running binary
+	// Execute command. Order matters:
+	//  1. the active PATH, where tests and direct CLI runs put a shim;
+	//  2. the running binary, so a daemon talks to its own server and database
+	//     instead of an older myaaw installed in ~/.local/bin;
+	//  3. the login-shell PATH, for a renamed binary the daemon PATH misses.
 	bin := "myaaw"
+	if resolved, err := exec.LookPath(bin); err == nil {
+		bin = resolved
+	} else if exe, err := os.Executable(); err == nil && strings.Contains(strings.ToLower(filepath.Base(exe)), "myaaw") {
+		bin = exe
+	} else {
+		bin = tools.ResolveCommand(bin)
+	}
 
 	cmd := exec.Command(bin, cmdArgs...)
 
-	// Fallback to finding executable if 'myaaw' not in path
-	if _, err := exec.LookPath(bin); err != nil {
-		if exe, err := os.Executable(); err == nil {
-			if strings.Contains(exe, "myaaw") {
-				cmd = exec.Command(exe, cmdArgs...)
-			}
-		}
-	}
-
 	// Set the environment after the binary is chosen: reassigning cmd drops Env,
 	// and the child must resolve the same agent as the running server.
-	cmd.Env = tools.SetEnv(os.Environ(), "MYAAW_AGENT", agentdir.Active())
+	cmd.Env = tools.SetEnv(tools.UserEnv(), "MYAAW_AGENT", agentdir.Active())
 
 	output, err := cmd.CombinedOutput()
 	if err != nil {

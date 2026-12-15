@@ -396,7 +396,7 @@
 	{:else}
 		<!-- File list: a second sidebar nested inside the main one. -->
 		<aside
-			class="flex shrink-0 flex-col border-b bg-card frost-aside lg:h-full lg:w-72 lg:border-r lg:border-b-0 lg:pt-14 xl:w-80"
+			class="flex shrink-0 flex-col border-b bg-card frost-aside lg:h-full lg:w-72 lg:border-r lg:border-b-0 lg:pt-16 xl:w-80"
 		>
 			<div class="shrink-0 space-y-2 px-4 py-2.5 lg:pt-1">
 				<div class="flex items-center justify-between gap-2">
@@ -667,7 +667,7 @@
 
 		<section
 			bind:this={detail}
-			class="flex flex-col p-4 lg:mt-14 lg:min-h-0 lg:flex-1 lg:px-6 lg:pt-1 lg:pb-6"
+			class="flex flex-col p-4 lg:mt-16 lg:min-h-0 lg:flex-1 lg:px-6 lg:pt-1 lg:pb-6"
 		>
 			{#if error}
 				<div

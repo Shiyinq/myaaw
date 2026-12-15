@@ -1,8 +1,31 @@
 import { getRequestBase } from '$lib/constants';
-import { accessToken } from '$lib/stores/accessToken.svelte';
-import { ensureSigned, mediaFallbackAllowed, signedSuffix } from '$lib/stores/mediaSign.svelte';
-import { agentPath, client } from './client';
-import type { FileContent, FileListResponse, OKResponse, SearchResponse } from '$lib/types';
+import { signedSuffix } from '$lib/stores/mediaSign.svelte';
+import { agentPath, client, request, toApiError } from './client';
+import type {
+	FileContent,
+	FileListResponse,
+	OKResponse,
+	SearchMatch,
+	SearchResponse
+} from '$lib/types';
+
+export interface FileSearchMatch extends SearchMatch {
+	rel_path?: string;
+	name?: string;
+	is_dir?: boolean;
+	size?: number;
+}
+
+export interface FileSearchResponse extends SearchResponse {
+	matches: FileSearchMatch[];
+	truncated?: boolean;
+}
+
+export interface FileSearchOptions {
+	mode?: 'content' | 'name';
+	limit?: number;
+	signal?: AbortSignal;
+}
 
 /**
  * Fetches the bytes and saves them with a filename. A plain `<a download>` is
@@ -44,10 +67,21 @@ export const files = {
 		if (conversationId) q.set('conversation_id', conversationId);
 		return client<FileContent>(agentPath(agent, `/fs/read?${q.toString()}`));
 	},
-	search: (agent: string, query: string, path = '/home', conversationId = '') => {
+	search: (
+		agent: string,
+		query: string,
+		path = '/home',
+		conversationId = '',
+		options: FileSearchOptions = {}
+	) => {
 		const q = new URLSearchParams({ q: query, path });
 		if (conversationId) q.set('conversation_id', conversationId);
-		return client<SearchResponse>(agentPath(agent, `/fs/search?${q.toString()}`));
+		if (options.mode) q.set('mode', options.mode);
+		if (options.limit && options.limit > 0) q.set('limit', String(options.limit));
+		return client<FileSearchResponse>(
+			agentPath(agent, `/fs/search?${q.toString()}`),
+			options.signal ? { signal: options.signal } : undefined
+		);
 	},
 	write: (agent: string, path: string, content: string, conversationId = '') =>
 		client<OKResponse>(agentPath(agent, '/fs/write'), {
@@ -71,8 +105,8 @@ export const files = {
 	},
 	/**
 	 * URL for the raw bytes. Media elements cannot send an Authorization header,
-	 * so a short-lived per-path signature is used when /fs/sign has answered;
-	 * the session token remains only as the cold-cache fallback.
+	 * so a short-lived per-path signature is used once /fs/sign has answered;
+	 * never exposes the session access token in the URL.
 	 */
 	rawUrl: (
 		agent: string,
@@ -86,20 +120,25 @@ export const files = {
 		if (suffix) {
 			return `${getRequestBase()}${agentPath(agent, `/fs/raw?${query.toString()}&${suffix}`)}`;
 		}
-		// While signing is still in flight, render a blank data URL: it issues no
-		// request and never exposes the session token. The reactive cache then swaps
-		// in the signed URL once /fs/sign answers.
-		if (!mediaFallbackAllowed(agent)) return 'data:,';
-		if (convId) query.set('conversation_id', convId);
-		if (accessToken.value) query.set('token', accessToken.value);
-		return `${getRequestBase()}${agentPath(agent, `/fs/raw?${query.toString()}`)}`;
+		// While signing is pending or unavailable, render a blank data URL so
+		// no unauthenticated request is issued and the session token never travels in URLs.
+		return 'data:,';
 	},
 	download: async (agent: string, path: string, conversationId = '') => {
-		await ensureSigned(agent, [path], conversationId);
-		await saveUrl(
-			files.rawUrl(agent, path, { download: true, conversationId }),
-			path.split('/').pop() || 'download'
-		);
+		const query = new URLSearchParams({ path, download: '1' });
+		if (conversationId) query.set('conversation_id', conversationId);
+		const response = await request(agentPath(agent, `/fs/raw?${query.toString()}`));
+		if (!response.ok) {
+			throw await toApiError(response);
+		}
+		const objectUrl = URL.createObjectURL(await response.blob());
+		const anchor = document.createElement('a');
+		anchor.href = objectUrl;
+		anchor.download = path.split('/').pop() || 'download';
+		document.body.append(anchor);
+		anchor.click();
+		anchor.remove();
+		setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 	},
 	downloadUrl: saveUrl
 };

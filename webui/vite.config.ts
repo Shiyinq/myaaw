@@ -9,6 +9,13 @@ const controlPlaneTarget = (process.env.MYAAW_API_BASE_URL || 'http://localhost:
 );
 const wailsPort = Number(process.env.WAILS_VITE_PORT) || undefined;
 
+function rewriteDevSetCookie(cookie: string): string {
+	const withPath = /;\s*path=[^;]*/i.test(cookie)
+		? cookie.replace(/;\s*path=[^;]*/i, '; Path=/api/')
+		: `${cookie}; Path=/api/`;
+	return withPath.replace(/;\s*secure(?=\s*;|$)/gi, '');
+}
+
 export default defineConfig({
 	plugins: [
 		tailwindcss(),
@@ -31,6 +38,7 @@ export default defineConfig({
 			injectManifest: {
 				globPatterns: [
 					'client/**/*.{js,css,ico,png,svg,webp,webmanifest}',
+					'client/fonts/fraunces-brand.woff2',
 					'client/myaaw-mascot/encre/{idle2,sleep}.gif',
 					'prerendered/**/*.html'
 				]
@@ -49,7 +57,17 @@ export default defineConfig({
 			'/api': {
 				target: controlPlaneTarget,
 				changeOrigin: true,
-				rewrite: (path) => path.replace(/^\/api/, '')
+				rewrite: (path) => path.replace(/^\/api/, ''),
+				configure: (proxy) => {
+					proxy.on('proxyRes', (proxyRes) => {
+						const setCookie = proxyRes.headers['set-cookie'];
+						if (Array.isArray(setCookie)) {
+							proxyRes.headers['set-cookie'] = setCookie.map(rewriteDevSetCookie);
+						} else if (typeof setCookie === 'string') {
+							proxyRes.headers['set-cookie'] = [rewriteDevSetCookie(setCookie)];
+						}
+					});
+				}
 			}
 		}
 	},

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import FileViewerPane from '$lib/components/files/FileViewerPane.svelte';
+	import type { FileAskQuotePayload } from './FileSelectionAsk.svelte';
 	import GitDiffViewer from './GitDiffViewer.svelte';
 	import GitMultiDiffViewer from './GitMultiDiffViewer.svelte';
 	import type { ProjectWorkspaceTab } from '$lib/types';
@@ -12,6 +13,8 @@
 		onCloseTab: (id: string) => void;
 		onOpenFile: (virtualPath: string) => void;
 		onSaved?: () => void;
+		onAskQuote?: (quote: FileAskQuotePayload) => void;
+		onGitChanged?: () => void;
 	}
 
 	let {
@@ -21,8 +24,12 @@
 		refreshKey = 0,
 		onCloseTab,
 		onOpenFile,
-		onSaved
+		onSaved,
+		onAskQuote,
+		onGitChanged
 	}: Props = $props();
+
+	const handleGitChanged = $derived(onGitChanged ?? onSaved);
 </script>
 
 {#if activeTab}
@@ -36,6 +43,7 @@
 					embedded
 					onClose={() => onCloseTab(activeTab.id)}
 					{onSaved}
+					{onAskQuote}
 				/>
 			{/key}
 		{:else if activeTab.kind === 'multi-diff' && conversationId}
@@ -49,6 +57,8 @@
 					embedded
 					onClose={() => onCloseTab(activeTab.id)}
 					{onOpenFile}
+					{onAskQuote}
+					onGitChanged={handleGitChanged}
 				/>
 			{/key}
 		{:else if activeTab.kind === 'diff' && conversationId}
@@ -63,6 +73,8 @@
 					embedded
 					onClose={() => onCloseTab(activeTab.id)}
 					{onOpenFile}
+					{onAskQuote}
+					onGitChanged={handleGitChanged}
 				/>
 			{/key}
 		{/if}

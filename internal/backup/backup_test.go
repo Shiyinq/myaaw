@@ -360,6 +360,31 @@ func createControlPlaneDBFixture(t *testing.T, root string) string {
 			created_at TEXT NOT NULL,
 			updated_at TEXT NOT NULL
 		)`,
+		`CREATE TABLE auth_logins (
+			id TEXT PRIMARY KEY,
+			account_id INTEGER NOT NULL DEFAULT 1,
+			client TEXT NOT NULL,
+			device_name TEXT,
+			browser TEXT,
+			os TEXT,
+			user_agent TEXT,
+			created_ip TEXT,
+			last_ip TEXT,
+			created_at INTEGER NOT NULL,
+			last_seen_at INTEGER NOT NULL,
+			expires_at INTEGER NOT NULL,
+			absolute_expires_at INTEGER NOT NULL,
+			revoked_at INTEGER,
+			revoked_reason TEXT
+		)`,
+		`CREATE TABLE auth_refresh_tokens (
+			token_hash TEXT PRIMARY KEY,
+			login_id TEXT NOT NULL REFERENCES auth_logins(id) ON DELETE CASCADE,
+			created_at INTEGER NOT NULL,
+			expires_at INTEGER NOT NULL,
+			rotated_at INTEGER,
+			revoked_at INTEGER
+		)`,
 		`CREATE TABLE settings (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			data_json TEXT NOT NULL,
@@ -398,6 +423,10 @@ func createControlPlaneDBFixture(t *testing.T, root string) string {
 		)`,
 		`INSERT INTO auth_account (id, username, password_hash, role, user_id, password_changed, created_at, updated_at)
 		 VALUES (1, 'admin', '$2a$10$SECRET_HASH_VALUE', 'admin', 0, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO auth_logins (id, account_id, client, device_name, browser, os, user_agent, created_ip, last_ip, created_at, last_seen_at, expires_at, absolute_expires_at)
+		 VALUES ('lg_secret1', 1, 'desktop', 'SecretLaptop', 'Safari', 'macOS', 'SecretUA', '198.51.100.77', '198.51.100.77', 1700000000, 1700000000, 1702592000, 1707776000)`,
+		`INSERT INTO auth_refresh_tokens (token_hash, login_id, created_at, expires_at)
+		 VALUES ('SECRET_REFRESH_HASH', 'lg_secret1', 1700000000, 1702592000)`,
 		`INSERT INTO settings (id, data_json, updated_at)
 		 VALUES (1, '{"theme_mode":"dark","shell_mode":"bots"}', '2026-01-01T00:00:00Z')`,
 		`INSERT INTO groups (id, name, created_at, updated_at)
@@ -492,6 +521,28 @@ func TestCreateAllNoSecretsSanitizesControlPlaneDB(t *testing.T) {
 		if strings.Contains(string(cpBytes), "SECRET_HASH_VALUE") {
 			t.Fatal("sanitized controlplane.db still contains password_hash bytes")
 		}
+		for _, leaked := range []string{"SECRET_REFRESH_HASH", "198.51.100.77", "SecretLaptop", "SecretUA"} {
+			if strings.Contains(string(cpBytes), leaked) {
+				t.Fatalf("sanitized controlplane.db still contains %q", leaked)
+			}
+		}
+
+		var manifest Manifest
+		if err := json.Unmarshal(files["manifest.json"], &manifest); err != nil {
+			t.Fatalf("unmarshal manifest: %v", err)
+		}
+		for _, wantEx := range []string{"auth_account", "auth_logins", "auth_refresh_tokens"} {
+			found := false
+			for _, ex := range manifest.Excludes {
+				if ex == wantEx {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("manifest.Excludes missing %q: %v", wantEx, manifest.Excludes)
+			}
+		}
 
 		snapPath := filepath.Join(t.TempDir(), "cp-sanitized.db")
 		if err := os.WriteFile(snapPath, cpBytes, 0o600); err != nil {
@@ -503,9 +554,15 @@ func TestCreateAllNoSecretsSanitizesControlPlaneDB(t *testing.T) {
 		}
 		defer db.Close()
 
-		var authCount, settingsCount, msgCount int
+		var authCount, loginCount, rtCount, settingsCount, msgCount int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM auth_account`).Scan(&authCount); err != nil || authCount != 0 {
 			t.Fatalf("auth_account count = %d, err = %v, want 0", authCount, err)
+		}
+		if err := db.QueryRow(`SELECT COUNT(*) FROM auth_logins`).Scan(&loginCount); err != nil || loginCount != 0 {
+			t.Fatalf("auth_logins count = %d, err = %v, want 0", loginCount, err)
+		}
+		if err := db.QueryRow(`SELECT COUNT(*) FROM auth_refresh_tokens`).Scan(&rtCount); err != nil || rtCount != 0 {
+			t.Fatalf("auth_refresh_tokens count = %d, err = %v, want 0", rtCount, err)
 		}
 		if err := db.QueryRow(`SELECT COUNT(*) FROM settings`).Scan(&settingsCount); err != nil || settingsCount != 1 {
 			t.Fatalf("settings count = %d, err = %v, want 1", settingsCount, err)

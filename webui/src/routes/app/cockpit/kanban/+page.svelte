@@ -134,27 +134,31 @@
 	});
 </script>
 
-<div class="relative flex h-full min-h-0 flex-col overflow-hidden bg-background">
-	<!-- Project picker toolbar (borderless, matching Myaaw's top header) -->
-	<div class="flex min-h-14 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
-		<div class="flex items-center gap-2 pl-9 md:pl-0">
-			<h1 class="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">
-				{t('myaaw.cockpit.kanban')}
-			</h1>
-			<span
-				class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
+<div class="relative flex h-full min-h-0 flex-col overflow-hidden">
+	<!-- Project picker toolbar (frosted pill bar matching Myaaw's top header) -->
+	<div class="flex min-h-16 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
+		<div class="flex min-w-0 items-center pl-13 md:pl-0">
+			<div
+				class="inline-flex h-11 max-w-full items-center gap-2 rounded-full border border-border/75 bg-card/85 px-4 shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
 			>
-				{totalProjectsBadge}
-			</span>
+				<h1 class="truncate text-sm font-semibold tracking-tight text-foreground">
+					{t('myaaw.cockpit.kanban')}
+				</h1>
+				<span
+					class="rounded-full bg-muted/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
+				>
+					{totalProjectsBadge}
+				</span>
+			</div>
 		</div>
 
-		<div class="relative order-last w-full sm:order-none sm:ml-auto sm:w-60">
+		<div class="relative order-last w-full sm:order-none sm:ml-auto sm:w-64">
 			<Search
-				class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+				class="pointer-events-none absolute top-1/2 left-3.5 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
 			/>
 			<input
 				type="search"
-				class="h-8 w-full rounded-md border bg-background pr-2.5 pl-8 text-xs outline-none focus:ring-2 focus:ring-primary/30"
+				class="h-11 w-full rounded-full border border-border/75 bg-card/85 pr-4 pl-9 text-[13px] shadow-sm backdrop-blur-md outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 terminal:rounded-none frost-card"
 				placeholder={t('myaaw.kanban.search_projects')}
 				value={projectQuery}
 				oninput={(event) => handleProjectQueryInput(event.currentTarget.value)}
@@ -164,11 +168,13 @@
 		<div class="ml-auto flex items-center gap-1.5 sm:ml-0 sm:gap-2">
 			<button
 				type="button"
-				class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground shadow-xs transition-opacity hover:opacity-90 sm:px-3"
+				class="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary text-[13px] font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:w-auto sm:px-4"
 				onclick={() => (createProjectOpen = true)}
+				aria-label={t('myaaw.kanban.new_project')}
+				title={t('myaaw.kanban.new_project')}
 			>
-				<Plus class="size-3.5 shrink-0" />
-				<span>{t('myaaw.kanban.new_project')}</span>
+				<Plus class="size-4 shrink-0 sm:size-3.5" />
+				<span class="hidden sm:inline">{t('myaaw.kanban.new_project')}</span>
 			</button>
 		</div>
 	</div>

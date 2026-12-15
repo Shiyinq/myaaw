@@ -53,7 +53,7 @@
 
 <nav
 	aria-label={resolvedInfoLabel}
-	class="relative z-40 hidden h-full w-12 shrink-0 flex-col items-center gap-1 border-l bg-card/70 py-2.5 lg:flex"
+	class="relative z-40 hidden h-full w-12 shrink-0 flex-col items-center gap-1 border-l bg-card/70 py-2.5 md:flex"
 >
 	{#if showInfoAndNewChat}
 		{@const active = activePanel === 'info'}

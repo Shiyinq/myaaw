@@ -17,6 +17,7 @@
 	} from '$lib/components/ui/card';
 	import { Label } from '$lib/components/ui/label';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
+	import MyaawWordmark from '$lib/components/common/MyaawWordmark.svelte';
 	import AgentField from '$lib/components/landing/AgentField.svelte';
 	import { isDesktopApp } from '$lib/constants/api';
 	import { logger } from '$lib/utils/logger';
@@ -87,7 +88,9 @@
 						<Myaaw framing="full" mood="attentif" size={72} tight class="block" />
 					</a>
 				{/if}
-				<CardTitle class="text-3xl font-bold tracking-tight">Myaaw</CardTitle>
+				<CardTitle class="leading-none">
+					<MyaawWordmark size="hero" />
+				</CardTitle>
 				<CardDescription>{t('myaaw.login.subtitle')}</CardDescription>
 			</CardHeader>
 			<CardContent>

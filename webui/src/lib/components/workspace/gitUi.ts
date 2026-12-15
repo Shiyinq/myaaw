@@ -220,16 +220,68 @@ export function gitStatusTextClass(code: string): string {
 	}
 }
 
+export function countGitChanges(status: GitStatusResponse | null | undefined): number {
+	if (!status?.has_git) return 0;
+	return (
+		(status.staged?.length ?? 0) + (status.unstaged?.length ?? 0) + (status.untracked?.length ?? 0)
+	);
+}
+
+/** Cheap structural comparison to avoid re-rendering or scroll jumps on unchanged silent polls. */
+export function areGitStatusesEqual(
+	a: GitStatusResponse | null | undefined,
+	b: GitStatusResponse | null | undefined
+): boolean {
+	if (a === b) return true;
+	if (!a || !b) return false;
+	if (
+		a.has_git !== b.has_git ||
+		a.branch !== b.branch ||
+		a.head_oid !== b.head_oid ||
+		a.upstream !== b.upstream ||
+		a.ahead !== b.ahead ||
+		a.behind !== b.behind ||
+		a.detached !== b.detached ||
+		a.clean !== b.clean
+	) {
+		return false;
+	}
+	const sameList = (x: GitChangeEntry[] = [], y: GitChangeEntry[] = []) => {
+		if (x.length !== y.length) return false;
+		for (let i = 0; i < x.length; i += 1) {
+			if (
+				x[i].path !== y[i].path ||
+				x[i].status !== y[i].status ||
+				x[i].orig_path !== y[i].orig_path
+			) {
+				return false;
+			}
+		}
+		return true;
+	};
+	return (
+		sameList(a.staged, b.staged) &&
+		sameList(a.unstaged, b.unstaged) &&
+		sameList(a.untracked, b.untracked)
+	);
+}
+
 export interface UnifiedDiffRow {
 	kind: 'meta' | 'hunk' | 'context' | 'add' | 'del';
 	oldLine: number | null;
 	newLine: number | null;
 	text: string;
+	/** 0-based hunk index within the diff (present on hunk headers and lines inside that hunk). */
+	hunkIndex?: number;
+	/** Exact single-hunk unified diff patch ready for `git apply --reverse` (set on `kind === 'hunk'` rows when valid). */
+	hunkPatch?: string;
 }
 
 export interface SplitDiffRow {
 	kind: 'meta' | 'hunk' | 'pair';
 	metaText?: string;
+	hunkIndex?: number;
+	hunkPatch?: string;
 	leftLine: number | null;
 	leftText: string;
 	leftKind: 'context' | 'del' | 'empty';
@@ -238,60 +290,222 @@ export interface SplitDiffRow {
 	rightKind: 'context' | 'add' | 'empty';
 }
 
-const HUNK_RE = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+interface ActiveHunk {
+	rowIndex: number;
+	header: string;
+	lines: string[];
+	oldCount: number;
+	newCount: number;
+	seenOld: number;
+	seenNew: number;
+	hasMutation: boolean;
+}
 
 export function parseUnifiedDiff(diff: string): UnifiedDiffRow[] {
 	const rows: UnifiedDiffRow[] = [];
+	if (!diff) return rows;
+
+	const rawLines = diff.endsWith('\n') ? diff.slice(0, -1).split('\n') : diff.split('\n');
+
 	let oldNum = 0;
 	let newNum = 0;
 	let inHunk = false;
+	let hunkCounter = 0;
+	let fileHeaders: string[] = [];
+	let hasMinusHeader = false;
+	let hasPlusHeader = false;
+	let fileDisallowsHunkPatch = false;
+	let activeHunk: ActiveHunk | null = null;
 
-	for (const line of diff.split('\n')) {
+	const finalizeHunk = () => {
+		if (!activeHunk) return;
+		const h = activeHunk;
+		activeHunk = null;
 		if (
-			line.startsWith('diff --git ') ||
-			line.startsWith('index ') ||
-			line.startsWith('--- ') ||
-			line.startsWith('+++ ') ||
-			line.startsWith('new file mode ') ||
-			line.startsWith('deleted file mode ') ||
-			line.startsWith('rename from ') ||
-			line.startsWith('rename to ')
+			!fileDisallowsHunkPatch &&
+			hasMinusHeader &&
+			hasPlusHeader &&
+			h.hasMutation &&
+			h.seenOld === h.oldCount &&
+			h.seenNew === h.newCount
 		) {
+			rows[h.rowIndex].hunkPatch = `${[...fileHeaders, h.header, ...h.lines].join('\n')}\n`;
+		}
+	};
+
+	const resetFileHeaders = () => {
+		fileHeaders = [];
+		hasMinusHeader = false;
+		hasPlusHeader = false;
+		fileDisallowsHunkPatch = false;
+	};
+
+	for (const line of rawLines) {
+		if (line.startsWith('diff --git ')) {
+			finalizeHunk();
 			inHunk = false;
+			resetFileHeaders();
+			fileHeaders.push(line);
 			rows.push({ kind: 'meta', oldLine: null, newLine: null, text: line });
 			continue;
 		}
-		const match = HUNK_RE.exec(line);
-		if (match) {
-			inHunk = true;
-			oldNum = Number.parseInt(match[1], 10);
-			newNum = Number.parseInt(match[2], 10);
-			rows.push({ kind: 'hunk', oldLine: null, newLine: null, text: line });
+		const hunkExpectsLines =
+			activeHunk !== null &&
+			(activeHunk.seenOld < activeHunk.oldCount || activeHunk.seenNew < activeHunk.newCount);
+
+		if (
+			!hunkExpectsLines &&
+			(line.startsWith('index ') ||
+				line.startsWith('--- ') ||
+				line.startsWith('+++ ') ||
+				line.startsWith('new file mode ') ||
+				line.startsWith('deleted file mode ') ||
+				line.startsWith('old mode ') ||
+				line.startsWith('new mode ') ||
+				line.startsWith('rename from ') ||
+				line.startsWith('rename to ') ||
+				line.startsWith('copy from ') ||
+				line.startsWith('copy to ') ||
+				line.startsWith('Binary files ') ||
+				line.startsWith('GIT binary patch'))
+		) {
+			finalizeHunk();
+			inHunk = false;
+			if (line.startsWith('--- ')) {
+				hasMinusHeader = true;
+				fileHeaders.push(line);
+			} else if (line.startsWith('+++ ')) {
+				hasPlusHeader = true;
+				fileHeaders.push(line);
+			} else if (line.startsWith('new file mode ') || line.startsWith('deleted file mode ')) {
+				if (line.includes('120000')) {
+					fileDisallowsHunkPatch = true;
+				}
+				fileHeaders.push(line);
+			} else if (
+				line.startsWith('old mode ') ||
+				line.startsWith('new mode ') ||
+				line.startsWith('rename from ') ||
+				line.startsWith('rename to ') ||
+				line.startsWith('copy from ') ||
+				line.startsWith('copy to ') ||
+				line.startsWith('Binary files ') ||
+				line.startsWith('GIT binary patch')
+			) {
+				if (
+					line.startsWith('rename ') ||
+					line.startsWith('copy ') ||
+					line.startsWith('Binary files ') ||
+					line.startsWith('GIT binary patch') ||
+					line.includes('120000')
+				) {
+					fileDisallowsHunkPatch = true;
+				}
+			}
+			rows.push({ kind: 'meta', oldLine: null, newLine: null, text: line });
 			continue;
 		}
+
+		const match = HUNK_RE.exec(line);
+		if (match) {
+			finalizeHunk();
+			inHunk = true;
+			oldNum = Number.parseInt(match[1], 10);
+			const oldCount = match[2] !== undefined ? Number.parseInt(match[2], 10) : 1;
+			newNum = Number.parseInt(match[3], 10);
+			const newCount = match[4] !== undefined ? Number.parseInt(match[4], 10) : 1;
+			const hunkIndex = hunkCounter;
+			hunkCounter += 1;
+			const rowIndex = rows.length;
+			rows.push({ kind: 'hunk', oldLine: null, newLine: null, text: line, hunkIndex });
+			activeHunk = {
+				rowIndex,
+				header: line,
+				lines: [],
+				oldCount,
+				newCount,
+				seenOld: 0,
+				seenNew: 0,
+				hasMutation: false
+			};
+			continue;
+		}
+
 		if (!inHunk) {
 			if (line) rows.push({ kind: 'meta', oldLine: null, newLine: null, text: line });
 			continue;
 		}
+
+		const currentHunkIndex = activeHunk ? rows[activeHunk.rowIndex].hunkIndex : undefined;
+
 		if (line.startsWith('+')) {
-			rows.push({ kind: 'add', oldLine: null, newLine: newNum, text: line.slice(1) });
+			rows.push({
+				kind: 'add',
+				oldLine: null,
+				newLine: newNum,
+				text: line.slice(1),
+				hunkIndex: currentHunkIndex
+			});
 			newNum += 1;
+			if (activeHunk) {
+				activeHunk.lines.push(line);
+				activeHunk.seenNew += 1;
+				activeHunk.hasMutation = true;
+			}
 		} else if (line.startsWith('-')) {
-			rows.push({ kind: 'del', oldLine: oldNum, newLine: null, text: line.slice(1) });
+			rows.push({
+				kind: 'del',
+				oldLine: oldNum,
+				newLine: null,
+				text: line.slice(1),
+				hunkIndex: currentHunkIndex
+			});
 			oldNum += 1;
+			if (activeHunk) {
+				activeHunk.lines.push(line);
+				activeHunk.seenOld += 1;
+				activeHunk.hasMutation = true;
+			}
 		} else if (line.startsWith('\\')) {
-			rows.push({ kind: 'meta', oldLine: null, newLine: null, text: line });
+			rows.push({
+				kind: 'meta',
+				oldLine: null,
+				newLine: null,
+				text: line,
+				hunkIndex: currentHunkIndex
+			});
+			if (activeHunk) {
+				activeHunk.lines.push(line);
+			}
 		} else {
+			if (
+				line === '' &&
+				activeHunk &&
+				activeHunk.seenOld >= activeHunk.oldCount &&
+				activeHunk.seenNew >= activeHunk.newCount
+			) {
+				continue;
+			}
 			rows.push({
 				kind: 'context',
 				oldLine: oldNum,
 				newLine: newNum,
-				text: line.startsWith(' ') ? line.slice(1) : line
+				text: line.startsWith(' ') ? line.slice(1) : line,
+				hunkIndex: currentHunkIndex
 			});
 			oldNum += 1;
 			newNum += 1;
+			if (activeHunk) {
+				activeHunk.lines.push(line.startsWith(' ') ? line : ` ${line}`);
+				activeHunk.seenOld += 1;
+				activeHunk.seenNew += 1;
+			}
 		}
 	}
+
+	finalizeHunk();
 	return rows;
 }
 
@@ -307,6 +521,7 @@ export function buildSplitDiffRows(unified: UnifiedDiffRow[]): SplitDiffRow[] {
 			const a = pendingAdds[i];
 			split.push({
 				kind: 'pair',
+				hunkIndex: d?.hunkIndex ?? a?.hunkIndex,
 				leftLine: d?.oldLine ?? null,
 				leftText: d?.text ?? '',
 				leftKind: d ? 'del' : 'empty',
@@ -330,6 +545,8 @@ export function buildSplitDiffRows(unified: UnifiedDiffRow[]): SplitDiffRow[] {
 				split.push({
 					kind: row.kind,
 					metaText: row.text,
+					hunkIndex: row.hunkIndex,
+					hunkPatch: row.hunkPatch,
 					leftLine: null,
 					leftText: '',
 					leftKind: 'empty',
@@ -340,6 +557,7 @@ export function buildSplitDiffRows(unified: UnifiedDiffRow[]): SplitDiffRow[] {
 			} else {
 				split.push({
 					kind: 'pair',
+					hunkIndex: row.hunkIndex,
 					leftLine: row.oldLine,
 					leftText: row.text,
 					leftKind: 'context',

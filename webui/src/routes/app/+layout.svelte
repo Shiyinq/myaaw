@@ -47,6 +47,7 @@
 		shortcutHelp,
 		sidebar,
 		toastStore,
+		topBarLeadSlot,
 		topBarSlot,
 		topBarTitle
 	} from '$lib/stores';
@@ -97,8 +98,14 @@
 	// and always showing the labels, because an icon rail that slides in over the
 	// page explains nothing. `compact` is the desktop-only "icons and no labels"
 	// state, so a phone ignores a collapse that was chosen on a wide screen.
+	const WIDE_MEDIA_QUERY = '(min-width: 768px)';
 	let drawerOpen = $state(false);
-	let wide = $state(false);
+	let wide = $state(
+		typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? window.matchMedia(WIDE_MEDIA_QUERY).matches
+			: false
+	);
+	let drawerTransitionSuppressed = $state(false);
 	// Classic mode is the chat-first shell of the first LLM apps: no Fleet
 	// shortcut and no page groups, just the agent picker and the chat list.
 	// Collapsing it keeps the same minimal rail on desktop.
@@ -253,14 +260,27 @@
 
 	$effect(() => {
 		if (typeof window === 'undefined') return;
-		const query = window.matchMedia('(min-width: 768px)');
+		const query = window.matchMedia(WIDE_MEDIA_QUERY);
+		let suppressFrame = 0;
 		const sync = () => {
+			if (wide !== query.matches) {
+				drawerTransitionSuppressed = true;
+				cancelAnimationFrame(suppressFrame);
+				suppressFrame = requestAnimationFrame(() => {
+					suppressFrame = requestAnimationFrame(() => {
+						drawerTransitionSuppressed = false;
+					});
+				});
+			}
 			wide = query.matches;
 			if (wide) drawerOpen = false;
 		};
 		sync();
 		query.addEventListener('change', sync);
-		return () => query.removeEventListener('change', sync);
+		return () => {
+			cancelAnimationFrame(suppressFrame);
+			query.removeEventListener('change', sync);
+		};
 	});
 
 	// A drawer that stays open hides the page it just navigated to.
@@ -493,6 +513,22 @@
 			label: 'myaaw.nav.profile',
 			description: 'myaaw.profile.subtitle',
 			icon: UserRound
+		},
+		{
+			href: '/app/profile?logins=1',
+			label: 'myaaw.security.title',
+			description: 'myaaw.security.subtitle',
+			icon: ShieldCheck,
+			aliases: [
+				'security',
+				'keamanan',
+				'login',
+				'logins',
+				'sessions',
+				'sesi',
+				'devices',
+				'perangkat'
+			]
 		},
 		{
 			href: '/app/settings',
@@ -760,6 +796,9 @@
 			page.url.pathname.startsWith('/app/cockpit/chat/')
 	);
 	let isGroupChat = $derived(page.url.pathname.startsWith('/app/groups/'));
+	let floatingChatHeader = $derived(
+		!focusMode && (isChat || isGroupChat) && !topBarTitle.desktopHidden
+	);
 	let activeGroup = $derived(
 		isGroupChat ? groupsStore.groups.find((group) => group.id === page.params.id) : undefined
 	);
@@ -859,6 +898,12 @@
 			page.url.pathname.startsWith('/app/terminal') ||
 			page.url.pathname.startsWith('/app/observability')
 	);
+	let floatingPageHeader = $derived(!isCockpitFullBleed && !isFullHeight);
+	let pillHeader = $derived(
+		!isCockpitFullBleed &&
+			!(focusMode && isChat) &&
+			(!(isChat || isGroupChat) || floatingChatHeader)
+	);
 
 	/** Opens the chat list (from the rail if needed) and focuses its search box. */
 	async function focusClassicSearch() {
@@ -930,10 +975,13 @@
 		data-desktop-sidebar-frame
 		inert={!wide && !drawerOpen}
 		class={[
-			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer transition-transform duration-200 md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none',
-			settingsRailOnly ? 'w-auto' : 'w-full',
+			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none md:transition-none',
+			drawerTransitionSuppressed
+				? 'transition-none'
+				: 'transition-[translate,transform,visibility] duration-200 ease-out',
+			settingsRailOnly ? 'w-auto' : 'w-full sm:w-88 sm:max-w-[85vw]',
 			focusMode ? 'hidden' : 'flex',
-			drawerOpen ? 'translate-x-0' : '-translate-x-full'
+			drawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full md:visible'
 		]}
 	>
 		{#if showAppNavRail}
@@ -996,29 +1044,38 @@
 
 	<div class="relative flex h-dvh min-w-0 flex-1 flex-col">
 		{#if isCockpitFullBleed}
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				class="absolute top-2 left-2 z-40 rounded-full bg-card shadow-sm md:hidden"
+			<button
+				type="button"
+				class="absolute top-2.5 left-3 z-40 grid size-11 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
 				onclick={() => (drawerOpen = true)}
+				title={t('myaaw.sidebar.open')}
 				aria-label={t('myaaw.sidebar.open')}
+				aria-keyshortcuts="Control+\\ Meta+\\"
 			>
-				<Myaaw mood="attentif" size={28} eager color={agentSelection.color} />
-			</Button>
+				<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+			</button>
 		{/if}
 		<header
 			data-desktop-header
 			class:hidden={isCockpitFullBleed}
 			class={focusMode && isChat
 				? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
-				: hasSplitSidebar || isChat || isGroupChat
-					? 'h-14 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
-					: 'h-14 shrink-0'}
+				: floatingChatHeader || floatingPageHeader
+					? 'pointer-events-none absolute inset-x-0 top-0 z-30 h-16'
+					: isChat || isGroupChat
+						? 'h-12 shrink-0 border-b border-border/40 bg-background/95 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30 md:h-14 md:border-b-0 md:bg-transparent'
+						: hasSplitSidebar
+							? 'h-16 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
+							: 'h-16 shrink-0'}
 		>
 			<div
 				class={[
-					'flex h-full items-center gap-2 px-3 sm:gap-3 sm:px-4',
-					hasSplitSidebar ? 'lg:pr-6 lg:pl-4' : 'lg:px-6'
+					'flex h-full items-center gap-2 px-3 sm:gap-2.5 sm:px-4',
+					isChat || isGroupChat
+						? 'md:pr-16 md:pl-4'
+						: hasSplitSidebar
+							? 'lg:pr-6 lg:pl-4'
+							: 'lg:px-6'
 				]}
 			>
 				<!-- Phones reach the whole navigation through the drawer; from md up the
@@ -1027,19 +1084,31 @@
 				     chat screen already floats its own mark. -->
 				{#if focusMode}
 					{#if !isChat}
-						<Myaaw
-							mood="attentif"
-							size={32}
-							eager
-							color={agentSelection.color}
-							class="-mr-2 shrink-0 md:hidden"
-						/>
+						<div
+							class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md terminal:rounded-none md:hidden frost-card"
+						>
+							<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+						</div>
 					{/if}
+				{:else if pillHeader}
+					<button
+						type="button"
+						class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
+						onclick={() => (drawerOpen = true)}
+						title={t('myaaw.sidebar.open')}
+						aria-label={t('myaaw.sidebar.open')}
+						aria-keyshortcuts="Control+\\ Meta+\\"
+					>
+						<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+					</button>
 				{:else}
 					<Button
 						variant="ghost"
 						size="icon-sm"
-						class="-mr-2 shrink-0 rounded-full border-0 md:hidden"
+						class={[
+							'shrink-0 rounded-full border-0 md:hidden',
+							topBarLeadSlot.current ? '-mr-0.5' : '-mr-2'
+						]}
 						onclick={() => (drawerOpen = true)}
 						title={t('myaaw.sidebar.open')}
 						aria-label={t('myaaw.sidebar.open')}
@@ -1051,11 +1120,17 @@
 				<div
 					class={[
 						hasSplitSidebar ? 'min-w-0 flex-1 lg:max-w-64 xl:max-w-72' : 'min-w-0 flex-1',
-						topBarTitle.desktopHidden ? 'lg:pointer-events-none lg:invisible' : ''
+						topBarTitle.desktopHidden
+							? isChat || isGroupChat
+								? 'md:pointer-events-none md:invisible'
+								: 'lg:pointer-events-none lg:invisible'
+							: ''
 					]}
 				>
 					{#if focusMode && isChat}
 						<!-- The chat screen has no title; the agent mark floats over it. -->
+					{:else if topBarLeadSlot.current}
+						{@render topBarLeadSlot.current.content()}
 					{:else if isChat || isGroupChat}
 						{@const dmTitle = activeConversation
 							? topBarTitle.chatTitle(`dm:${activeConversation}`)
@@ -1083,17 +1158,17 @@
 						<!-- A page can name itself: the open conversation, or the agent being
 						     edited, instead of the route's static label. -->
 						<h1
-							class="pointer-events-auto truncate text-base font-bold tracking-tight text-foreground sm:text-lg"
+							class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
 							title={topBarTitle.description || topBarTitle.value}
 						>
-							{topBarTitle.value}
+							<span class="truncate">{topBarTitle.value}</span>
 						</h1>
 					{:else}
 						<h1
-							class="pointer-events-auto truncate text-base font-bold tracking-tight text-foreground sm:text-lg"
+							class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
 							title={t(current.description)}
 						>
-							{t(current.label)}
+							<span class="truncate">{t(current.label)}</span>
 						</h1>
 					{/if}
 				</div>
@@ -1102,7 +1177,12 @@
 					{#if showHostBadge}
 						<a
 							href="/app/settings"
-							class="inline-flex max-w-none items-center gap-1.5 rounded-full bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:max-w-36"
+							class={[
+								'inline-flex max-w-none items-center gap-1.5 rounded-full font-medium text-muted-foreground transition-colors hover:text-foreground sm:max-w-40',
+								pillHeader
+									? 'h-11 border border-border/75 bg-card/85 px-3.5 text-xs shadow-sm backdrop-blur-md hover:bg-card/95 terminal:rounded-none frost-card'
+									: 'bg-muted/50 px-2.5 py-1 text-[11px] hover:bg-muted'
+							]}
 							title={apiBase.isCustom
 								? t('myaaw.settings.connection_remote', { url: apiBase.value })
 								: t('myaaw.settings.connection_local')}
@@ -1143,7 +1223,7 @@
 			{#if isFullHeight}
 				<div class="h-full">{@render children()}</div>
 			{:else}
-				<div class="w-full p-4 lg:p-6">
+				<div class="w-full px-4 pt-18 pb-4 lg:px-6 lg:pt-18 lg:pb-6">
 					{@render children()}
 				</div>
 			{/if}

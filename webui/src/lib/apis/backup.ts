@@ -1,6 +1,5 @@
 import { getRequestBase } from '$lib/constants';
-import { accessToken } from '$lib/stores/accessToken.svelte';
-import { client } from './client';
+import { client, request, toApiError } from './client';
 import type {
 	BackupCreated,
 	BackupList,
@@ -21,22 +20,20 @@ export const backups = {
 	remove: (name: string) => client<OKResponse>(archivePath(name), { method: 'DELETE' }),
 	restore: (name: string, body: BackupRestoreRequest = {}) =>
 		client<BackupRestoreResult>(`${archivePath(name)}/restore`, { method: 'POST', body }),
-	/**
-	 * Same-origin URL for the archive. <a download> cannot send an Authorization
-	 * header, so the session token travels as a query parameter.
-	 */
-	downloadUrl: (name: string) => {
-		const query = new URLSearchParams();
-		if (accessToken.value) query.set('token', accessToken.value);
-		const suffix = query.toString();
-		return `${getRequestBase()}${archivePath(name)}${suffix ? `?${suffix}` : ''}`;
-	},
-	download: (name: string) => {
+	/** Archive endpoint URL (never carries a query token). */
+	downloadUrl: (name: string) => `${getRequestBase()}${archivePath(name)}`,
+	download: async (name: string) => {
+		const response = await request(archivePath(name));
+		if (!response.ok) {
+			throw await toApiError(response);
+		}
+		const objectUrl = URL.createObjectURL(await response.blob());
 		const anchor = document.createElement('a');
-		anchor.href = backups.downloadUrl(name);
+		anchor.href = objectUrl;
 		anchor.download = name;
 		document.body.append(anchor);
 		anchor.click();
 		anchor.remove();
+		setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 	}
 };

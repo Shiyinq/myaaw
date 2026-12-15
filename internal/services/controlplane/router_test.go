@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ func TestRouterRequiresAuth(t *testing.T) {
 	app := mustNewApp(t)
 
 	req := httptest.NewRequest("GET", "/agents", nil)
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
@@ -107,7 +108,7 @@ func TestRouterRejectsWrongPassword(t *testing.T) {
 
 	req := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"username":"myaaw","password":"wrong"}`))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
@@ -210,7 +211,7 @@ func TestRouterServesControlPlaneSwagger(t *testing.T) {
 	app := mustNewApp(t)
 
 	req := httptest.NewRequest("GET", "/docs/doc.json", nil)
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
@@ -316,7 +317,7 @@ func TestRouterRawFiles(t *testing.T) {
 		if authorization != "" {
 			req.Header.Set("Authorization", "Bearer "+authorization)
 		}
-		resp, err := app.Test(req)
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 		if err != nil {
 			t.Fatalf("GET %s: %v", path, err)
 		}
@@ -355,11 +356,22 @@ func TestRouterRawFiles(t *testing.T) {
 		t.Fatalf("range status = %d", rangeResp.StatusCode)
 	}
 
-	// The query token keeps <img>/<video>/<a download> working.
+	// Query-string bearer tokens (?token=) must be rejected; signed URLs work instead.
 	queryResp := request("/agents/myfriend/fs/raw?path=/home/pixel.png&token="+token, "")
 	queryResp.Body.Close()
-	if queryResp.StatusCode != fiber.StatusOK {
-		t.Fatalf("token query status = %d", queryResp.StatusCode)
+	if queryResp.StatusCode != fiber.StatusUnauthorized {
+		t.Fatalf("token query status = %d, want 401", queryResp.StatusCode)
+	}
+
+	var signed struct {
+		ExpiresAt int64             `json:"expires_at"`
+		URLs      map[string]string `json:"urls"`
+	}
+	doJSON(t, app, "POST", "/agents/myfriend/fs/sign", token, `{"paths":["/home/pixel.png"]}`, fiber.StatusOK, &signed)
+	signedResp := request("/agents/myfriend/fs/raw?path=/home/pixel.png&"+signed.URLs["/home/pixel.png"], "")
+	signedResp.Body.Close()
+	if signedResp.StatusCode != fiber.StatusOK {
+		t.Fatalf("signed media status = %d, want 200", signedResp.StatusCode)
 	}
 
 	download := request("/agents/myfriend/fs/raw?path=/home/pixel.png&download=1", token)
@@ -576,7 +588,7 @@ func TestRouterBackups(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/backups/"+name, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("download: %v", err)
 	}
@@ -592,15 +604,14 @@ func TestRouterBackups(t *testing.T) {
 		t.Fatalf("disposition = %q", got)
 	}
 
-	// The dashboard downloads through <a download>, which cannot send headers, so
-	// the same archive must also be reachable with ?token=.
+	// Query-string bearer tokens (?token=) are rejected; downloads must use Authorization header.
 	queryResp, err := app.Test(httptest.NewRequest("GET", "/backups/"+name+"?token="+token, nil))
 	if err != nil {
 		t.Fatalf("download with query token: %v", err)
 	}
 	queryResp.Body.Close()
-	if queryResp.StatusCode != fiber.StatusOK {
-		t.Fatalf("query token status = %d", queryResp.StatusCode)
+	if queryResp.StatusCode != fiber.StatusUnauthorized {
+		t.Fatalf("query token status = %d, want 401", queryResp.StatusCode)
 	}
 
 	// Traversal attempts and unknown names are reported as not found.
@@ -1646,7 +1657,7 @@ func TestRouterAcceptsRawAuthorizationToken(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/agents", nil)
 	req.Header.Set("Authorization", token)
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
@@ -1663,7 +1674,7 @@ func TestRouterDocsRedirectsToIndex(t *testing.T) {
 	app := mustNewApp(t)
 
 	req := httptest.NewRequest("GET", "/docs/", nil)
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
@@ -1701,6 +1712,21 @@ func TestCORSConfig(t *testing.T) {
 	if len(cfg.AllowOrigins) != 0 || cfg.AllowOriginsFunc == nil {
 		t.Fatalf("default should use the loopback func, got origins=%v", cfg.AllowOrigins)
 	}
+	if !cfg.AllowCredentials {
+		t.Fatal("default loopback CORS should allow credentials")
+	}
+	for _, wantHdr := range []string{"X-Myaaw-Client", "X-Myaaw-Device"} {
+		found := false
+		for _, h := range cfg.AllowHeaders {
+			if h == wantHdr {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("AllowHeaders missing %q: %v", wantHdr, cfg.AllowHeaders)
+		}
+	}
 	if !cfg.AllowOriginsFunc("http://localhost:5050") {
 		t.Fatal("localhost should be allowed by default")
 	}
@@ -1713,11 +1739,17 @@ func TestCORSConfig(t *testing.T) {
 	if got := cfg.AllowOrigins; len(got) != 2 || got[0] != "https://a.example" || got[1] != "https://b.example" {
 		t.Fatalf("origins = %v", got)
 	}
+	if !cfg.AllowCredentials {
+		t.Fatal("explicit ALLOWED_ORIGINS should allow credentials")
+	}
 
 	t.Setenv("ALLOWED_ORIGINS", "*")
 	cfg = corsConfig()
 	if got := cfg.AllowOrigins; len(got) != 1 || got[0] != "*" {
 		t.Fatalf("origins = %v, want *", got)
+	}
+	if cfg.AllowCredentials {
+		t.Fatal("ALLOWED_ORIGINS=* must NEVER enable AllowCredentials")
 	}
 }
 
@@ -1729,7 +1761,7 @@ func TestRouterRejectsUnknownAgent(t *testing.T) {
 	req := httptest.NewRequest("POST", "/agents/missing/chat", strings.NewReader(`{"user_id":1,"text":"hi"}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
@@ -1822,7 +1854,7 @@ func doJSON(t *testing.T, app *fiber.App, method, path, token, body string, want
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	resp, err := app.Test(req)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)
 	}
@@ -2302,4 +2334,521 @@ func TestRouterRevokeApprovalGrantScope(t *testing.T) {
 	}
 
 	doJSON(t, app, "DELETE", "/agents/myfriend/approvals/grants/bash?channel=telegram&user=999", token, "", fiber.StatusNotFound, nil)
+}
+
+func findCookie(resp *http.Response, name string) *http.Cookie {
+	for _, c := range resp.Cookies() {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestRouterAuthPersistentRefreshCSRFLoginsAndRevocation(t *testing.T) {
+	setupTestAgent(t, "http://127.0.0.1:1")
+	app := mustNewApp(t)
+
+	// 1. Default password login must NOT set refresh cookie.
+	req := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"username":"myaaw","password":"myaawadmin"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Myaaw-Client", "web")
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("default login: %v", err)
+	}
+	var initLogin struct {
+		Token              string `json:"token"`
+		MustChangePassword bool   `json:"must_change_password"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&initLogin)
+	resp.Body.Close()
+	if resp.StatusCode != fiber.StatusOK || !initLogin.MustChangePassword {
+		t.Fatalf("default login status=%d mustChange=%v", resp.StatusCode, initLogin.MustChangePassword)
+	}
+	if ck := findCookie(resp, service.RefreshCookieName); ck != nil {
+		t.Fatalf("must not issue refresh cookie while MustChangePassword() is true, got %+v", ck)
+	}
+
+	// 2. Change password -> clears cookie, revokes old token.
+	cpReq := httptest.NewRequest("POST", "/auth/change-password", strings.NewReader(`{"current_password":"myaawadmin","new_password":"new-strong-password"}`))
+	cpReq.Header.Set("Content-Type", "application/json")
+	cpReq.Header.Set("Authorization", "Bearer "+initLogin.Token)
+	cpResp, err := app.Test(cpReq, fiber.TestConfig{Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("change-password: %v", err)
+	}
+	cpResp.Body.Close()
+	if cpResp.StatusCode != fiber.StatusOK {
+		t.Fatalf("change-password status = %d, want 200", cpResp.StatusCode)
+	}
+	if ck := findCookie(cpResp, service.RefreshCookieName); ck == nil || ck.MaxAge >= 0 {
+		t.Fatalf("change-password should expire refresh cookie, got %+v", ck)
+	}
+	doJSON(t, app, "GET", "/auth/me", initLogin.Token, "", fiber.StatusUnauthorized, nil)
+
+	// 3. CLI login (no X-Myaaw-Client) -> no refresh cookie.
+	cliReq := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"username":"myaaw","password":"new-strong-password"}`))
+	cliReq.Header.Set("Content-Type", "application/json")
+	cliResp, err := app.Test(cliReq, fiber.TestConfig{Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("cli login: %v", err)
+	}
+	cliResp.Body.Close()
+	if cliResp.StatusCode != fiber.StatusOK {
+		t.Fatalf("cli login status = %d", cliResp.StatusCode)
+	}
+	if ck := findCookie(cliResp, service.RefreshCookieName); ck != nil {
+		t.Fatalf("CLI login must not set refresh cookie, got %+v", ck)
+	}
+
+	// 4. Web login + Desktop login -> both receive HttpOnly SameSite=Strict refresh cookies.
+	loginClient := func(client, device, ua string) (string, *http.Cookie) {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"username":"myaaw","password":"new-strong-password"}`))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Myaaw-Client", client)
+		if device != "" {
+			r.Header.Set("X-Myaaw-Device", device)
+		}
+		if ua != "" {
+			r.Header.Set("User-Agent", ua)
+		}
+		res, err := app.Test(r, fiber.TestConfig{Timeout: 10 * time.Second})
+		if err != nil {
+			t.Fatalf("login %s: %v", client, err)
+		}
+		var out struct {
+			Token string `json:"token"`
+		}
+		_ = json.NewDecoder(res.Body).Decode(&out)
+		res.Body.Close()
+		if res.StatusCode != fiber.StatusOK || out.Token == "" {
+			t.Fatalf("login %s status=%d token=%q", client, res.StatusCode, out.Token)
+		}
+		ck := findCookie(res, service.RefreshCookieName)
+		if ck == nil || ck.Value == "" || !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode {
+			t.Fatalf("login %s invalid refresh cookie: %+v", client, ck)
+		}
+		return out.Token, ck
+	}
+
+	webToken, webCookie := loginClient("web", "IgnoredWebDevice", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0 Safari/537.36")
+	deskToken, deskCookie := loginClient("desktop", "MacBook-Pro-Andi", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1")
+
+	// 5. POST /auth/refresh without X-Myaaw-Client -> 403 CSRF rejection.
+	csrfReq := httptest.NewRequest("POST", "/auth/refresh", nil)
+	csrfReq.AddCookie(webCookie)
+	csrfResp, err := app.Test(csrfReq)
+	if err != nil {
+		t.Fatalf("csrf refresh: %v", err)
+	}
+	csrfResp.Body.Close()
+	if csrfResp.StatusCode != fiber.StatusForbidden {
+		t.Fatalf("refresh without X-Myaaw-Client status = %d, want 403", csrfResp.StatusCode)
+	}
+
+	// 6. Simulate API restart: build a new Fiber app on the same SQLite DB; old access token is 401,
+	//    but POST /auth/refresh with X-Myaaw-Client succeeds and rotates cookie!
+	restarted := mustNewApp(t)
+	doJSON(t, restarted, "GET", "/auth/me", webToken, "", fiber.StatusUnauthorized, nil)
+
+	refReq := httptest.NewRequest("POST", "/auth/refresh", nil)
+	refReq.Header.Set("X-Myaaw-Client", "web")
+	refReq.AddCookie(webCookie)
+	refResp, err := restarted.Test(refReq)
+	if err != nil {
+		t.Fatalf("refresh after restart: %v", err)
+	}
+	var refreshed struct {
+		Token string `json:"token"`
+	}
+	_ = json.NewDecoder(refResp.Body).Decode(&refreshed)
+	refResp.Body.Close()
+	if refResp.StatusCode != fiber.StatusOK || refreshed.Token == "" {
+		t.Fatalf("refresh status=%d token=%q", refResp.StatusCode, refreshed.Token)
+	}
+	rotatedWebCookie := findCookie(refResp, service.RefreshCookieName)
+	if rotatedWebCookie == nil || rotatedWebCookie.Value == webCookie.Value {
+		t.Fatalf("expected rotated refresh cookie, got %+v", rotatedWebCookie)
+	}
+
+	// Reusing old webCookie within 10s grace window returns 401 refresh_in_progress WITHOUT clearing cookie.
+	graceReq := httptest.NewRequest("POST", "/auth/refresh", nil)
+	graceReq.Header.Set("X-Myaaw-Client", "web")
+	graceReq.AddCookie(webCookie)
+	graceResp, err := restarted.Test(graceReq)
+	if err != nil {
+		t.Fatalf("grace refresh: %v", err)
+	}
+	var graceBody struct {
+		Code string `json:"code"`
+	}
+	_ = json.NewDecoder(graceResp.Body).Decode(&graceBody)
+	graceResp.Body.Close()
+	if graceResp.StatusCode != fiber.StatusUnauthorized || graceBody.Code != "refresh_in_progress" {
+		t.Fatalf("grace status=%d body=%+v", graceResp.StatusCode, graceBody)
+	}
+	if ck := findCookie(graceResp, service.RefreshCookieName); ck != nil {
+		t.Fatalf("grace response must NOT clear cookie, got %+v", ck)
+	}
+
+	// Refresh desktop too so both have fresh in-memory access tokens on restarted app.
+	dRefReq := httptest.NewRequest("POST", "/auth/refresh", nil)
+	dRefReq.Header.Set("X-Myaaw-Client", "desktop")
+	dRefReq.AddCookie(deskCookie)
+	dRefResp, err := restarted.Test(dRefReq)
+	if err != nil {
+		t.Fatalf("desktop refresh: %v", err)
+	}
+	var dRefreshed struct {
+		Token string `json:"token"`
+	}
+	_ = json.NewDecoder(dRefResp.Body).Decode(&dRefreshed)
+	dRefResp.Body.Close()
+	if dRefResp.StatusCode != fiber.StatusOK {
+		t.Fatalf("desktop refresh status=%d", dRefResp.StatusCode)
+	}
+	deskToken = dRefreshed.Token
+	deskCookie = findCookie(dRefResp, service.RefreshCookieName)
+
+	// 7. GET /auth/logins?status=active lists web (current=true) and desktop (device_name set, current=false), no user_agent.
+	var loginsResp struct {
+		Logins []struct {
+			ID         string  `json:"id"`
+			Client     string  `json:"client"`
+			Browser    string  `json:"browser"`
+			OS         string  `json:"os"`
+			DeviceName *string `json:"device_name"`
+			LastIP     string  `json:"last_ip"`
+			IsLocal    bool    `json:"is_local"`
+			Status     string  `json:"status"`
+			Current    bool    `json:"current"`
+			UserAgent  string  `json:"user_agent"`
+		} `json:"logins"`
+	}
+	doJSON(t, restarted, "GET", "/auth/logins?status=active", refreshed.Token, "", fiber.StatusOK, &loginsResp)
+	var webID, deskID string
+	for _, l := range loginsResp.Logins {
+		if l.UserAgent != "" {
+			t.Fatalf("list endpoint must not expose raw user_agent: %+v", l)
+		}
+		if l.Client == "web" && l.Current {
+			webID = l.ID
+			if l.DeviceName != nil {
+				t.Fatalf("web login must ignore X-Myaaw-Device, got %q", *l.DeviceName)
+			}
+		}
+		if l.Client == "desktop" && !l.Current && l.DeviceName != nil && *l.DeviceName == "MacBook-Pro-Andi" {
+			deskID = l.ID
+		}
+	}
+	if webID == "" || deskID == "" {
+		t.Fatalf("expected web(current) and desktop logins, got %+v", loginsResp.Logins)
+	}
+
+	// 8. GET /auth/logins/:id includes user_agent and created_ip.
+	var detail struct {
+		ID        string `json:"id"`
+		CreatedIP string `json:"created_ip"`
+		UserAgent string `json:"user_agent"`
+	}
+	doJSON(t, restarted, "GET", "/auth/logins/"+deskID, refreshed.Token, "", fiber.StatusOK, &detail)
+	if detail.ID != deskID || detail.UserAgent == "" {
+		t.Fatalf("login detail = %+v", detail)
+	}
+
+	// 9. DELETE /auth/logins/:id revokes desktop immediately while keeping web active.
+	doJSON(t, restarted, "DELETE", "/auth/logins/"+deskID, refreshed.Token, "", fiber.StatusNoContent, nil)
+	doJSON(t, restarted, "GET", "/auth/me", deskToken, "", fiber.StatusUnauthorized, nil)
+	doJSON(t, restarted, "GET", "/auth/me", refreshed.Token, "", fiber.StatusOK, nil)
+
+	// 10. POST /auth/logout with cookie but WITHOUT X-Myaaw-Client -> 403.
+	badLogout := httptest.NewRequest("POST", "/auth/logout", nil)
+	badLogout.AddCookie(rotatedWebCookie)
+	badLogoutResp, err := restarted.Test(badLogout)
+	if err != nil {
+		t.Fatalf("bad logout: %v", err)
+	}
+	badLogoutResp.Body.Close()
+	if badLogoutResp.StatusCode != fiber.StatusForbidden {
+		t.Fatalf("logout with cookie and no X-Myaaw-Client status = %d, want 403", badLogoutResp.StatusCode)
+	}
+
+	// 11. POST /auth/logout works WITHOUT Authorization header (e.g. expired access token) -> 204 + clears cookie.
+	okLogout := httptest.NewRequest("POST", "/auth/logout", nil)
+	okLogout.Header.Set("X-Myaaw-Client", "web")
+	okLogout.AddCookie(rotatedWebCookie)
+	okLogoutResp, err := restarted.Test(okLogout)
+	if err != nil {
+		t.Fatalf("ok logout: %v", err)
+	}
+	okLogoutResp.Body.Close()
+	if okLogoutResp.StatusCode != fiber.StatusNoContent {
+		t.Fatalf("logout status = %d, want 204", okLogoutResp.StatusCode)
+	}
+	if ck := findCookie(okLogoutResp, service.RefreshCookieName); ck == nil || ck.MaxAge >= 0 {
+		t.Fatalf("logout must clear cookie, got %+v", ck)
+	}
+	doJSON(t, restarted, "GET", "/auth/me", refreshed.Token, "", fiber.StatusUnauthorized, nil)
+
+	// 12. POST /auth/logout-all revokes all active logins and returns {"revoked": N}.
+	rA := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"username":"myaaw","password":"new-strong-password"}`))
+	rA.Header.Set("Content-Type", "application/json")
+	rA.Header.Set("X-Myaaw-Client", "web")
+	resA, err := restarted.Test(rA, fiber.TestConfig{Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("login before logout-all: %v", err)
+	}
+	var outA struct{ Token string `json:"token"` }
+	_ = json.NewDecoder(resA.Body).Decode(&outA)
+	resA.Body.Close()
+
+	var logoutAllResp struct {
+		Revoked int `json:"revoked"`
+	}
+	doJSON(t, restarted, "POST", "/auth/logout-all", outA.Token, "", fiber.StatusOK, &logoutAllResp)
+	if logoutAllResp.Revoked < 1 {
+		t.Fatalf("logout-all revoked = %d, want >= 1", logoutAllResp.Revoked)
+	}
+	doJSON(t, restarted, "GET", "/auth/me", outA.Token, "", fiber.StatusUnauthorized, nil)
+	_ = deskCookie
+}
+
+func TestRouterAuthLoginRateLimit(t *testing.T) {
+	t.Setenv("MYAAW_AUTH_LOGIN_RPM", "3")
+	setupTestAgent(t, "http://127.0.0.1:1")
+	app := mustNewApp(t)
+
+	for i := 0; i < 3; i++ {
+		req := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"username":"myaaw","password":"wrong"}`))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
+		if err != nil {
+			t.Fatalf("attempt %d: %v", i+1, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != fiber.StatusUnauthorized {
+			t.Fatalf("attempt %d status = %d, want 401", i+1, resp.StatusCode)
+		}
+	}
+	req := httptest.NewRequest("POST", "/auth/login", strings.NewReader(`{"username":"myaaw","password":"wrong"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("rate-limited attempt: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != fiber.StatusTooManyRequests {
+		t.Fatalf("4th attempt status = %d, want 429", resp.StatusCode)
+	}
+	if resp.Header.Get("Retry-After") == "" {
+		t.Fatal("expected Retry-After header on 429")
+	}
+}
+
+func TestRouterGroupUploadSigning(t *testing.T) {
+	setupTestAgent(t, "http://127.0.0.1:1")
+	app := mustNewApp(t)
+	token := login(t, app)
+
+	// Create a group and place an uploaded PNG in its uploads folder.
+	var created struct {
+		ID string `json:"id"`
+	}
+	doJSON(t, app, "POST", "/groups", token, `{"name":"Media Room","members":["myfriend"]}`, fiber.StatusCreated, &created)
+	if created.ID == "" {
+		t.Fatal("missing group id")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("home dir: %v", err)
+	}
+	uploadDir := filepath.Join(home, ".myaaw", "controlplane", "group_uploads", created.ID, "msg-1")
+	if err := os.MkdirAll(uploadDir, 0o700); err != nil {
+		t.Fatalf("mkdir uploadDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(uploadDir, "sample.txt"), []byte("hello-group-media"), 0o600); err != nil {
+		t.Fatalf("write upload: %v", err)
+	}
+	cpdb, err := service.OpenControlPlaneDB()
+	if err != nil {
+		t.Fatalf("OpenControlPlaneDB: %v", err)
+	}
+	attJSON := `[{"stored_name":"sample.txt","file_name":"sample.txt","mime_type":"text/plain","kind":"file","size":17}]`
+	if _, err := cpdb.DB().Exec(`
+		INSERT INTO group_messages (id, group_id, sender_type, sender_name, content, attachments_json, created_at)
+		VALUES ('msg-1', ?, 'user', 'User', 'file', ?, '2026-12-13T00:00:00Z')`,
+		created.ID, attJSON,
+	); err != nil {
+		_ = cpdb.Close()
+		t.Fatalf("insert group_messages attachment: %v", err)
+	}
+	_ = cpdb.Close()
+
+	// Sign upload path.
+	var signed struct {
+		ExpiresAt int64             `json:"expires_at"`
+		URLs      map[string]string `json:"urls"`
+	}
+	doJSON(t, app, "POST", "/groups/"+created.ID+"/uploads/sign", token, `{"paths":["msg-1/sample.txt"]}`, fiber.StatusOK, &signed)
+	suffix := signed.URLs["msg-1/sample.txt"]
+	if suffix == "" || signed.ExpiresAt == 0 {
+		t.Fatalf("unexpected sign response: %+v", signed)
+	}
+
+	// Signed URL works without bearer token.
+	req := httptest.NewRequest("GET", "/groups/"+created.ID+"/uploads/msg-1/sample.txt?"+suffix, nil)
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 10 * time.Second})
+	if err != nil {
+		t.Fatalf("GET signed group upload: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != fiber.StatusOK || string(body) != "hello-group-media" {
+		t.Fatalf("signed upload status=%d body=%q", resp.StatusCode, string(body))
+	}
+
+	// ?token= query param is rejected.
+	qReq := httptest.NewRequest("GET", "/groups/"+created.ID+"/uploads/msg-1/sample.txt?token="+token, nil)
+	qResp, err := app.Test(qReq)
+	if err != nil {
+		t.Fatalf("GET query token: %v", err)
+	}
+	qResp.Body.Close()
+	if qResp.StatusCode != fiber.StatusUnauthorized {
+		t.Fatalf("query token upload status = %d, want 401", qResp.StatusCode)
+	}
+
+	// Tampered signature is rejected.
+	badReq := httptest.NewRequest("GET", "/groups/"+created.ID+"/uploads/msg-1/sample.txt?"+suffix+"0", nil)
+	badResp, err := app.Test(badReq)
+	if err != nil {
+		t.Fatalf("GET tampered sig: %v", err)
+	}
+	badResp.Body.Close()
+	if badResp.StatusCode != fiber.StatusUnauthorized {
+		t.Fatalf("tampered sig status = %d, want 401", badResp.StatusCode)
+	}
+
+	// Traversal path is rejected on /sign.
+	doJSON(t, app, "POST", "/groups/"+created.ID+"/uploads/sign", token, `{"paths":["../secret.txt"]}`, fiber.StatusBadRequest, nil)
+}
+
+func TestRouterGitDiscardHunkAndRecursiveFileSearch(t *testing.T) {
+	setupTestAgent(t, "http://127.0.0.1:1")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatalf("home dir: %v", err)
+	}
+	repoDir := filepath.Join(home, "router-proj")
+	if err := os.MkdirAll(filepath.Join(repoDir, "deep", "sub"), 0o755); err != nil {
+		t.Fatalf("mkdir repo: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(repoDir, "node_modules", "pkg"), 0o755); err != nil {
+		t.Fatalf("mkdir node_modules: %v", err)
+	}
+
+	gitRun := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repoDir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+
+	gitRun("init")
+	gitRun("config", "user.name", "Tester")
+	gitRun("config", "user.email", "test@example.com")
+
+	lines := []string{
+		"a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10",
+		"a11", "a12", "a13", "a14", "a15", "a16", "a17", "a18", "a19", "a20",
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "deep", "sub", "target.go"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("write target.go: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "node_modules", "pkg", "target.go"), []byte("ignored\n"), 0o644); err != nil {
+		t.Fatalf("write node_modules target.go: %v", err)
+	}
+	gitRun("add", "deep/sub/target.go")
+	gitRun("commit", "-m", "init")
+
+	edited := append([]string{}, lines...)
+	edited[1] = "a2-changed"
+	edited[18] = "a19-changed"
+	if err := os.WriteFile(filepath.Join(repoDir, "deep", "sub", "target.go"), []byte(strings.Join(edited, "\n")+"\n"), 0o644); err != nil {
+		t.Fatalf("modify target.go: %v", err)
+	}
+
+	app := mustNewApp(t)
+	token := login(t, app)
+
+	// Create a conversation attached to repoDir.
+	bodyBytes, _ := json.Marshal(map[string]string{
+		"title":       "Project Chat",
+		"working_dir": repoDir,
+	})
+	var conv struct {
+		ID string `json:"id"`
+	}
+	doJSON(t, app, "POST", "/agents/myfriend/conversations", token, string(bodyBytes), fiber.StatusCreated, &conv)
+	if conv.ID == "" {
+		t.Fatal("missing conversation id")
+	}
+
+	// Recursive filename search finds deeply nested file and skips node_modules/.git.
+	var searchResp struct {
+		Matches []service.SearchMatch `json:"matches"`
+	}
+	doJSON(t, app, "GET", "/agents/myfriend/fs/search?q=target&path=/project&conversation_id="+conv.ID+"&mode=name", token, "", fiber.StatusOK, &searchResp)
+	if len(searchResp.Matches) != 1 || searchResp.Matches[0].Path != "/project/deep/sub/target.go" || searchResp.Matches[0].RelPath != "deep/sub/target.go" || searchResp.Matches[0].Name != "target.go" {
+		t.Fatalf("unexpected recursive name search matches: %+v", searchResp.Matches)
+	}
+	// Invalid search mode returns 400.
+	doJSON(t, app, "GET", "/agents/myfriend/fs/search?q=target&path=/project&conversation_id="+conv.ID+"&mode=invalid", token, "", fiber.StatusBadRequest, nil)
+
+	// Fetch diff and discard only the first hunk via HTTP endpoint.
+	var diffResp service.GitDiffResponse
+	doJSON(t, app, "GET", "/agents/myfriend/conversations/"+conv.ID+"/git/diff?path=deep/sub/target.go", token, "", fiber.StatusOK, &diffResp)
+	firstHunkIdx := strings.Index(diffResp.Diff, "@@ ")
+	secondHunkIdx := strings.Index(diffResp.Diff[firstHunkIdx+3:], "@@ ")
+	if firstHunkIdx < 0 || secondHunkIdx < 0 {
+		t.Fatalf("expected 2 hunks in diff:\n%s", diffResp.Diff)
+	}
+	firstHunkPatch := diffResp.Diff[:firstHunkIdx+3+secondHunkIdx]
+
+	discardPayload, _ := json.Marshal(map[string]any{
+		"path":   "deep/sub/target.go",
+		"patch":  firstHunkPatch,
+		"staged": false,
+	})
+	var okResp struct {
+		OK bool `json:"ok"`
+	}
+	doJSON(t, app, "POST", "/agents/myfriend/conversations/"+conv.ID+"/git/discard-hunk", token, string(discardPayload), fiber.StatusOK, &okResp)
+	if !okResp.OK {
+		t.Fatalf("expected ok=true, got %+v", okResp)
+	}
+
+	content, err := os.ReadFile(filepath.Join(repoDir, "deep", "sub", "target.go"))
+	if err != nil {
+		t.Fatalf("read target.go: %v", err)
+	}
+	if strings.Contains(string(content), "a2-changed") || !strings.Contains(string(content), "a19-changed") {
+		t.Fatalf("expected only hunk 1 reverted, got:\n%s", string(content))
+	}
+
+	// Security: traversal & mismatched patch return 400.
+	badPayload, _ := json.Marshal(map[string]any{
+		"path":  "../outside.txt",
+		"patch": firstHunkPatch,
+	})
+	doJSON(t, app, "POST", "/agents/myfriend/conversations/"+conv.ID+"/git/discard-hunk", token, string(badPayload), fiber.StatusBadRequest, nil)
 }
