@@ -318,13 +318,18 @@
 
 	<!-- Pinned right action control: always reachable regardless of horizontal tab scroll -->
 	{#if tabs.length > 0 || onToggleSplit}
-		<div class="flex shrink-0 items-center gap-0.5 border-l border-border/50 pl-1.5">
+		<div
+			class={[
+				'shrink-0 items-center gap-0.5 border-l border-border/50 pl-1.5',
+				tabs.length > 0 ? 'flex' : 'hidden md:flex'
+			]}
+		>
 			{#if onToggleSplit}
 				<button
 					type="button"
 					data-testid="toggle-split-view"
 					class={[
-						'grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors',
+						'hidden h-7 w-7 shrink-0 place-items-center rounded-md transition-colors md:grid',
 						splitMode
 							? 'bg-primary/15 text-primary hover:bg-primary/20'
 							: 'text-muted-foreground hover:bg-muted hover:text-foreground'

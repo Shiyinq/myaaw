@@ -47,6 +47,16 @@ function clampSplitRatio(value: unknown): number {
 		: 0.5;
 }
 
+const SPLIT_VIEW_QUERY = '(min-width: 768px)';
+let splitViewportDesktop = $state(true);
+if (browser && typeof window.matchMedia === 'function') {
+	const splitQuery = window.matchMedia(SPLIT_VIEW_QUERY);
+	splitViewportDesktop = splitQuery.matches;
+	splitQuery.addEventListener('change', (event) => {
+		splitViewportDesktop = event.matches;
+	});
+}
+
 const STORAGE_PREFIX = 'myaaw.workspace.proj.';
 const TERMINAL_GROUP_PREFIX = 'myaaw.terminalGroup.proj.';
 const EXPANDED_TREE_PREFIX = 'myaaw.workspace.tree.proj.';
@@ -430,10 +440,18 @@ export function createProjectWorkspace() {
 	const activeTab = $derived(tabs.find((t) => t.id === activeTabId) ?? null);
 	const showingTerminal = $derived(terminalOpen && activeTabId === 'terminal');
 	const showingFileTab = $derived(Boolean(activeTab));
-	const splitActive = $derived(splitMode && (showingTerminal || showingFileTab));
+	const splitEnabled = $derived(splitMode && splitViewportDesktop);
+	const splitActive = $derived(splitEnabled && (showingTerminal || showingFileTab));
 	const showingChat = $derived(splitActive || (!showingTerminal && !showingFileTab));
 	const activeFilePath = $derived(activeTab?.kind === 'file' ? activeTab.path : '');
 	const activeAttachmentPath = $derived(activeTab?.kind === 'attachment' ? activeTab.path : '');
+
+	$effect(() => {
+		if (!splitViewportDesktop && splitMode) {
+			splitMode = false;
+			persistCurrent();
+		}
+	});
 
 	function persistCurrent() {
 		if (!currentScopeKey || !workingDir) return;
@@ -466,7 +484,7 @@ export function createProjectWorkspace() {
 		} else {
 			activeTabId = saved.terminalOpen ? 'terminal' : (saved.tabs[0]?.id ?? 'chat');
 		}
-		if (splitMode && activeTabId === 'chat' && (saved.tabs.length > 0 || saved.terminalOpen)) {
+		if (splitEnabled && activeTabId === 'chat' && (saved.tabs.length > 0 || saved.terminalOpen)) {
 			activeTabId = saved.tabs[0]?.id ?? 'terminal';
 		}
 		return true;
@@ -535,7 +553,7 @@ export function createProjectWorkspace() {
 			if (!git) gitBranch = '';
 			else if (options.gitBranch !== undefined) gitBranch = options.gitBranch;
 			if (conversationId) contextConversationId = conversationId;
-			if (options.focusChat && !splitMode) activeTabId = 'chat';
+			if (options.focusChat && !splitEnabled) activeTabId = 'chat';
 			persistCurrent();
 			return;
 		}
@@ -558,7 +576,7 @@ export function createProjectWorkspace() {
 			activeTabId = 'chat';
 			sidebarTab = 'files';
 			if (options.openPanelIfFresh) panelOpen = true;
-		} else if (options.focusChat && !splitMode) {
+		} else if (options.focusChat && !splitEnabled) {
 			activeTabId = 'chat';
 		}
 		persistCurrent();
@@ -567,7 +585,7 @@ export function createProjectWorkspace() {
 	/** Keeps the current project, open files, diffs, terminals, and sidebar alive when starting a new chat. */
 	function preserveForNewChat() {
 		if (!workingDir) return;
-		if (!splitMode) activeTabId = 'chat';
+		if (!splitEnabled) activeTabId = 'chat';
 		persistCurrent();
 	}
 
@@ -592,7 +610,7 @@ export function createProjectWorkspace() {
 
 	function selectChat() {
 		// Split view keeps the active file/terminal pane visible beside chat.
-		if (!splitMode) activeTabId = 'chat';
+		if (!splitEnabled) activeTabId = 'chat';
 		persistCurrent();
 	}
 
@@ -802,6 +820,7 @@ export function createProjectWorkspace() {
 	}
 
 	function toggleSplit() {
+		if (!splitViewportDesktop) return;
 		if (!splitMode) {
 			if (!tabs.length && !terminalOpen) return;
 			splitMode = true;
@@ -912,7 +931,7 @@ export function createProjectWorkspace() {
 			return showingFileTab;
 		},
 		get splitMode() {
-			return splitMode;
+			return splitEnabled;
 		},
 		get splitActive() {
 			return splitActive;
