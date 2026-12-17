@@ -1,5 +1,10 @@
 import { browser } from '$app/environment';
-import type { ProjectDiffTarget, ProjectMultiDiffTarget, ProjectWorkspaceTab } from '$lib/types';
+import type {
+	ConversationAttachment,
+	ProjectDiffTarget,
+	ProjectMultiDiffTarget,
+	ProjectWorkspaceTab
+} from '$lib/types';
 
 export type ProjectSidebarTab = 'files' | 'git' | 'chats';
 export type ChatRightPanelKind = 'info' | 'project' | 'attachments';
@@ -29,6 +34,17 @@ interface SavedWorkspaceState {
 	terminalOpen: boolean;
 	panelOpen: boolean;
 	sidebarTab: ProjectSidebarTab;
+	splitMode: boolean;
+	splitRatio: number;
+}
+
+const MIN_SPLIT_RATIO = 0.2;
+const MAX_SPLIT_RATIO = 0.8;
+
+function clampSplitRatio(value: unknown): number {
+	return typeof value === 'number' && Number.isFinite(value)
+		? Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, value))
+		: 0.5;
 }
 
 const STORAGE_PREFIX = 'myaaw.workspace.proj.';
@@ -288,7 +304,9 @@ function readSavedState(key: string): SavedWorkspaceState | null {
 			activeTabId: cached.activeTabId,
 			terminalOpen: cached.terminalOpen,
 			panelOpen: cached.panelOpen,
-			sidebarTab: cached.sidebarTab
+			sidebarTab: cached.sidebarTab,
+			splitMode: cached.splitMode,
+			splitRatio: cached.splitRatio
 		};
 	}
 	if (!browser) return null;
@@ -300,13 +318,19 @@ function readSavedState(key: string): SavedWorkspaceState | null {
 		const sidebarTab: ProjectSidebarTab =
 			parsed.sidebarTab === 'git' || parsed.sidebarTab === 'chats' ? parsed.sidebarTab : 'files';
 		const normalized: SavedWorkspaceState = {
-			tabs: parsed.tabs.filter((tab): tab is ProjectWorkspaceTab =>
-				Boolean(tab && typeof tab.id === 'string' && typeof tab.kind === 'string')
-			),
+			tabs: parsed.tabs.filter((tab): tab is ProjectWorkspaceTab => {
+				if (!tab || typeof tab.id !== 'string' || typeof tab.kind !== 'string') return false;
+				if (tab.kind === 'attachment') {
+					return Boolean(tab.attachment && typeof tab.attachment.path === 'string');
+				}
+				return true;
+			}),
 			activeTabId: typeof parsed.activeTabId === 'string' ? parsed.activeTabId : 'chat',
 			terminalOpen: Boolean(parsed.terminalOpen),
 			panelOpen: Boolean(parsed.panelOpen),
-			sidebarTab
+			sidebarTab,
+			splitMode: Boolean(parsed.splitMode),
+			splitRatio: clampSplitRatio(parsed.splitRatio)
 		};
 		memoryCache.set(key, normalized);
 		return {
@@ -314,7 +338,9 @@ function readSavedState(key: string): SavedWorkspaceState | null {
 			activeTabId: normalized.activeTabId,
 			terminalOpen: normalized.terminalOpen,
 			panelOpen: normalized.panelOpen,
-			sidebarTab: normalized.sidebarTab
+			sidebarTab: normalized.sidebarTab,
+			splitMode: normalized.splitMode,
+			splitRatio: normalized.splitRatio
 		};
 	} catch {
 		return null;
@@ -328,7 +354,9 @@ function writeSavedState(key: string, state: SavedWorkspaceState) {
 		activeTabId: state.activeTabId,
 		terminalOpen: state.terminalOpen,
 		panelOpen: state.panelOpen,
-		sidebarTab: state.sidebarTab
+		sidebarTab: state.sidebarTab,
+		splitMode: state.splitMode,
+		splitRatio: state.splitRatio
 	};
 	memoryCache.set(key, copy);
 	if (!browser) return;
@@ -357,6 +385,10 @@ function multiDiffTabId(req: ProjectMultiDiffTarget): string {
 	return `multi-diff:${req.scope}`;
 }
 
+function attachmentTabId(path: string): string {
+	return `attachment:${path}`;
+}
+
 /**
  * Self-contained reactive controller for a chat's optional attached working
  * directory: unified top tab bar (`chat` | `terminal` | open files & diffs),
@@ -381,6 +413,10 @@ export function createProjectWorkspace() {
 	let dialogOpen = $state(false);
 	let terminalOpen = $state(false);
 	let refreshKey = $state(0);
+	/** Side-by-side split view: chat on the left, active file/diff/terminal on the right. */
+	let splitMode = $state(false);
+	/** Fraction of the workspace width given to the chat pane in split view. */
+	let splitRatio = $state(0.5);
 
 	let tabs = $state<ProjectWorkspaceTab[]>([]);
 	/** Active center surface: `'chat'`, `'terminal'`, or one of `tabs[i].id`. */
@@ -394,8 +430,10 @@ export function createProjectWorkspace() {
 	const activeTab = $derived(tabs.find((t) => t.id === activeTabId) ?? null);
 	const showingTerminal = $derived(terminalOpen && activeTabId === 'terminal');
 	const showingFileTab = $derived(Boolean(activeTab));
-	const showingChat = $derived(!showingTerminal && !showingFileTab);
+	const splitActive = $derived(splitMode && (showingTerminal || showingFileTab));
+	const showingChat = $derived(splitActive || (!showingTerminal && !showingFileTab));
 	const activeFilePath = $derived(activeTab?.kind === 'file' ? activeTab.path : '');
+	const activeAttachmentPath = $derived(activeTab?.kind === 'attachment' ? activeTab.path : '');
 
 	function persistCurrent() {
 		if (!currentScopeKey || !workingDir) return;
@@ -404,7 +442,9 @@ export function createProjectWorkspace() {
 			activeTabId,
 			terminalOpen,
 			panelOpen,
-			sidebarTab
+			sidebarTab,
+			splitMode,
+			splitRatio
 		});
 	}
 
@@ -415,6 +455,8 @@ export function createProjectWorkspace() {
 		terminalOpen = saved.terminalOpen;
 		panelOpen = saved.panelOpen;
 		sidebarTab = saved.sidebarTab;
+		splitMode = saved.splitMode;
+		splitRatio = clampSplitRatio(saved.splitRatio);
 		if (
 			saved.activeTabId === 'chat' ||
 			(saved.activeTabId === 'terminal' && saved.terminalOpen) ||
@@ -423,6 +465,9 @@ export function createProjectWorkspace() {
 			activeTabId = saved.activeTabId;
 		} else {
 			activeTabId = saved.terminalOpen ? 'terminal' : (saved.tabs[0]?.id ?? 'chat');
+		}
+		if (splitMode && activeTabId === 'chat' && (saved.tabs.length > 0 || saved.terminalOpen)) {
+			activeTabId = saved.tabs[0]?.id ?? 'terminal';
 		}
 		return true;
 	}
@@ -435,6 +480,8 @@ export function createProjectWorkspace() {
 		contextConversationId = '';
 		tabs = [];
 		terminalOpen = false;
+		splitMode = false;
+		splitRatio = 0.5;
 		activeTabId = 'chat';
 		sidebarTab = 'files';
 		if (closePanel) panelOpen = false;
@@ -457,8 +504,27 @@ export function createProjectWorkspace() {
 
 		if (!dir) {
 			persistCurrent();
+			const hadProject = Boolean(currentScopeKey || workingDir);
 			currentScopeKey = '';
-			clearActiveView(true);
+			workingDir = '';
+			workingDirExists = true;
+			hasGit = false;
+			gitBranch = '';
+			if (conversationId) contextConversationId = conversationId;
+			if (hadProject) {
+				const kept = tabs.filter((tab) => tab.kind === 'attachment');
+				tabs = kept;
+				terminalOpen = false;
+				sidebarTab = 'files';
+				panelOpen = false;
+				if (kept.length === 0) {
+					splitMode = false;
+					splitRatio = 0.5;
+					activeTabId = 'chat';
+				} else if (!kept.some((tab) => tab.id === activeTabId)) {
+					activeTabId = kept[0].id;
+				}
+			}
 			return;
 		}
 
@@ -469,7 +535,7 @@ export function createProjectWorkspace() {
 			if (!git) gitBranch = '';
 			else if (options.gitBranch !== undefined) gitBranch = options.gitBranch;
 			if (conversationId) contextConversationId = conversationId;
-			if (options.focusChat) activeTabId = 'chat';
+			if (options.focusChat && !splitMode) activeTabId = 'chat';
 			persistCurrent();
 			return;
 		}
@@ -487,10 +553,12 @@ export function createProjectWorkspace() {
 		if (!restored) {
 			tabs = [];
 			terminalOpen = false;
+			splitMode = false;
+			splitRatio = 0.5;
 			activeTabId = 'chat';
 			sidebarTab = 'files';
 			if (options.openPanelIfFresh) panelOpen = true;
-		} else if (options.focusChat) {
+		} else if (options.focusChat && !splitMode) {
 			activeTabId = 'chat';
 		}
 		persistCurrent();
@@ -499,7 +567,7 @@ export function createProjectWorkspace() {
 	/** Keeps the current project, open files, diffs, terminals, and sidebar alive when starting a new chat. */
 	function preserveForNewChat() {
 		if (!workingDir) return;
-		activeTabId = 'chat';
+		if (!splitMode) activeTabId = 'chat';
 		persistCurrent();
 	}
 
@@ -523,7 +591,8 @@ export function createProjectWorkspace() {
 	}
 
 	function selectChat() {
-		activeTabId = 'chat';
+		// Split view keeps the active file/terminal pane visible beside chat.
+		if (!splitMode) activeTabId = 'chat';
 		persistCurrent();
 	}
 
@@ -581,6 +650,47 @@ export function createProjectWorkspace() {
 		}
 		activeTabId = id;
 		if (collapseOnMobile) panelOpen = false;
+		persistCurrent();
+	}
+
+	function openAttachment(item: ConversationAttachment, collapseOnMobile = false) {
+		const id = attachmentTabId(item.path);
+		const existing = tabs.find((tab) => tab.id === id);
+		const label = item.file_name || fileLabel(item.path);
+		if (!existing) {
+			tabs = [
+				...tabs,
+				{
+					id,
+					kind: 'attachment',
+					path: item.path,
+					label,
+					attachment: item
+				}
+			];
+		} else {
+			tabs = tabs.map((tab) => (tab.id === id ? { ...tab, label, attachment: item } : tab));
+		}
+		activeTabId = id;
+		if (collapseOnMobile) panelOpen = false;
+		persistCurrent();
+	}
+
+	function closeAttachmentTab(path: string) {
+		if (!path) return;
+		const id = attachmentTabId(path);
+		if (!tabs.some((tab) => tab.id === id)) return;
+		closeTab(id);
+	}
+
+	function closeAttachmentTabs() {
+		if (!tabs.some((tab) => tab.kind === 'attachment')) return;
+		const nextTabs = tabs.filter((tab) => tab.kind !== 'attachment');
+		const closedActive = activeTabId.startsWith('attachment:');
+		tabs = nextTabs;
+		if (closedActive) {
+			activeTabId = nextTabs[nextTabs.length - 1]?.id ?? (terminalOpen ? 'terminal' : 'chat');
+		}
 		persistCurrent();
 	}
 
@@ -691,6 +801,19 @@ export function createProjectWorkspace() {
 		persistCurrent();
 	}
 
+	function toggleSplit() {
+		if (!splitMode) {
+			if (!tabs.length && !terminalOpen) return;
+			splitMode = true;
+			if (activeTabId === 'chat') {
+				activeTabId = tabs[0]?.id ?? 'terminal';
+			}
+		} else {
+			splitMode = false;
+		}
+		persistCurrent();
+	}
+
 	/** Opens/focuses the Terminal tab without closing open files; clicking again while active switches back to Chat. */
 	function toggleTerminal() {
 		if (!workingDir) {
@@ -788,8 +911,24 @@ export function createProjectWorkspace() {
 		get showingFileTab() {
 			return showingFileTab;
 		},
+		get splitMode() {
+			return splitMode;
+		},
+		get splitActive() {
+			return splitActive;
+		},
+		get splitRatio() {
+			return splitRatio;
+		},
+		set splitRatio(v: number) {
+			splitRatio = clampSplitRatio(v);
+			persistCurrent();
+		},
 		get activeFilePath() {
 			return activeFilePath;
+		},
+		get activeAttachmentPath() {
+			return activeAttachmentPath;
 		},
 		setDirectory,
 		preserveForNewChat,
@@ -801,12 +940,16 @@ export function createProjectWorkspace() {
 		closeTerminal,
 		openFile,
 		openDiff,
+		openAttachment,
+		closeAttachmentTab,
+		closeAttachmentTabs,
 		openMultiDiff,
 		selectTab,
 		closeTab,
 		handleFileRenamed,
 		handleFileDeleted,
 		togglePanel,
+		toggleSplit,
 		toggleTerminal,
 		bumpRefresh
 	};

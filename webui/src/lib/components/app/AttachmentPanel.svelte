@@ -31,6 +31,8 @@
 		refreshKey?: number;
 		/** Opens the shared preview pane for one file. */
 		onOpen?: (item: ConversationAttachment) => void;
+		/** Path of the attachment currently open in a workspace tab. */
+		activePath?: string;
 		/** Closes the panel and scrolls the transcript to the carrying turn. */
 		onShowInChat?: (item: ConversationAttachment) => void;
 		/** Renders the panel's own header with a close button when set. */
@@ -43,7 +45,8 @@
 		refreshKey = 0,
 		onOpen = () => {},
 		onShowInChat = () => {},
-		onClose
+		onClose,
+		activePath = ''
 	}: Props = $props();
 
 	const { t } = useTranslation();
@@ -294,7 +297,14 @@
 			</p>
 			<ul class="space-y-0.5">
 				{#each items as item (item.path)}
-					<li class="group/item relative flex items-center rounded-lg hover:bg-muted/60">
+					{@const isActive = item.path === activePath}
+					<li
+						class={cn(
+							'group/item relative flex items-center rounded-lg',
+							isActive ? 'bg-primary/10 hover:bg-primary/15' : 'hover:bg-muted/60'
+						)}
+						data-active={isActive ? 'true' : undefined}
+					>
 						{#if item.kind === 'project'}
 							<ProjectCard
 								{agent}
@@ -303,10 +313,12 @@
 								projectType={item.project_type}
 								size={item.size}
 								variant="row"
+								onOpen={() => onOpen(item)}
 							/>
 						{:else}
 							<button
 								type="button"
+								aria-current={isActive ? 'true' : undefined}
 								class="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 								title={item.path}
 								onclick={() => onOpen(item)}

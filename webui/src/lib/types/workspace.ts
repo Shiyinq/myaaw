@@ -1,3 +1,5 @@
+import type { ConversationAttachment } from './conversations';
+
 export interface WorkspaceRootItem {
 	label: string;
 	path: string;
@@ -162,4 +164,11 @@ export type ProjectWorkspaceTab =
 			label: string;
 			scope: 'changes' | 'staged' | 'all' | 'commit';
 			commit?: string;
+	  }
+	| {
+			id: string;
+			kind: 'attachment';
+			path: string;
+			label: string;
+			attachment: ConversationAttachment;
 	  };

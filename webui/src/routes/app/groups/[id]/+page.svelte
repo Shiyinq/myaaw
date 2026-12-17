@@ -55,6 +55,7 @@
 		AttachWorkingDirDialog,
 		ChatRightActivityBar,
 		ProjectSidebarPanel,
+		ProjectSplitResizer,
 		ProjectTabBar,
 		ProjectTerminalGroup,
 		ProjectWorkspacePane
@@ -2648,7 +2649,10 @@
 	<!-- Main chat & workspace column -->
 	<div
 		role="group"
-		class="relative flex min-h-0 min-w-0 flex-1 flex-col"
+		class={project.splitActive
+			? 'relative grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,var(--split-chat,50%))_0.5rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]'
+			: 'relative flex min-h-0 min-w-0 flex-1 flex-col'}
+		style={project.splitActive ? `--split-chat:${project.splitRatio * 100}%` : undefined}
 		ondragenter={(event) => {
 			if (!hasWorkspaceFileDragData(event)) return;
 			event.preventDefault();
@@ -2689,7 +2693,7 @@
 				</span>
 			</div>
 		{/if}
-		{#if previewAttachment}
+		{#if previewAttachment && !project.splitActive}
 			{@const activeAtt = previewAttachment}
 			<AttachmentPreview
 				agent={activeAtt.agent ?? ''}
@@ -2731,31 +2735,95 @@
 					terminalOpen={project.terminalOpen}
 					activeTabId={project.activeTabId}
 					onSelectChat={() => project.selectChat()}
-					onSelectTerminal={() => project.selectTerminal()}
+					onSelectTerminal={() => {
+						previewAttachment = null;
+						project.selectTerminal();
+					}}
 					onCloseTerminal={closeProjectTerminal}
-					onSelectTab={(id) => project.selectTab(id)}
+					onSelectTab={(id) => {
+						previewAttachment = null;
+						project.selectTab(id);
+					}}
 					onCloseTab={closeProjectTab}
 					onCloseAllTabs={closeAllProjectTabs}
 					onCloseOtherTabs={closeOtherProjectTabs}
+					splitMode={project.splitMode}
+					onToggleSplit={() => project.toggleSplit()}
 				/>
 			{/if}
 
-			{#if project.showingFileTab && workspaceAgent}
-				<ProjectWorkspacePane
-					agent={workspaceAgent}
-					conversationId={projectContextId}
-					activeTab={project.activeTab}
-					refreshKey={project.refreshKey}
-					onCloseTab={closeProjectTab}
-					onOpenFile={openProjectFile}
-					onSaved={bumpGitRefresh}
-					onGitChanged={bumpGitRefresh}
-					onAskQuote={handleFileAskQuote}
+			{#if project.splitActive}
+				<ProjectSplitResizer
+					ratio={project.splitRatio}
+					onRatioChange={(ratio) => (project.splitRatio = ratio)}
 				/>
+			{/if}
+
+			{#if previewAttachment && project.splitActive}
+				{@const activeAtt = previewAttachment}
+				<div
+					class="col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col border-t border-border/60 md:col-start-3 md:row-start-2 md:border-t-0"
+				>
+					<AttachmentPreview
+						agent={activeAtt.agent ?? ''}
+						item={{
+							path: activeAtt.path ?? '',
+							file_name: activeAtt.file_name,
+							mime_type: activeAtt.mime_type,
+							kind: activeAtt.kind as 'image' | 'video' | 'audio' | 'pdf' | 'file' | 'project',
+							project_type: activeAtt.project_type,
+							size: activeAtt.size,
+							origin: activeAtt.sender_type === 'agent' ? 'agent' : 'user',
+							message_id: activeAtt.message_id,
+							message_index: 0,
+							created_at: activeAtt.created_at
+						}}
+						srcOverride={activeAtt.agent && activeAtt.path
+							? undefined
+							: groupAttachmentUrl(activeAtt)}
+						downloadSrcOverride={activeAtt.agent && activeAtt.path
+							? undefined
+							: groupAttachmentUrl(activeAtt, { download: true })}
+						onDownload={() => downloadGroupAttachment(activeAtt)}
+						originLabel={activeAtt.sender_type === 'agent' && activeAtt.sender_name
+							? `@${activeAtt.sender_name}`
+							: undefined}
+						onClose={() => (previewAttachment = null)}
+						onShowInChat={() => showAttachmentInChat(activeAtt)}
+					/>
+				</div>
+			{/if}
+
+			{#if project.showingFileTab && workspaceAgent && !previewAttachment}
+				<div
+					class={project.splitActive
+						? 'col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col border-t border-border/60 md:col-start-3 md:row-start-2 md:border-t-0'
+						: 'contents'}
+				>
+					<ProjectWorkspacePane
+						agent={workspaceAgent}
+						conversationId={projectContextId}
+						activeTab={project.activeTab}
+						refreshKey={project.refreshKey}
+						onCloseTab={closeProjectTab}
+						onOpenFile={openProjectFile}
+						onSaved={bumpGitRefresh}
+						onGitChanged={bumpGitRefresh}
+						onAskQuote={handleFileAskQuote}
+					/>
+				</div>
 			{/if}
 
 			{#if project.workingDir && project.terminalOpen && workspaceAgent}
-				<div class={project.showingTerminal ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+				<div
+					class={project.splitActive
+						? project.showingTerminal && !previewAttachment
+							? 'col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col border-t border-border/60 md:col-start-3 md:row-start-2 md:border-t-0'
+							: 'hidden'
+						: project.showingTerminal
+							? 'flex min-h-0 flex-1 flex-col'
+							: 'hidden'}
+				>
 					<ProjectTerminalGroup
 						bind:this={
 							() => terminalGroupHolder.current,
@@ -2772,7 +2840,13 @@
 				</div>
 			{/if}
 
-			<div class={project.showingChat ? 'relative flex min-h-0 flex-1 flex-col' : 'hidden'}>
+			<div
+				class={project.splitActive
+					? 'relative col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col'
+					: project.showingChat
+						? 'relative flex min-h-0 flex-1 flex-col'
+						: 'hidden'}
+			>
 				<!-- Scrollable transcript (exact max-w-4xl & px-4 py-6 matching regular 1-on-1 chat) -->
 				<div
 					bind:this={scroller}

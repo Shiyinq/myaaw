@@ -1,12 +1,19 @@
 <script lang="ts">
 	import {
 		ChevronDown,
+		Columns2,
 		FileCode2,
 		FileDiff,
+		FileText,
+		FolderGit2,
 		GitCompare,
+		Image as ImageIcon,
 		ListX,
 		MessageSquare,
+		Music,
+		Paperclip,
 		SquareTerminal,
+		Video,
 		X
 	} from 'lucide-svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -24,6 +31,8 @@
 		onCloseTab: (id: string) => void;
 		onCloseAllTabs?: () => void;
 		onCloseOtherTabs?: (keepId: string) => void;
+		splitMode?: boolean;
+		onToggleSplit?: () => void;
 	}
 
 	let {
@@ -36,7 +45,9 @@
 		onSelectTab,
 		onCloseTab,
 		onCloseAllTabs,
-		onCloseOtherTabs
+		onCloseOtherTabs,
+		splitMode = false,
+		onToggleSplit
 	}: Props = $props();
 
 	const { t } = useTranslation();
@@ -48,6 +59,24 @@
 	let contextMenu = $state<{ tabId: string; x: number; y: number } | null>(null);
 
 	const activeFileTabId = $derived(tabs.some((tab) => tab.id === activeTabId) ? activeTabId : '');
+
+	function attachmentIcon(kind: string) {
+		switch (kind) {
+			case 'image':
+				return ImageIcon;
+			case 'video':
+				return Video;
+			case 'audio':
+				return Music;
+			case 'pdf':
+			case 'file':
+				return FileText;
+			case 'project':
+				return FolderGit2;
+			default:
+				return Paperclip;
+		}
+	}
 
 	function handleCloseAllTabs() {
 		contextMenu = null;
@@ -166,7 +195,7 @@
 <!-- Unified workspace tab bar: pinned [Chat | Terminal] on the left + scrollable open files/diffs -->
 <div
 	bind:this={root}
-	class="flex h-10 shrink-0 items-center gap-1.5 pl-2"
+	class="col-span-full flex h-10 shrink-0 items-center gap-1.5 pl-2"
 	style:padding-right="{gutter}px"
 >
 	<!-- Pinned left group: Chat and Terminal always stay visible regardless of file tab scroll -->
@@ -181,7 +210,7 @@
 			data-tab-id="chat"
 			class={[
 				'flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors',
-				activeTabId === 'chat'
+				activeTabId === 'chat' || splitMode
 					? 'border-border/80 bg-muted/70 text-foreground'
 					: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
 			]}
@@ -259,6 +288,9 @@
 						<FileDiff class="h-3.5 w-3.5 shrink-0 text-primary" />
 					{:else if tab.kind === 'diff'}
 						<GitCompare class="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+					{:else if tab.kind === 'attachment'}
+						{@const AttachmentIcon = attachmentIcon(tab.attachment.kind)}
+						<AttachmentIcon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 					{:else}
 						<FileCode2 class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 					{/if}
@@ -285,47 +317,70 @@
 	</div>
 
 	<!-- Pinned right action control: always reachable regardless of horizontal tab scroll -->
-	{#if tabs.length > 0}
+	{#if tabs.length > 0 || onToggleSplit}
 		<div class="flex shrink-0 items-center gap-0.5 border-l border-border/50 pl-1.5">
-			<button
-				type="button"
-				data-testid="close-all-tabs"
-				class="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-				onclick={handleCloseAllTabs}
-				aria-label={t('myaaw.workspace.close_all_tabs')}
-				title={t('myaaw.workspace.close_all_tabs')}
-			>
-				<ListX class="h-3.5 w-3.5" />
-			</button>
+			{#if onToggleSplit}
+				<button
+					type="button"
+					data-testid="toggle-split-view"
+					class={[
+						'grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors',
+						splitMode
+							? 'bg-primary/15 text-primary hover:bg-primary/20'
+							: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+					]}
+					onclick={onToggleSplit}
+					aria-label={splitMode
+						? t('myaaw.workspace.split_view_off')
+						: t('myaaw.workspace.split_view')}
+					title={splitMode ? t('myaaw.workspace.split_view_off') : t('myaaw.workspace.split_view')}
+					aria-pressed={splitMode}
+				>
+					<Columns2 class="h-3.5 w-3.5" />
+				</button>
+			{/if}
 
-			{#if tabs.length >= 2}
-				<DropdownMenu.Root>
-					<DropdownMenu.Trigger>
-						{#snippet child({ props })}
-							<button
-								{...props}
-								type="button"
-								data-testid="tab-actions-menu"
-								class="grid h-7 w-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-								aria-label={t('myaaw.workspace.tab_actions')}
-								title={t('myaaw.workspace.tab_actions')}
+			{#if tabs.length > 0}
+				<button
+					type="button"
+					data-testid="close-all-tabs"
+					class="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+					onclick={handleCloseAllTabs}
+					aria-label={t('myaaw.workspace.close_all_tabs')}
+					title={t('myaaw.workspace.close_all_tabs')}
+				>
+					<ListX class="h-3.5 w-3.5" />
+				</button>
+
+				{#if tabs.length >= 2}
+					<DropdownMenu.Root>
+						<DropdownMenu.Trigger>
+							{#snippet child({ props })}
+								<button
+									{...props}
+									type="button"
+									data-testid="tab-actions-menu"
+									class="grid h-7 w-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+									aria-label={t('myaaw.workspace.tab_actions')}
+									title={t('myaaw.workspace.tab_actions')}
+								>
+									<ChevronDown class="h-3.5 w-3.5" />
+								</button>
+							{/snippet}
+						</DropdownMenu.Trigger>
+						<DropdownMenu.Content align="end" class="w-44">
+							<DropdownMenu.Item
+								disabled={!activeFileTabId}
+								onclick={() => handleCloseOtherTabs(activeFileTabId)}
 							>
-								<ChevronDown class="h-3.5 w-3.5" />
-							</button>
-						{/snippet}
-					</DropdownMenu.Trigger>
-					<DropdownMenu.Content align="end" class="w-44">
-						<DropdownMenu.Item
-							disabled={!activeFileTabId}
-							onclick={() => handleCloseOtherTabs(activeFileTabId)}
-						>
-							{t('myaaw.workspace.close_other_tabs')}
-						</DropdownMenu.Item>
-						<DropdownMenu.Item onclick={handleCloseAllTabs}>
-							{t('myaaw.workspace.close_all_tabs')}
-						</DropdownMenu.Item>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
+								{t('myaaw.workspace.close_other_tabs')}
+							</DropdownMenu.Item>
+							<DropdownMenu.Item onclick={handleCloseAllTabs}>
+								{t('myaaw.workspace.close_all_tabs')}
+							</DropdownMenu.Item>
+						</DropdownMenu.Content>
+					</DropdownMenu.Root>
+				{/if}
 			{/if}
 		</div>
 	{/if}
