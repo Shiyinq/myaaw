@@ -97,6 +97,11 @@
 			description: t('myaaw.settings.mac_controls_pill_desc')
 		},
 		{
+			value: 'titlebar',
+			label: t('myaaw.settings.mac_controls_titlebar'),
+			description: t('myaaw.settings.mac_controls_titlebar_desc')
+		},
+		{
 			value: 'original',
 			label: t('myaaw.settings.mac_controls_original'),
 			description: t('myaaw.settings.mac_controls_original_desc')
@@ -692,7 +697,7 @@
 										{t('myaaw.settings.mac_controls_style_desc')}
 									</p>
 								</div>
-								<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+								<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
 									{#each macControlsStyleOptions as option (option.value)}
 										{@const active = macWindowControlsStyle.value === option.value}
 										<button
@@ -710,51 +715,78 @@
 											<div
 												aria-hidden="true"
 												class={[
-													'relative flex h-16 w-full overflow-hidden rounded-lg border bg-background transition-colors',
+													'relative flex h-16 w-full overflow-hidden rounded-lg border transition-colors',
+													option.value === 'titlebar' ? 'flex-col bg-muted/40' : 'bg-background',
 													active ? 'border-primary/40' : 'border-border/80'
 												]}
 											>
-												<!-- Mini rail + sidebar preview -->
-												<div
-													class={[
-														'flex shrink-0 flex-col items-center gap-1 border-r border-border/70 bg-muted/35 pt-6',
-														option.value === 'original' ? 'w-10' : 'w-6'
-													]}
-												>
-													<span class="h-2.5 w-3 rounded-xs bg-primary/40"></span>
-													<span class="h-2.5 w-3 rounded-xs bg-muted-foreground/25"></span>
-												</div>
-												<div
-													class="flex w-16 shrink-0 flex-col gap-1 border-r border-border/70 bg-card p-1.5 pt-6"
-												>
-													<span class="h-1.5 w-9 rounded-full bg-foreground/25"></span>
-													<span class="h-1.5 w-11 rounded-full bg-muted-foreground/20"></span>
-												</div>
-												<div class="flex-1 bg-background"></div>
-
-												<!-- Traffic-light treatment preview -->
-												{#if option.value === 'dock'}
-													<div
-														class="absolute top-0 left-0 flex h-4.5 w-10 items-center gap-1 rounded-br-md border-r border-b border-border/80 bg-card/95 px-1.5"
-													>
-														<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
-														<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
-														<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+												{#if option.value === 'titlebar'}
+													<!-- Unified L-frame custom titlebar preview -->
+													<div class="relative flex h-4.5 w-full shrink-0 items-center px-1.5">
+														<div class="flex items-center gap-1">
+															<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+														</div>
+														<span class="mx-auto h-1.5 w-12 rounded-full bg-muted-foreground/30"
+														></span>
 													</div>
-												{:else if option.value === 'pill'}
-													<div
-														class="absolute top-0.5 left-0.5 flex h-3.5 w-9 items-center justify-center gap-1 rounded-full border border-border/80 bg-card/90 shadow-2xs"
-													>
-														<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
-														<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
-														<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+													<div class="flex min-h-0 flex-1">
+														<div class="flex w-6 shrink-0 flex-col items-center gap-1 pt-1.5">
+															<span class="h-2.5 w-3 rounded-xs bg-primary/40"></span>
+															<span class="h-2.5 w-3 rounded-xs bg-muted-foreground/25"></span>
+														</div>
+														<div
+															class="flex w-16 shrink-0 flex-col gap-1 rounded-tl-md border-t border-r border-l border-border/70 bg-card p-1.5"
+														>
+															<span class="h-1.5 w-9 rounded-full bg-foreground/25"></span>
+															<span class="h-1.5 w-11 rounded-full bg-muted-foreground/20"></span>
+														</div>
+														<div class="flex-1 border-t border-border/70 bg-background"></div>
 													</div>
 												{:else}
-													<div class="absolute top-1.5 left-1.5 flex items-center gap-1">
-														<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
-														<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
-														<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+													<!-- Mini rail + sidebar preview -->
+													<div
+														class={[
+															'flex shrink-0 flex-col items-center gap-1 border-r border-border/70 bg-muted/35 pt-6',
+															option.value === 'original' ? 'w-10' : 'w-6'
+														]}
+													>
+														<span class="h-2.5 w-3 rounded-xs bg-primary/40"></span>
+														<span class="h-2.5 w-3 rounded-xs bg-muted-foreground/25"></span>
 													</div>
+													<div
+														class="flex w-16 shrink-0 flex-col gap-1 border-r border-border/70 bg-card p-1.5 pt-6"
+													>
+														<span class="h-1.5 w-9 rounded-full bg-foreground/25"></span>
+														<span class="h-1.5 w-11 rounded-full bg-muted-foreground/20"></span>
+													</div>
+													<div class="flex-1 bg-background"></div>
+
+													<!-- Traffic-light treatment preview -->
+													{#if option.value === 'dock'}
+														<div
+															class="absolute top-0 left-0 flex h-4.5 w-10 items-center gap-1 rounded-br-md border-r border-b border-border/80 bg-card/95 px-1.5"
+														>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+														</div>
+													{:else if option.value === 'pill'}
+														<div
+															class="absolute top-0.5 left-0.5 flex h-3.5 w-9 items-center justify-center gap-1 rounded-full border border-border/80 bg-card/90 shadow-2xs"
+														>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+														</div>
+													{:else}
+														<div class="absolute top-1.5 left-1.5 flex items-center gap-1">
+															<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
+															<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+														</div>
+													{/if}
 												{/if}
 											</div>
 											<div class="flex items-start justify-between gap-2 px-0.5">

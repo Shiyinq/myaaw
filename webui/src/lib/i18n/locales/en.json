@@ -1278,6 +1278,8 @@
 			"mac_controls_dock_desc": "Compact corner pocket; keeps the mini sidebar and collapsed rail slim like web.",
 			"mac_controls_pill": "Floating pill",
 			"mac_controls_pill_desc": "Floating Liquid Glass capsule around the buttons while keeping rails slim.",
+			"mac_controls_titlebar": "Custom titlebar",
+			"mac_controls_titlebar_desc": "Unified top titlebar strip blending seamlessly into the mini sidebar.",
 			"mac_controls_original": "Original",
 			"mac_controls_original_desc": "Classic wider rail layout so the three window buttons sit symmetrically inside the rail.",
 			"connection_badge": "Internet status badge",

@@ -958,282 +958,319 @@
 			void goto('/app/dashboard');
 		}
 	}
+
+	let desktopTitlebarContext = $derived.by(() => {
+		if (isGroupChat) {
+			return (
+				activeGroup?.name ||
+				(topBarTitle.chatTitle(`group:${page.params.id}`) !== undefined ? t(current.label) : '')
+			);
+		}
+		if (isChat) {
+			const dmTitle = activeConversation
+				? topBarTitle.chatTitle(`dm:${activeConversation}`)
+				: topBarTitle.value;
+			return (
+				dmTitle ||
+				((botsMode || isCockpit) && (agentSelection.current?.name || agentSelection.selected)) ||
+				t(current.label)
+			);
+		}
+		return topBarTitle.value || t(current.label);
+	});
 </script>
 
-<div data-desktop-shell class="flex h-dvh bg-background page-clear">
+<div data-desktop-shell class="flex h-dvh flex-col bg-background page-clear">
 	<div
 		data-desktop-traffic-dock
 		aria-hidden="true"
 		class="pointer-events-none fixed top-0 left-0 z-[45] hidden h-7 w-[68px] rounded-br-xl border-r border-b border-border/70 bg-card/95 shadow-[0_1px_2px_rgba(0,0,0,0.12)] backdrop-blur-md terminal:rounded-none"
 	></div>
-	{#if focusMode}
-		<FocusTabBar />
-	{:else if drawerOpen}
-		<button
-			type="button"
-			class="fixed inset-0 z-40 bg-black/40 md:hidden"
-			aria-label={t('myaaw.sidebar.close')}
-			onclick={() => (drawerOpen = false)}
-		></button>
-	{/if}
 	<div
-		data-desktop-sidebar-frame
-		inert={!wide && !drawerOpen}
-		class={[
-			'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none md:transition-none',
-			drawerTransitionSuppressed
-				? 'transition-none'
-				: 'transition-[translate,transform,visibility] duration-200 ease-out',
-			settingsRailOnly ? 'w-auto' : 'w-full sm:w-88 sm:max-w-[85vw]',
-			focusMode ? 'hidden' : 'flex',
-			drawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full md:visible'
-		]}
+		data-desktop-titlebar
+		aria-hidden="true"
+		class="hidden h-8 shrink-0 items-center justify-center px-24 select-none"
 	>
-		{#if showAppNavRail}
-			<MiniRail {shellMode} />
-		{/if}
-		{#if focusMode}
-			<FocusRail />
-		{:else if !settingsRailOnly}
-			<aside
-				data-desktop-sidebar
-				data-compact={compactSidebar ? 'true' : undefined}
-				class={[
-					'relative flex min-w-0 flex-1 flex-col border-r md:flex-none md:transition-[width] md:duration-200',
-					compactSidebar
-						? 'md:w-14'
-						: (isCockpit && shellMode !== 'studio') || botsMode || classicMode
-							? 'md:w-72'
-							: 'md:w-60'
-				]}
-			>
-				<!-- Each shell owns its sidebar; the drawer frame above stays shared. -->
-				{#if isCockpit}
-					<CockpitSidebar
-						compact={compactSidebar}
-						showExit={!showAppNavRail}
-						{isTeams}
-						{isKanban}
-						onClose={() => (drawerOpen = false)}
-					/>
-				{:else if classicMode}
-					<ClassicSidebar
-						compact={compactSidebar}
-						activeId={activeConversation}
-						bind:searchInput={classicSearchInput}
-						onClose={() => (drawerOpen = false)}
-					/>
-				{:else if botsMode}
-					<BotsSidebar
-						compact={compactSidebar}
-						{showAppNavRail}
-						onSelectAgent={isBotsUtility ? selectAgent : undefined}
-						returnTarget={isBotsUtility ? botsUtilityReturn : undefined}
-						onClose={() => (drawerOpen = false)}
-					/>
-				{:else}
-					<StudioSidebar
-						compact={compactSidebar}
-						{fleet}
-						groups={nav}
-						onClose={() => (drawerOpen = false)}
-					/>
-				{/if}
-				<!-- Without the app rail (always the case in focus mode), Cockpit and
-				     Bots utility pages replace the account footer with their return button. -->
-				{#if !showAppNavRail && !isCockpit && !isBotsUtility}
-					<SidebarAccount compact={compactSidebar} />
-				{/if}
-			</aside>
-		{/if}
+		<div
+			class="pointer-events-none flex min-w-0 items-center gap-1.5 text-[11px] font-medium tracking-tight text-muted-foreground/75"
+		>
+			<span class="shrink-0 font-semibold text-foreground/75">Myaaw</span>
+			{#if desktopTitlebarContext}
+				<span class="shrink-0 text-muted-foreground/45" aria-hidden="true">·</span>
+				<span class="truncate">{desktopTitlebarContext}</span>
+			{/if}
+		</div>
 	</div>
-
-	<div data-desktop-main class="relative flex h-dvh min-w-0 flex-1 flex-col">
-		{#if isCockpitFullBleed}
+	<div data-desktop-workspace class="relative flex min-h-0 min-w-0 flex-1">
+		{#if focusMode}
+			<FocusTabBar />
+		{:else if drawerOpen}
 			<button
 				type="button"
-				class="absolute top-2.5 left-3 z-40 grid size-11 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
-				onclick={() => (drawerOpen = true)}
-				title={t('myaaw.sidebar.open')}
-				aria-label={t('myaaw.sidebar.open')}
-				aria-keyshortcuts="Control+\\ Meta+\\"
-			>
-				<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
-			</button>
+				class="fixed inset-0 z-40 bg-black/40 md:hidden"
+				aria-label={t('myaaw.sidebar.close')}
+				onclick={() => (drawerOpen = false)}
+			></button>
 		{/if}
-		<header
-			data-desktop-header
-			class:hidden={isCockpitFullBleed}
-			class={focusMode && isChat
-				? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
-				: floatingChatHeader || floatingPageHeader
-					? 'pointer-events-none absolute inset-x-0 top-0 z-30 h-16'
-					: isChat || isGroupChat
-						? 'h-12 shrink-0 border-b border-border/40 bg-background/95 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30 md:h-14 md:border-b-0 md:bg-transparent'
-						: hasSplitSidebar
-							? 'h-16 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
-							: 'h-16 shrink-0'}
+		<div
+			data-desktop-sidebar-frame
+			inert={!wide && !drawerOpen}
+			class={[
+				'fixed inset-y-0 left-0 z-50 shrink-0 bg-card shadow-xl frost-drawer md:relative md:z-40 md:flex md:w-auto md:translate-x-0 md:shadow-none md:transition-none',
+				drawerTransitionSuppressed
+					? 'transition-none'
+					: 'transition-[translate,transform,visibility] duration-200 ease-out',
+				settingsRailOnly ? 'w-auto' : 'w-full sm:w-88 sm:max-w-[85vw]',
+				focusMode ? 'hidden' : 'flex',
+				drawerOpen ? 'visible translate-x-0' : 'invisible -translate-x-full md:visible'
+			]}
 		>
-			<div
-				class={[
-					'flex h-full items-center gap-2 px-3 sm:gap-2.5 sm:px-4',
-					isChat || isGroupChat
-						? 'md:pr-16 md:pl-4'
-						: hasSplitSidebar
-							? 'lg:pr-6 lg:pl-4'
-							: 'lg:px-6'
-				]}
+			{#if showAppNavRail}
+				<MiniRail {shellMode} />
+			{/if}
+			{#if focusMode}
+				<FocusRail />
+			{:else if !settingsRailOnly}
+				<aside
+					data-desktop-sidebar
+					data-compact={compactSidebar ? 'true' : undefined}
+					class={[
+						'relative flex min-w-0 flex-1 flex-col border-r md:flex-none md:transition-[width] md:duration-200',
+						compactSidebar
+							? 'md:w-14'
+							: (isCockpit && shellMode !== 'studio') || botsMode || classicMode
+								? 'md:w-72'
+								: 'md:w-60'
+					]}
+				>
+					<!-- Each shell owns its sidebar; the drawer frame above stays shared. -->
+					{#if isCockpit}
+						<CockpitSidebar
+							compact={compactSidebar}
+							showExit={!showAppNavRail}
+							{isTeams}
+							{isKanban}
+							onClose={() => (drawerOpen = false)}
+						/>
+					{:else if classicMode}
+						<ClassicSidebar
+							compact={compactSidebar}
+							activeId={activeConversation}
+							bind:searchInput={classicSearchInput}
+							onClose={() => (drawerOpen = false)}
+						/>
+					{:else if botsMode}
+						<BotsSidebar
+							compact={compactSidebar}
+							{showAppNavRail}
+							onSelectAgent={isBotsUtility ? selectAgent : undefined}
+							returnTarget={isBotsUtility ? botsUtilityReturn : undefined}
+							onClose={() => (drawerOpen = false)}
+						/>
+					{:else}
+						<StudioSidebar
+							compact={compactSidebar}
+							{fleet}
+							groups={nav}
+							onClose={() => (drawerOpen = false)}
+						/>
+					{/if}
+					<!-- Without the app rail (always the case in focus mode), Cockpit and
+				     Bots utility pages replace the account footer with their return button. -->
+					{#if !showAppNavRail && !isCockpit && !isBotsUtility}
+						<SidebarAccount compact={compactSidebar} />
+					{/if}
+				</aside>
+			{/if}
+		</div>
+
+		<div data-desktop-main class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+			{#if isCockpitFullBleed}
+				<button
+					type="button"
+					class="absolute top-2.5 left-3 z-40 grid size-11 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
+					onclick={() => (drawerOpen = true)}
+					title={t('myaaw.sidebar.open')}
+					aria-label={t('myaaw.sidebar.open')}
+					aria-keyshortcuts="Control+\\ Meta+\\"
+				>
+					<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+				</button>
+			{/if}
+			<header
+				data-desktop-header
+				class:hidden={isCockpitFullBleed}
+				class={focusMode && isChat
+					? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
+					: floatingChatHeader || floatingPageHeader
+						? 'pointer-events-none absolute inset-x-0 top-0 z-30 h-16'
+						: isChat || isGroupChat
+							? 'h-12 shrink-0 border-b border-border/40 bg-background/95 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30 md:h-14 md:border-b-0 md:bg-transparent'
+							: hasSplitSidebar
+								? 'h-16 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
+								: 'h-16 shrink-0'}
 			>
-				<!-- Phones reach the whole navigation through the drawer; from md up the
+				<div
+					class={[
+						'flex h-full items-center gap-2 px-3 sm:gap-2.5 sm:px-4',
+						isChat || isGroupChat
+							? 'md:pr-16 md:pl-4'
+							: hasSplitSidebar
+								? 'lg:pr-6 lg:pl-4'
+								: 'lg:px-6'
+					]}
+				>
+					<!-- Phones reach the whole navigation through the drawer; from md up the
 				     sidebar is always on screen, so the control is not rendered there.
 				     Focus mode has no drawer: its mascot is a static brand mark, and the
 				     chat screen already floats its own mark. -->
-				{#if focusMode}
-					{#if !isChat}
-						<div
-							class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md terminal:rounded-none md:hidden frost-card"
+					{#if focusMode}
+						{#if !isChat}
+							<div
+								class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md terminal:rounded-none md:hidden frost-card"
+							>
+								<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+							</div>
+						{/if}
+					{:else if pillHeader}
+						<button
+							type="button"
+							class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
+							onclick={() => (drawerOpen = true)}
+							title={t('myaaw.sidebar.open')}
+							aria-label={t('myaaw.sidebar.open')}
+							aria-keyshortcuts="Control+\\ Meta+\\"
 						>
 							<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
-						</div>
-					{/if}
-				{:else if pillHeader}
-					<button
-						type="button"
-						class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
-						onclick={() => (drawerOpen = true)}
-						title={t('myaaw.sidebar.open')}
-						aria-label={t('myaaw.sidebar.open')}
-						aria-keyshortcuts="Control+\\ Meta+\\"
-					>
-						<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
-					</button>
-				{:else}
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						class={[
-							'shrink-0 rounded-full border-0 md:hidden',
-							topBarLeadSlot.current ? '-mr-0.5' : '-mr-2'
-						]}
-						onclick={() => (drawerOpen = true)}
-						title={t('myaaw.sidebar.open')}
-						aria-label={t('myaaw.sidebar.open')}
-						aria-keyshortcuts="Control+\\ Meta+\\"
-					>
-						<Myaaw mood="attentif" size={32} eager color={agentSelection.color} />
-					</Button>
-				{/if}
-				<div
-					class={[
-						hasSplitSidebar ? 'min-w-0 flex-1 lg:max-w-64 xl:max-w-72' : 'min-w-0 flex-1',
-						topBarTitle.desktopHidden
-							? isChat || isGroupChat
-								? 'md:pointer-events-none md:invisible'
-								: 'lg:pointer-events-none lg:invisible'
-							: ''
-					]}
-				>
-					{#if focusMode && isChat}
-						<!-- The chat screen has no title; the agent mark floats over it. -->
-					{:else if topBarLeadSlot.current}
-						{@render topBarLeadSlot.current.content()}
-					{:else if isChat || isGroupChat}
-						{@const dmTitle = activeConversation
-							? topBarTitle.chatTitle(`dm:${activeConversation}`)
-							: topBarTitle.value}
-						{@const title = isGroupChat
-							? activeGroup?.name ||
-								(topBarTitle.chatTitle(`group:${page.params.id}`) !== undefined
-									? t(current.label)
-									: undefined)
-							: dmTitle === undefined
-								? undefined
-								: dmTitle ||
-									((botsMode || isCockpit) &&
-										(agentSelection.current?.name || agentSelection.selected)) ||
-									t(current.label)}
-						<h1
-							class="pointer-events-auto w-fit max-w-full truncate text-base font-medium tracking-tight text-foreground"
-							title={isGroupChat
-								? activeGroup?.description || title
-								: dmTitle || (botsMode || isCockpit ? title : t(current.description))}
-						>
-							{title}
-						</h1>
-					{:else if topBarTitle.value}
-						<!-- A page can name itself: the open conversation, or the agent being
-						     edited, instead of the route's static label. -->
-						<h1
-							class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
-							title={topBarTitle.description || topBarTitle.value}
-						>
-							<span class="truncate">{topBarTitle.value}</span>
-						</h1>
+						</button>
 					{:else}
-						<h1
-							class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
-							title={t(current.description)}
-						>
-							<span class="truncate">{t(current.label)}</span>
-						</h1>
-					{/if}
-				</div>
-
-				<div class="pointer-events-auto ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
-					{#if showHostBadge}
-						<a
-							href="/app/settings"
+						<Button
+							variant="ghost"
+							size="icon-sm"
 							class={[
-								'inline-flex max-w-none items-center gap-1.5 rounded-full font-medium text-muted-foreground transition-colors hover:text-foreground sm:max-w-40',
-								pillHeader
-									? 'h-11 border border-border/75 bg-card/85 px-3.5 text-xs shadow-sm backdrop-blur-md hover:bg-card/95 terminal:rounded-none frost-card'
-									: 'bg-muted/50 px-2.5 py-1 text-[11px] hover:bg-muted'
+								'shrink-0 rounded-full border-0 md:hidden',
+								topBarLeadSlot.current ? '-mr-0.5' : '-mr-2'
 							]}
-							title={apiBase.isCustom
-								? t('myaaw.settings.connection_remote', { url: apiBase.value })
-								: t('myaaw.settings.connection_local')}
-							aria-label={apiBase.isCustom
-								? t('myaaw.settings.connection_remote', { url: apiBase.value })
-								: t('myaaw.settings.connection_local')}
+							onclick={() => (drawerOpen = true)}
+							title={t('myaaw.sidebar.open')}
+							aria-label={t('myaaw.sidebar.open')}
+							aria-keyshortcuts="Control+\\ Meta+\\"
 						>
-							{#if apiBase.isCustom}
-								<Globe class="size-3 shrink-0" />
-							{:else}
-								<Server class="size-3 shrink-0" />
-							{/if}
-							<!-- Phones get the short word, desktop the host: a tunnel host is too
-							     long for a 375 px header and would squeeze the page title. -->
-							<span class="truncate sm:hidden">
-								{apiBase.isCustom
-									? t('myaaw.settings.host_badge_remote')
-									: t('myaaw.settings.host_badge_local')}
-							</span>
-							<span class="hidden truncate sm:inline">{connectionHost}</span>
-						</a>
+							<Myaaw mood="attentif" size={32} eager color={agentSelection.color} />
+						</Button>
 					{/if}
-					{#if topBarSlot.current}
-						{@render topBarSlot.current.content()}
-					{/if}
-				</div>
-			</div>
-		</header>
+					<div
+						class={[
+							hasSplitSidebar ? 'min-w-0 flex-1 lg:max-w-64 xl:max-w-72' : 'min-w-0 flex-1',
+							topBarTitle.desktopHidden
+								? isChat || isGroupChat
+									? 'md:pointer-events-none md:invisible'
+									: 'lg:pointer-events-none lg:invisible'
+								: ''
+						]}
+					>
+						{#if focusMode && isChat}
+							<!-- The chat screen has no title; the agent mark floats over it. -->
+						{:else if topBarLeadSlot.current}
+							{@render topBarLeadSlot.current.content()}
+						{:else if isChat || isGroupChat}
+							{@const dmTitle = activeConversation
+								? topBarTitle.chatTitle(`dm:${activeConversation}`)
+								: topBarTitle.value}
+							{@const title = isGroupChat
+								? activeGroup?.name ||
+									(topBarTitle.chatTitle(`group:${page.params.id}`) !== undefined
+										? t(current.label)
+										: undefined)
+								: dmTitle === undefined
+									? undefined
+									: dmTitle ||
+										((botsMode || isCockpit) &&
+											(agentSelection.current?.name || agentSelection.selected)) ||
+										t(current.label)}
+							<h1
+								class="pointer-events-auto w-fit max-w-full truncate text-base font-medium tracking-tight text-foreground"
+								title={isGroupChat
+									? activeGroup?.description || title
+									: dmTitle || (botsMode || isCockpit ? title : t(current.description))}
+							>
+								{title}
+							</h1>
+						{:else if topBarTitle.value}
+							<!-- A page can name itself: the open conversation, or the agent being
+						     edited, instead of the route's static label. -->
+							<h1
+								class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+								title={topBarTitle.description || topBarTitle.value}
+							>
+								<span class="truncate">{topBarTitle.value}</span>
+							</h1>
+						{:else}
+							<h1
+								class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+								title={t(current.description)}
+							>
+								<span class="truncate">{t(current.label)}</span>
+							</h1>
+						{/if}
+					</div>
 
-		<!-- Focus mode phones get a bottom tab bar instead of the rail, so the page
-		     content keeps clear of it, including the iOS home-indicator inset. -->
-		<main
-			class={[
-				isFullHeight ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1 overflow-y-auto',
-				focusMode ? 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0' : ''
-			]}
-		>
-			{#if isFullHeight}
-				<div class="h-full">{@render children()}</div>
-			{:else}
-				<div class="w-full px-4 pt-18 pb-4 lg:px-6 lg:pt-18 lg:pb-6">
-					{@render children()}
+					<div class="pointer-events-auto ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
+						{#if showHostBadge}
+							<a
+								href="/app/settings"
+								class={[
+									'inline-flex max-w-none items-center gap-1.5 rounded-full font-medium text-muted-foreground transition-colors hover:text-foreground sm:max-w-40',
+									pillHeader
+										? 'h-11 border border-border/75 bg-card/85 px-3.5 text-xs shadow-sm backdrop-blur-md hover:bg-card/95 terminal:rounded-none frost-card'
+										: 'bg-muted/50 px-2.5 py-1 text-[11px] hover:bg-muted'
+								]}
+								title={apiBase.isCustom
+									? t('myaaw.settings.connection_remote', { url: apiBase.value })
+									: t('myaaw.settings.connection_local')}
+								aria-label={apiBase.isCustom
+									? t('myaaw.settings.connection_remote', { url: apiBase.value })
+									: t('myaaw.settings.connection_local')}
+							>
+								{#if apiBase.isCustom}
+									<Globe class="size-3 shrink-0" />
+								{:else}
+									<Server class="size-3 shrink-0" />
+								{/if}
+								<!-- Phones get the short word, desktop the host: a tunnel host is too
+							     long for a 375 px header and would squeeze the page title. -->
+								<span class="truncate sm:hidden">
+									{apiBase.isCustom
+										? t('myaaw.settings.host_badge_remote')
+										: t('myaaw.settings.host_badge_local')}
+								</span>
+								<span class="hidden truncate sm:inline">{connectionHost}</span>
+							</a>
+						{/if}
+						{#if topBarSlot.current}
+							{@render topBarSlot.current.content()}
+						{/if}
+					</div>
 				</div>
-			{/if}
-		</main>
+			</header>
+
+			<!-- Focus mode phones get a bottom tab bar instead of the rail, so the page
+		     content keeps clear of it, including the iOS home-indicator inset. -->
+			<main
+				class={[
+					isFullHeight ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1 overflow-y-auto',
+					focusMode ? 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0' : ''
+				]}
+			>
+				{#if isFullHeight}
+					<div class="h-full">{@render children()}</div>
+				{:else}
+					<div class="w-full px-4 pt-18 pb-4 lg:px-6 lg:pt-18 lg:pb-6">
+						{@render children()}
+					</div>
+				{/if}
+			</main>
+		</div>
 	</div>
 
 	<!-- One confirmation dialog for every page; askConfirm() drives it. -->

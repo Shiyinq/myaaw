@@ -1278,6 +1278,8 @@
 			"mac_controls_dock_desc": "Area pojok ringkas menempel di sudut kiri atas; mini sidebar dan rail tetap ramping seperti web.",
 			"mac_controls_pill": "Kapsul melayang",
 			"mac_controls_pill_desc": "Kapsul Liquid Glass melayang melingkupi 3 tombol sambil menjaga rail tetap ramping.",
+			"mac_controls_titlebar": "Titlebar kustom",
+			"mac_controls_titlebar_desc": "Bar atas tipis menyatu mulus dengan mini sidebar seperti aplikasi desktop modern.",
 			"mac_controls_original": "Original",
 			"mac_controls_original_desc": "Layout bawaan dengan rail lebih lebar agar 3 tombol duduk simetris di dalam rail.",
 			"connection_badge": "Badge status internet",

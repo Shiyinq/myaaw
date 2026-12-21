@@ -1622,12 +1622,15 @@ html[data-landing='true'] .landing-gpu {
  * (12px buttons, ~66-68×26-28px) and macOS 26 Tahoe Liquid Glass (14px buttons,
  * ~78×32px).
  *
- * Three selectable styles via `html[data-desktop-macos-style]`:
+ * Four selectable styles via `html[data-desktop-macos-style]`:
  *   - `dock` (default): corner pocket matching `--mac-tl-dock-w` × `--mac-tl-dock-h`
  *     with rounded bottom-right corner while keeping MiniRail at 48px and compact
  *     sidebars at 56px.
  *   - `pill`: floating Liquid Glass capsule inset 2px on each side (`rounded-full`)
  *     while keeping MiniRail at 48px and compact sidebars at 56px.
+ *   - `titlebar`: unified 32px draggable L-frame custom titlebar strip flowing
+ *     seamlessly into MiniRail with a rounded top-left inner corner (like Slack /
+ *     Discord / Linear), keeping MiniRail at 48px and compact sidebars at 56px.
  *   - `original`: full-width MiniRail & compact/FocusRail sized to `--mac-tl-dock-w`
  *     so the three native buttons sit symmetrically inside the rail with no dock.
  */
@@ -1695,27 +1698,49 @@ html[data-desktop-macos='1'][data-desktop-macos-style='pill']
 }
 
 /* Shared compact-rail geometry for both `dock` and `pill` styles. */
-html[data-desktop-macos='1']:not([data-desktop-macos-style='original']) [data-mini-rail] {
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='dock'],
+		[data-desktop-macos-style='pill']
+	)
+	[data-mini-rail] {
 	padding-top: calc(var(--mac-tl-dock-h, 28px) + 8px);
 }
 
-html[data-desktop-macos='1']:not([data-desktop-macos-style='original']) [data-desktop-sidebar] {
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='dock'],
+		[data-desktop-macos-style='pill']
+	)
+	[data-desktop-sidebar] {
 	padding-top: var(--mac-tl-dock-h, 28px);
 }
 
-html[data-desktop-macos='1']:not([data-desktop-macos-style='original'])
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='dock'],
+		[data-desktop-macos-style='pill']
+	)
 	[data-desktop-sidebar][data-focus-rail] {
 	padding-top: calc(var(--mac-tl-dock-h, 28px) + 8px);
 }
 
-html[data-desktop-macos='1']:not([data-desktop-macos-style='original'])
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='dock'],
+		[data-desktop-macos-style='pill']
+	)
 	[data-desktop-sidebar]:has([data-sidebar-brand])
 	[data-sidebar-expand] {
 	top: calc(var(--mac-tl-dock-h, 28px) + 16px);
 }
 
 /* Clear the corner dock/pill when the left rail is 48–56px wide (`dock` and `pill`). */
-html[data-desktop-macos='1']:not([data-desktop-macos-style='original'])
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='dock'],
+		[data-desktop-macos-style='pill']
+	)
 	[data-desktop-shell]:is(
 		:has([data-mini-rail]):not(:has([data-desktop-sidebar])),
 		:not(:has([data-mini-rail])):has([data-desktop-sidebar][data-compact='true']),
@@ -1725,7 +1750,80 @@ html[data-desktop-macos='1']:not([data-desktop-macos-style='original'])
 	padding-left: calc(var(--mac-tl-dock-w, 68px) - 2.5rem);
 }
 
-/* --- Style 3: Original (symmetric rail sized to live traffic lights) --- */
+/* --- Style 3: Unified L-Frame Custom Titlebar --- */
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-shell] {
+	background-color: color-mix(in oklab, var(--muted) 28%, var(--card));
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar] {
+	display: flex;
+	height: max(2rem, var(--mac-tl-dock-h, 2rem));
+	-webkit-app-region: drag;
+	--wails-draggable: drag;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-sidebar-frame] {
+	background-color: transparent;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-mini-rail] {
+	background-color: transparent;
+	border-right-width: 0;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-sidebar] {
+	background-color: var(--card);
+	border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-sidebar-frame]:has([data-mini-rail])
+	[data-desktop-sidebar] {
+	border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+	border-top-left-radius: 0.75rem;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-sidebar-frame]:has([data-mini-rail])
+	[data-desktop-sidebar]
+	[data-sidebar-brand] {
+	border-top-left-radius: 0.75rem;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-main] {
+	background-color: var(--page-wrapper-background, var(--background));
+	border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-workspace]:has([data-mini-rail]):not(:has([data-desktop-sidebar]))
+	[data-desktop-main] {
+	border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+	border-top-left-radius: 0.75rem;
+	overflow: hidden;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']:is(
+		[data-theme='glass'],
+		[data-theme='mist']
+	)
+	[data-desktop-sidebar] {
+	background-color: color-mix(in oklab, var(--card) var(--frost-drawer-alpha), transparent);
+	-webkit-backdrop-filter: blur(var(--frost-blur-float));
+	backdrop-filter: blur(var(--frost-blur-float));
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'][data-theme='terminal']
+	[data-desktop-sidebar],
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'][data-theme='terminal']
+	[data-desktop-sidebar]
+	[data-sidebar-brand],
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'][data-theme='terminal']
+	[data-desktop-main] {
+	border-top-left-radius: 0;
+}
+
+/* --- Style 4: Original (symmetric rail sized to live traffic lights) --- */
 html[data-desktop-macos='1'][data-desktop-macos-style='original'] [data-mini-rail] {
 	width: var(--mac-tl-dock-w, 68px);
 	padding-top: calc(var(--mac-tl-dock-h, 28px) + 10px);
@@ -1770,7 +1868,7 @@ html[data-desktop-macos='1'][data-desktop-macos-style='original']
 	translate: calc(var(--mac-tl-dock-w, 68px) / 2 - 43.5px) 0;
 }
 
-html[data-desktop-macos='1'] [data-desktop-header] {
+html[data-desktop-macos='1']:not([data-desktop-macos-style='titlebar']) [data-desktop-header] {
 	padding-top: 0.75rem;
 	height: 4.25rem;
 }

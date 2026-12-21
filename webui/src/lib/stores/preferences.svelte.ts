@@ -5,7 +5,7 @@ import type { ControlPlaneSettings, ControlPlaneSettingsPatch } from '$lib/types
 export type Density = 'comfortable' | 'compact';
 export type SendKey = 'enter' | 'mod-enter';
 export type StepDisplay = 'summary' | 'expanded';
-export type MacWindowControlsStyle = 'dock' | 'pill' | 'original';
+export type MacWindowControlsStyle = 'dock' | 'pill' | 'titlebar' | 'original';
 /** Audio language: follow the interface, or force one of the shipped locales. */
 export type AudioLanguage = 'app' | 'id' | 'en';
 /** Read-aloud may also guess the language from the answer itself. */
@@ -62,7 +62,7 @@ const STORAGE_KEY = 'myaaw_prefs';
 const MAC_CONTROLS_STYLE_KEY = 'myaaw_macos_controls_style';
 
 function normalizeMacControlsStyle(value: unknown): MacWindowControlsStyle {
-	if (value === 'pill' || value === 'original') return value;
+	if (value === 'pill' || value === 'titlebar' || value === 'original') return value;
 	return 'dock';
 }
 
