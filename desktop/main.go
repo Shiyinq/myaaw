@@ -347,11 +347,7 @@ func main() {
 	})
 
 	tray := app.SystemTray.New()
-	if runtime.GOOS == "darwin" {
-		tray.SetIcon(trayIconMacOS)
-	} else {
-		tray.SetIcon(trayIcon)
-	}
+	tray.SetIcon(trayIcon)
 	tray.SetTooltip("Myaaw")
 
 	trayMenu := app.NewMenu()
