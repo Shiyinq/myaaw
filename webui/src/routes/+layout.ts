@@ -1,5 +1,6 @@
 import { browser } from '$app/environment';
 import { isDesktopApp, isMacDesktopApp, setDesktopApp } from '$lib/constants/api';
+import { applyMacWindowControlsStyle } from '$lib/stores/preferences.svelte';
 import type { Locale } from '$lib/i18n';
 import type { LayoutLoad } from './$types';
 
@@ -108,8 +109,10 @@ export const load: LayoutLoad = async ({ fetch, url }) => {
 	setDesktopApp(desktop);
 	if (isMacDesktopApp()) {
 		document.documentElement.dataset.desktopMacos = '1';
+		applyMacWindowControlsStyle();
 	} else {
 		delete document.documentElement.dataset.desktopMacos;
+		delete document.documentElement.dataset.desktopMacosStyle;
 	}
 
 	return {

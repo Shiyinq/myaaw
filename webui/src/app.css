@@ -1615,66 +1615,159 @@ html[data-landing='true'] .landing-gpu {
 }
 
 /*
- * macOS desktop hidden titlebar safe area: sizes MiniRail & FocusRail to 78px
- * (9px + 60px macOS 26 Liquid Glass traffic lights + 9px) with top inset so
- * the 3 native buttons sit symmetrically inside the rail with zero seam, while
- * sidebars without MiniRail (Classic/Studio/Focus) reserve top inset above
- * their header. Scoped strictly to `html[data-desktop-macos='1']`.
+ * macOS desktop hidden titlebar safe area (configurable in Settings -> Appearance):
+ * Runtime native window inspection (`/_desktop/mac-chrome`) measures the actual
+ * NSWindow traffic lights and sets `--mac-tl-dock-w` / `--mac-tl-dock-h` so
+ * left/right and top/bottom clearances stay symmetric on both classic macOS
+ * (12px buttons, ~66-68×26-28px) and macOS 26 Tahoe Liquid Glass (14px buttons,
+ * ~78×32px).
+ *
+ * Three selectable styles via `html[data-desktop-macos-style]`:
+ *   - `dock` (default): corner pocket matching `--mac-tl-dock-w` × `--mac-tl-dock-h`
+ *     with rounded bottom-right corner while keeping MiniRail at 48px and compact
+ *     sidebars at 56px.
+ *   - `pill`: floating Liquid Glass capsule inset 2px on each side (`rounded-full`)
+ *     while keeping MiniRail at 48px and compact sidebars at 56px.
+ *   - `original`: full-width MiniRail & compact/FocusRail sized to `--mac-tl-dock-w`
+ *     so the three native buttons sit symmetrically inside the rail with no dock.
  */
-html[data-desktop-macos='1'] [data-mini-rail] {
-	width: 4.875rem;
-	padding-top: 2.625rem;
+
+/* --- Style 1 (default): Corner Dock --- */
+html[data-desktop-macos='1']:is(:not([data-desktop-macos-style]), [data-desktop-macos-style='dock'])
+	[data-desktop-traffic-dock] {
+	display: block;
+	width: var(--mac-tl-dock-w, 68px);
+	height: var(--mac-tl-dock-h, 28px);
+	background-color: color-mix(in oklab, var(--muted) 32%, var(--card));
 }
 
-html[data-desktop-macos='1'] .mini-rail-btn {
-	width: 3.625rem;
+/* --- Style 2: Floating Capsule Pill --- */
+html[data-desktop-macos='1'][data-desktop-macos-style='pill'] [data-desktop-traffic-dock] {
+	display: block;
+	top: 2px;
+	left: 2px;
+	width: calc(var(--mac-tl-dock-w, 68px) - 4px);
+	height: calc(var(--mac-tl-dock-h, 28px) - 4px);
+	border-radius: 9999px;
+	border: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+	background-color: color-mix(in oklab, var(--card) 82%, transparent);
+	box-shadow:
+		0 1px 4px rgb(0 0 0 / 0.16),
+		inset 0 1px 0 color-mix(in oklab, white 10%, transparent);
+	-webkit-backdrop-filter: blur(16px);
+	backdrop-filter: blur(16px);
+}
+
+/* Prevent a 2px vertical border stub from poking out above the floating pill. */
+html[data-desktop-macos='1'][data-desktop-macos-style='pill'] [data-mini-rail] {
+	position: relative;
+	border-right-color: transparent;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='pill'] [data-mini-rail]::after {
+	content: '';
+	position: absolute;
+	top: var(--mac-tl-dock-h, 28px);
+	right: 0;
+	bottom: 0;
+	width: 1px;
+	background-color: var(--border);
+	pointer-events: none;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='pill']
+	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
+	[data-desktop-sidebar]:is([data-compact='true'], [data-focus-rail]) {
+	border-right-color: transparent;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='pill']
+	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
+	[data-desktop-sidebar]:is([data-compact='true'], [data-focus-rail])::after {
+	content: '';
+	position: absolute;
+	top: var(--mac-tl-dock-h, 28px);
+	right: -1px;
+	bottom: 0;
+	width: 1px;
+	background-color: var(--border);
+	pointer-events: none;
+}
+
+/* Shared compact-rail geometry for both `dock` and `pill` styles. */
+html[data-desktop-macos='1']:not([data-desktop-macos-style='original']) [data-mini-rail] {
+	padding-top: calc(var(--mac-tl-dock-h, 28px) + 8px);
+}
+
+html[data-desktop-macos='1']:not([data-desktop-macos-style='original']) [data-desktop-sidebar] {
+	padding-top: var(--mac-tl-dock-h, 28px);
+}
+
+html[data-desktop-macos='1']:not([data-desktop-macos-style='original'])
+	[data-desktop-sidebar][data-focus-rail] {
+	padding-top: calc(var(--mac-tl-dock-h, 28px) + 8px);
+}
+
+html[data-desktop-macos='1']:not([data-desktop-macos-style='original'])
+	[data-desktop-sidebar]:has([data-sidebar-brand])
+	[data-sidebar-expand] {
+	top: calc(var(--mac-tl-dock-h, 28px) + 16px);
+}
+
+/* Clear the corner dock/pill when the left rail is 48–56px wide (`dock` and `pill`). */
+html[data-desktop-macos='1']:not([data-desktop-macos-style='original'])
+	[data-desktop-shell]:is(
+		:has([data-mini-rail]):not(:has([data-desktop-sidebar])),
+		:not(:has([data-mini-rail])):has([data-desktop-sidebar][data-compact='true']),
+		:not(:has([data-mini-rail])):has([data-focus-rail])
+	)
+	:is([data-desktop-header], [data-project-tab-bar]) {
+	padding-left: calc(var(--mac-tl-dock-w, 68px) - 2.5rem);
+}
+
+/* --- Style 3: Original (symmetric rail sized to live traffic lights) --- */
+html[data-desktop-macos='1'][data-desktop-macos-style='original'] [data-mini-rail] {
+	width: var(--mac-tl-dock-w, 68px);
+	padding-top: calc(var(--mac-tl-dock-h, 28px) + 10px);
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='original'] .mini-rail-btn {
+	width: calc(var(--mac-tl-dock-w, 68px) - 20px);
 	height: 2.375rem;
 	border-radius: 0.625rem;
 }
 
-/*
- * Without MiniRail on macOS desktop:
- * - Sidebars with SidebarBrand (Bots/Studio/Classic/Cockpit, both expanded and
- *   compact/collapsed) match `[data-desktop-header]`'s `0.75rem` top inset so
- *   the left-aligned Myaaw logo, wordmark, collapse/expand icon, and page
- *   title all sit on the exact same horizontal row (center y = 40px) while the
- *   48px brand mark still clears the native traffic lights cleanly below y = 22px.
- * - FocusRail (`[data-focus-rail]`) renders a 40px brand icon (`h-10`) instead
- *   of a 56px (`h-14`) header row, so `1.25rem` (0.5rem original + 0.75rem
- *   desktop header offset) centers its icon on the exact same y = 40px row
- *   while clearing the traffic lights identically to compact SidebarBrand.
- */
-html[data-desktop-macos='1']
+html[data-desktop-macos='1'][data-desktop-macos-style='original']
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar] {
-	min-width: 4.875rem;
-	padding-top: 2.375rem;
+	min-width: var(--mac-tl-dock-w, 68px);
+	padding-top: calc(var(--mac-tl-dock-h, 28px) + 6px);
 }
 
-html[data-desktop-macos='1']
+html[data-desktop-macos='1'][data-desktop-macos-style='original']
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar][data-focus-rail] {
 	padding-top: 1.25rem;
 }
 
-html[data-desktop-macos='1']
+html[data-desktop-macos='1'][data-desktop-macos-style='original']
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar]:has([data-sidebar-brand]) {
 	padding-top: 0.75rem;
 }
 
-html[data-desktop-macos='1']
+html[data-desktop-macos='1'][data-desktop-macos-style='original']
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar]:has([data-sidebar-brand])
 	[data-sidebar-expand] {
 	top: 1.75rem;
 }
 
-html[data-desktop-macos='1']
+html[data-desktop-macos='1'][data-desktop-macos-style='original']
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar]
 	[data-brand-logo][data-compact='true'] {
-	translate: -1px 0;
+	translate: calc(var(--mac-tl-dock-w, 68px) / 2 - 43.5px) 0;
 }
 
 html[data-desktop-macos='1'] [data-desktop-header] {
@@ -1683,11 +1776,11 @@ html[data-desktop-macos='1'] [data-desktop-header] {
 }
 
 /*
- * Full-screen overlays (e.g. the project preview) cover the hidden titlebar, so
- * their header starts after the 78px traffic-light area instead of under it.
+ * Full-screen overlays (e.g. the project preview) cover the corner area, so
+ * their header starts after the traffic-light area instead of under it.
  */
 html[data-desktop-macos='1'] [data-desktop-overlay-header] {
-	padding-left: 5.25rem;
+	padding-left: calc(var(--mac-tl-dock-w, 68px) + 6px);
 }
 
 /*

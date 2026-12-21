@@ -960,7 +960,12 @@
 	}
 </script>
 
-<div class="flex h-dvh bg-background page-clear">
+<div data-desktop-shell class="flex h-dvh bg-background page-clear">
+	<div
+		data-desktop-traffic-dock
+		aria-hidden="true"
+		class="pointer-events-none fixed top-0 left-0 z-[45] hidden h-7 w-[68px] rounded-br-xl border-r border-b border-border/70 bg-card/95 shadow-[0_1px_2px_rgba(0,0,0,0.12)] backdrop-blur-md terminal:rounded-none"
+	></div>
 	{#if focusMode}
 		<FocusTabBar />
 	{:else if drawerOpen}
@@ -992,6 +997,7 @@
 		{:else if !settingsRailOnly}
 			<aside
 				data-desktop-sidebar
+				data-compact={compactSidebar ? 'true' : undefined}
 				class={[
 					'relative flex min-w-0 flex-1 flex-col border-r md:flex-none md:transition-[width] md:duration-200',
 					compactSidebar
@@ -1042,7 +1048,7 @@
 		{/if}
 	</div>
 
-	<div class="relative flex h-dvh min-w-0 flex-1 flex-col">
+	<div data-desktop-main class="relative flex h-dvh min-w-0 flex-1 flex-col">
 		{#if isCockpitFullBleed}
 			<button
 				type="button"

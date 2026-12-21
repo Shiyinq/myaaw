@@ -551,6 +551,7 @@
 <!-- Unified workspace tab bar: pinned [Chat | Terminal] on the left + scrollable open files/diffs -->
 <div
 	bind:this={root}
+	data-project-tab-bar
 	class="col-span-full flex h-10 shrink-0 items-center gap-1.5 pl-2"
 	style:padding-right="{gutter}px"
 >

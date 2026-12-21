@@ -33,8 +33,15 @@
 		THEMES,
 		type AppearanceOption
 	} from '$lib/theme';
-	import { preferences } from '$lib/stores/preferences.svelte';
-	import type { AudioLanguage, ShellMode, SpeechLanguage } from '$lib/stores/preferences.svelte';
+	import { browser } from '$app/environment';
+	import { isMacDesktopApp } from '$lib/constants/api';
+	import { macWindowControlsStyle, preferences } from '$lib/stores/preferences.svelte';
+	import type {
+		AudioLanguage,
+		MacWindowControlsStyle,
+		ShellMode,
+		SpeechLanguage
+	} from '$lib/stores/preferences.svelte';
 	import { agentSelection, apiBase, connections } from '$lib/stores';
 	import { tts } from '$lib/speech/tts.svelte';
 	import { notificationSounds, playNotification } from '$lib/sound/notify.svelte';
@@ -73,6 +80,28 @@
 
 	let activeGroup = $state<SettingsGroupId>('appearance');
 	let detail = $state<HTMLElement | null>(null);
+	const isMacDesktop = $derived(
+		isMacDesktopApp() || (browser && document.documentElement.dataset.desktopMacos === '1')
+	);
+	const macControlsStyleOptions = $derived<
+		Array<{ value: MacWindowControlsStyle; label: string; description: string }>
+	>([
+		{
+			value: 'dock',
+			label: t('myaaw.settings.mac_controls_dock'),
+			description: t('myaaw.settings.mac_controls_dock_desc')
+		},
+		{
+			value: 'pill',
+			label: t('myaaw.settings.mac_controls_pill'),
+			description: t('myaaw.settings.mac_controls_pill_desc')
+		},
+		{
+			value: 'original',
+			label: t('myaaw.settings.mac_controls_original'),
+			description: t('myaaw.settings.mac_controls_original_desc')
+		}
+	]);
 
 	const groups = $derived([
 		{
@@ -654,6 +683,102 @@
 								(next) => preferences.update({ showAppNavRail: next })
 							)}
 						</div>
+
+						{#if isMacDesktop}
+							<div class="grid gap-3 border-t pt-5" data-setting-mac-controls-style>
+								<div class="grid gap-1">
+									<Label>{t('myaaw.settings.mac_controls_style')}</Label>
+									<p class="text-xs text-muted-foreground">
+										{t('myaaw.settings.mac_controls_style_desc')}
+									</p>
+								</div>
+								<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+									{#each macControlsStyleOptions as option (option.value)}
+										{@const active = macWindowControlsStyle.value === option.value}
+										<button
+											type="button"
+											data-mac-controls-style={option.value}
+											aria-pressed={active}
+											onclick={() => macWindowControlsStyle.set(option.value)}
+											class={[
+												'group flex flex-col gap-2 rounded-xl border p-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+												active
+													? 'border-primary bg-accent/60 ring-1 ring-primary/20'
+													: 'border-border hover:border-border/80 hover:bg-muted/40'
+											]}
+										>
+											<div
+												aria-hidden="true"
+												class={[
+													'relative flex h-16 w-full overflow-hidden rounded-lg border bg-background transition-colors',
+													active ? 'border-primary/40' : 'border-border/80'
+												]}
+											>
+												<!-- Mini rail + sidebar preview -->
+												<div
+													class={[
+														'flex shrink-0 flex-col items-center gap-1 border-r border-border/70 bg-muted/35 pt-6',
+														option.value === 'original' ? 'w-10' : 'w-6'
+													]}
+												>
+													<span class="h-2.5 w-3 rounded-xs bg-primary/40"></span>
+													<span class="h-2.5 w-3 rounded-xs bg-muted-foreground/25"></span>
+												</div>
+												<div
+													class="flex w-16 shrink-0 flex-col gap-1 border-r border-border/70 bg-card p-1.5 pt-6"
+												>
+													<span class="h-1.5 w-9 rounded-full bg-foreground/25"></span>
+													<span class="h-1.5 w-11 rounded-full bg-muted-foreground/20"></span>
+												</div>
+												<div class="flex-1 bg-background"></div>
+
+												<!-- Traffic-light treatment preview -->
+												{#if option.value === 'dock'}
+													<div
+														class="absolute top-0 left-0 flex h-4.5 w-10 items-center gap-1 rounded-br-md border-r border-b border-border/80 bg-card/95 px-1.5"
+													>
+														<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
+														<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
+														<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+													</div>
+												{:else if option.value === 'pill'}
+													<div
+														class="absolute top-0.5 left-0.5 flex h-3.5 w-9 items-center justify-center gap-1 rounded-full border border-border/80 bg-card/90 shadow-2xs"
+													>
+														<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
+														<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
+														<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+													</div>
+												{:else}
+													<div class="absolute top-1.5 left-1.5 flex items-center gap-1">
+														<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
+														<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
+														<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
+													</div>
+												{/if}
+											</div>
+											<div class="flex items-start justify-between gap-2 px-0.5">
+												<div class="min-w-0 flex-1">
+													<span class="block text-xs font-medium text-foreground">
+														{option.label}
+													</span>
+													<span class="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
+														{option.description}
+													</span>
+												</div>
+												{#if active}
+													<span
+														class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
+													>
+														<Check class="h-2.5 w-2.5" />
+													</span>
+												{/if}
+											</div>
+										</button>
+									{/each}
+								</div>
+							</div>
+						{/if}
 					</CardContent>
 				</Card>
 			{:else if activeGroup === 'chat'}

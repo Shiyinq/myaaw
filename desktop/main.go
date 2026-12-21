@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unsafe"
 
 	"myaaw/internal/ports"
 	"myaaw/internal/webuiserver"
@@ -115,12 +116,19 @@ func main() {
 			}
 		},
 	})
+	macChrome := newMacChromeReader(func() unsafe.Pointer {
+		if w := mainWin.Load(); w != nil {
+			return w.NativeWindow()
+		}
+		return nil
+	})
 	handler = withOpenExternal(handler, localOrigin, func(target string) error {
 		if app == nil {
 			return errors.New("desktop app is not ready")
 		}
 		return app.Browser.OpenURL(target)
 	})
+	handler = withMacChrome(handler, localOrigin, macChrome)
 	handler = withDesktopBridge(handler, localOrigin, bridge, hideMainWindow)
 	handler = withDesktopUpdater(handler, localOrigin, updater)
 
