@@ -17,6 +17,9 @@ var appIconMacOS []byte
 //go:embed tray_icon.png
 var trayIcon []byte
 
+//go:embed tray_icon_macos.png
+var trayIconMacOS []byte
+
 func webAssetsFS() fs.FS {
 	sub, err := fs.Sub(embeddedAssets, "assets")
 	if err != nil {

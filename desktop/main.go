@@ -117,18 +117,37 @@ func main() {
 	// app and mainWin are populated below before the window opens.
 	var app *application.App
 	var mainWin atomic.Pointer[application.WebviewWindow]
+	var trayToggleItem atomic.Pointer[application.MenuItem]
+	var trayMenuRef atomic.Pointer[application.Menu]
 	var quitting atomic.Bool
+
+	syncTrayToggleLabel := func(visible bool) {
+		item := trayToggleItem.Load()
+		if item == nil {
+			return
+		}
+		if visible {
+			item.SetLabel("Hide Myaaw")
+		} else {
+			item.SetLabel("Open Myaaw")
+		}
+		if menu := trayMenuRef.Load(); menu != nil {
+			menu.Update()
+		}
+	}
 
 	showMainWindow := func() {
 		if w := mainWin.Load(); w != nil {
 			w.Show()
 			w.UnMinimise()
 			w.Focus()
+			syncTrayToggleLabel(true)
 		}
 	}
 	hideMainWindow := func() {
 		if w := mainWin.Load(); w != nil {
 			w.Hide()
+			syncTrayToggleLabel(false)
 		}
 	}
 
@@ -311,18 +330,40 @@ func main() {
 			hideMainWindow()
 		}
 	})
+	mainWindow.OnWindowEvent(events.Common.WindowShow, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(true)
+	})
+	mainWindow.OnWindowEvent(events.Common.WindowRestore, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(true)
+	})
+	mainWindow.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(true)
+	})
+	mainWindow.OnWindowEvent(events.Common.WindowHide, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(false)
+	})
+	mainWindow.OnWindowEvent(events.Common.WindowMinimise, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(false)
+	})
 
 	tray := app.SystemTray.New()
-	tray.SetIcon(trayIcon)
+	if runtime.GOOS == "darwin" {
+		tray.SetIcon(trayIconMacOS)
+	} else {
+		tray.SetIcon(trayIcon)
+	}
 	tray.SetTooltip("Myaaw")
 
 	trayMenu := app.NewMenu()
-	trayMenu.Add("Open Myaaw").OnClick(func(_ *application.Context) {
-		showMainWindow()
+	toggleItem := trayMenu.Add("Hide Myaaw").OnClick(func(_ *application.Context) {
+		if w := mainWin.Load(); w != nil && w.IsVisible() && !w.IsMinimised() {
+			hideMainWindow()
+		} else {
+			showMainWindow()
+		}
 	})
-	trayMenu.Add("Hide Window").OnClick(func(_ *application.Context) {
-		hideMainWindow()
-	})
+	trayToggleItem.Store(toggleItem)
+	trayMenuRef.Store(trayMenu)
 	trayMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
 		openDesktopModal("open-updates")
 	})
