@@ -771,6 +771,23 @@ export function createProjectWorkspace() {
 		persistCurrent();
 	}
 
+	function reorderTab(fromIndex: number, toIndex: number) {
+		if (
+			fromIndex === toIndex ||
+			fromIndex < 0 ||
+			toIndex < 0 ||
+			fromIndex >= tabs.length ||
+			toIndex >= tabs.length
+		) {
+			return;
+		}
+		const next = [...tabs];
+		const [moved] = next.splice(fromIndex, 1);
+		next.splice(toIndex, 0, moved);
+		tabs = next;
+		persistCurrent();
+	}
+
 	function handleFileRenamed(fromPath: string, toPath: string) {
 		const prefix = `${fromPath}/`;
 		let nextActive = activeTabId;
@@ -965,6 +982,7 @@ export function createProjectWorkspace() {
 		openMultiDiff,
 		selectTab,
 		closeTab,
+		reorderTab,
 		handleFileRenamed,
 		handleFileDeleted,
 		togglePanel,

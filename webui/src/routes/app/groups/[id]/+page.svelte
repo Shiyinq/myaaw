@@ -2745,6 +2745,7 @@
 						project.selectTab(id);
 					}}
 					onCloseTab={closeProjectTab}
+					onReorderTab={(from, to) => project.reorderTab(from, to)}
 					onCloseAllTabs={closeAllProjectTabs}
 					onCloseOtherTabs={closeOtherProjectTabs}
 					splitMode={project.splitMode}
