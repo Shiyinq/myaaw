@@ -5616,14 +5616,20 @@
 									{:else}
 										{@const item = row.item}
 										{#if item.kind === 'user'}
+											{@const isSystemTrigger = Boolean(item.trigger)}
 											<div
-												class="flex justify-end terminal:justify-start"
+												class={cn(
+													'flex terminal:justify-start',
+													isSystemTrigger ? 'justify-start' : 'justify-end'
+												)}
 												data-chat-turn={item.localId}
 												data-chat-turn-index={item.messageIndex}
+												data-system-trigger={item.trigger ?? undefined}
 											>
 												<div
 													class={cn(
-														'group/user flex w-full min-w-0 max-w-[80%] flex-col items-end gap-2 rounded-2xl transition-shadow terminal:max-w-full terminal:items-start',
+														'group/user flex w-full min-w-0 flex-col gap-2 rounded-2xl transition-shadow terminal:max-w-full terminal:items-start',
+														isSystemTrigger ? 'max-w-full items-start' : 'max-w-[80%] items-end',
 														highlightedMessage === item.messageIndex &&
 															'ring-2 ring-primary/60 ring-offset-2 ring-offset-background'
 													)}
@@ -5637,7 +5643,12 @@
 														</span>
 													{/if}
 													{#if item.images?.length}
-														<div class="flex flex-wrap justify-end gap-2 terminal:justify-start">
+														<div
+															class={cn(
+																'flex flex-wrap gap-2 terminal:justify-start',
+																isSystemTrigger ? 'justify-start' : 'justify-end'
+															)}
+														>
 															{#each item.images as image, imageIndex (imageIndex)}
 																<div class="relative inline-block max-w-full">
 																	<button
@@ -5668,7 +5679,12 @@
 														</div>
 													{/if}
 													{#if item.uploads?.length}
-														<div class="flex flex-wrap justify-end gap-2 terminal:justify-start">
+														<div
+															class={cn(
+																'flex flex-wrap gap-2 terminal:justify-start',
+																isSystemTrigger ? 'justify-start' : 'justify-end'
+															)}
+														>
 															{#each item.uploads.filter((upload) => !upload.mime_type?.startsWith('image/')) as upload (upload.path || upload.name)}
 																{@const downloadPath = uploadVirtualPath(upload)}
 																{#if agent && downloadPath}
@@ -5712,19 +5728,26 @@
 													{/if}
 													{#if item.trigger}
 														{@const TriggerIcon = triggerIcon(item.trigger)}
-														<div
-															class="flex w-full max-w-full flex-col items-end gap-1 terminal:items-start"
-														>
+														<div class="flex w-full items-center gap-2.5 pt-1">
 															<!-- The block is model-only: the badge is the whole message. -->
 															<span
-																class="inline-flex items-center gap-1.5 rounded-full border border-(--chat-bubble-ring) bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground"
+																data-system-trigger-pill
+																class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/65 bg-muted/45 px-2.5 py-1 text-[11px] leading-none font-medium text-muted-foreground terminal:rounded-none"
 															>
-																<TriggerIcon class="h-3.5 w-3.5" />
-																{triggerLabel(item.trigger)}
+																<TriggerIcon class="h-3.5 w-3.5 shrink-0 text-foreground/75" />
+																<span class="text-foreground/85">{triggerLabel(item.trigger)}</span>
+																{#if item.createdAt}
+																	<span aria-hidden="true" class="text-muted-foreground/45">·</span>
+																	<ChatTime
+																		at={item.createdAt}
+																		class="text-[11px] leading-none text-muted-foreground/85"
+																	/>
+																{/if}
 															</span>
-															<div class="mt-0.5 flex items-center gap-1 text-muted-foreground">
-																<ChatTime at={item.createdAt ?? ''} />
-															</div>
+															<div
+																aria-hidden="true"
+																class="h-px flex-1 bg-linear-to-r from-border/75 via-border/35 to-transparent"
+															></div>
 														</div>
 													{:else if item.interaction}
 														<div
