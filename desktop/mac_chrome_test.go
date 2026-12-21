@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -157,5 +160,34 @@ func TestWithMacChrome(t *testing.T) {
 	h.ServeHTTP(otherRec, other)
 	if otherRec.Code != http.StatusTeapot {
 		t.Fatalf("passthrough = %d, want %d", otherRec.Code, http.StatusTeapot)
+	}
+}
+
+func TestDesktopAppIcon(t *testing.T) {
+	// Packaged macOS .app bundle with iconfile.icns skips runtime icon override.
+	bundleRoot := filepath.Join(t.TempDir(), "Myaaw.app")
+	exePath := filepath.Join(bundleRoot, "Contents", "MacOS", "Myaaw")
+	icnsPath := filepath.Join(bundleRoot, "Contents", "Resources", "iconfile.icns")
+	if err := os.MkdirAll(filepath.Dir(exePath), 0o755); err != nil {
+		t.Fatalf("mkdir MacOS: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(icnsPath), 0o755); err != nil {
+		t.Fatalf("mkdir Resources: %v", err)
+	}
+	if err := os.WriteFile(icnsPath, []byte("icns"), 0o644); err != nil {
+		t.Fatalf("write icns: %v", err)
+	}
+
+	if got := desktopAppIcon("darwin", exePath); got != nil {
+		t.Fatalf("macOS .app bundle icon len = %d, want nil", len(got))
+	}
+	if got := desktopAppIcon("darwin", "/tmp/myaaw-dev"); !bytes.Equal(got, appIconMacOS) {
+		t.Fatalf("macOS dev binary did not return appIconMacOS")
+	}
+	if got := desktopAppIcon("windows", exePath); !bytes.Equal(got, appIcon) {
+		t.Fatalf("windows icon did not return appIcon")
+	}
+	if got := desktopAppIcon("linux", exePath); !bytes.Equal(got, appIcon) {
+		t.Fatalf("linux icon did not return appIcon")
 	}
 }

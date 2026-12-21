@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -64,6 +65,36 @@ func formatDesktopDeviceName(raw string) string {
 		name = name[:len(name)-len(mdnsSuffix)]
 	}
 	return webuiserver.SanitizeDeviceName(name)
+}
+
+// runningInMacAppBundle reports whether exePath is launched from inside a
+// packaged macOS .app bundle whose Info.plist already provides iconfile.icns.
+// Passing Icon to Wails inside a bundle calls [NSApp setApplicationIconImage:]
+// at startup, which replaces macOS's native IconServices bundle rendering with
+// a raw bitmap and causes a visible Dock icon shape/size jump on launch.
+func runningInMacAppBundle(goos, exePath string) bool {
+	if goos != "darwin" || exePath == "" {
+		return false
+	}
+	cleaned := filepath.Clean(exePath)
+	marker := string(filepath.Separator) + "Contents" + string(filepath.Separator) + "MacOS" + string(filepath.Separator)
+	idx := strings.LastIndex(cleaned, marker)
+	if idx < 4 || !strings.HasSuffix(cleaned[:idx], ".app") {
+		return false
+	}
+	icnsPath := filepath.Join(cleaned[:idx], "Contents", "Resources", "iconfile.icns")
+	_, err := os.Stat(icnsPath)
+	return err == nil
+}
+
+func desktopAppIcon(goos, exePath string) []byte {
+	if goos != "darwin" {
+		return appIcon
+	}
+	if runningInMacAppBundle(goos, exePath) {
+		return nil
+	}
+	return appIconMacOS
 }
 
 func main() {
@@ -149,10 +180,8 @@ func main() {
 		_ = httpServer.Shutdown(ctx)
 	}()
 
-	iconBytes := appIcon
-	if runtime.GOOS == "darwin" {
-		iconBytes = appIconMacOS
-	}
+	exePath, _ := os.Executable()
+	iconBytes := desktopAppIcon(runtime.GOOS, exePath)
 
 	app = application.New(application.Options{
 		Name:        "Myaaw",
