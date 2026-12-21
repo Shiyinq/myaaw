@@ -903,10 +903,12 @@
 		const mode = shellMode;
 		if (mode === lastShellMode) return;
 		lastShellMode = mode;
-		// Classic keeps the sidebar state; only drop a panel the mode cannot render.
-		if (mode === 'classic' && rightTab === 'attachments' && !historyOpen) historyOpen = false;
-		project.closeAttachmentTabs();
-		focusContextPath = '';
+		untrack(() => {
+			// Classic keeps the sidebar state; only drop a panel the mode cannot render.
+			if (mode === 'classic' && rightTab === 'attachments' && !historyOpen) historyOpen = false;
+			project.closeAttachmentTabs();
+			focusContextPath = '';
+		});
 	});
 
 	// Switching bots closes any inline context file opened for the previous bot.
@@ -1123,7 +1125,7 @@
 		// Re-measure when the transcript gains or loses rows, or the viewport changes.
 		const count = items.length;
 		if (!scroller || count === 0 || !conversationId) {
-			turnMarks = [];
+			if (untrack(() => turnMarks.length > 0)) turnMarks = [];
 			return;
 		}
 		queueTurnMeasure();
@@ -1912,33 +1914,35 @@
 
 		untrack(() => {
 			autoHiddenRightByResize = false;
-			if (!browser || window.innerWidth < RIGHT_DOCK_WIDTH) return;
-			rightTab = 'info';
-			historyOpen = false;
-			pendingProjectSidebarSwap = false;
-		});
+			if (browser && window.innerWidth >= RIGHT_DOCK_WIDTH) {
+				rightTab = 'info';
+				historyOpen = false;
+				pendingProjectSidebarSwap = false;
+			}
 
-		const openConversation = page.params.conversation ?? '';
-		// Do not load a conversation that belongs to the previous agent.
-		if (openConversation) loadKey = `${currentAgent}:${openConversation}`;
-		explicitNewChat = false;
-		conversationId = '';
-		project.reset(true);
-		historyItems = [];
-		clearRail();
-		attachmentCount = 0;
-		storedUsage = null;
-		sessionStats = null;
-		error = '';
-		stopTitlePolling();
-		topBarTitle.clear();
-		if (page.url.pathname !== chatBase) {
-			void goto(chatBase, { replaceState: true, noScroll: true });
-		}
+			const openConversation = page.params.conversation ?? '';
+			// Do not load a conversation that belongs to the previous agent.
+			if (openConversation) loadKey = `${currentAgent}:${openConversation}`;
+			explicitNewChat = false;
+			conversationId = '';
+			project.reset(true);
+			historyItems = [];
+			clearRail();
+			attachmentCount = 0;
+			storedUsage = null;
+			sessionStats = null;
+			error = '';
+			stopTitlePolling();
+			topBarTitle.clear();
+			if (page.url.pathname !== chatBase) {
+				void goto(chatBase, { replaceState: true, noScroll: true });
+			}
+		});
 	});
 
 	$effect(() => {
 		const pathname = page.url.pathname;
+		const search = page.url.search;
 		const onChatRoute =
 			pathname === '/app/chat' ||
 			pathname.startsWith('/app/chat/') ||
@@ -1950,94 +1954,104 @@
 		const currentConversation = page.params.conversation ?? '';
 		if (!currentAgent) return;
 
-		// The dashboard's (and a folder's) "new chat" action opts out of restoring
-		// history. The folder stays in the URL until the first message creates the
-		// conversation. This runs before the key guard so a second "new chat" in
-		// the same folder still resets the composer.
-		if (!currentConversation && page.url.searchParams.has('new')) {
-			const targetWorkingDir = page.url.searchParams.get('working_dir') ?? '';
-			const targetAnchor = page.url.searchParams.get('anchor') ?? '';
-			const targetHasGit = page.url.searchParams.get('has_git') === '1';
-			const targetBranch = page.url.searchParams.get('branch') ?? '';
-			const wantsAttach = page.url.searchParams.get('attach') === '1';
-			if (targetWorkingDir) {
-				pendingFolder = '';
-				const sameProject = project.workingDir === targetWorkingDir;
-				resetChat({ preserveProject: sameProject });
-				project.setDirectory(targetWorkingDir, true, targetHasGit, currentAgent, targetAnchor, {
-					openPanelIfFresh: true,
-					focusChat: true,
-					gitBranch: targetBranch || undefined
+		const searchParams = new URLSearchParams(search);
+		const wantsNewChat = !currentConversation && searchParams.has('new');
+		// In Bots / Cockpit mode, keep tracking botPreviews while waiting on a blank
+		// /app/chat route (not an explicit ?new=1 action) so the latest conversation
+		// restores once previews finish loading.
+		const fallbackPreviewId =
+			!currentConversation && !wantsNewChat && botsMode
+				? (botPreviews.get(currentAgent)?.conversationId ?? '')
+				: '';
+
+		untrack(() => {
+			// The dashboard's (and a folder's) "new chat" action opts out of restoring
+			// history. The folder stays in the URL until the first message creates the
+			// conversation. This runs before the key guard so a second "new chat" in
+			// the same folder still resets the composer.
+			if (wantsNewChat) {
+				const targetWorkingDir = searchParams.get('working_dir') ?? '';
+				const targetAnchor = searchParams.get('anchor') ?? '';
+				const targetHasGit = searchParams.get('has_git') === '1';
+				const targetBranch = searchParams.get('branch') ?? '';
+				const wantsAttach = searchParams.get('attach') === '1';
+				if (targetWorkingDir) {
+					pendingFolder = '';
+					const sameProject = project.workingDir === targetWorkingDir;
+					resetChat({ preserveProject: sameProject });
+					project.setDirectory(targetWorkingDir, true, targetHasGit, currentAgent, targetAnchor, {
+						openPanelIfFresh: true,
+						focusChat: true,
+						gitBranch: targetBranch || undefined
+					});
+					showProjectSidebar();
+					void goto(chatBase, { replaceState: true, noScroll: true });
+					return;
+				}
+				pendingFolder = searchParams.get('folder') ?? '';
+				resetChat({
+					preserveProject: !pendingFolder && !wantsAttach && Boolean(project.workingDir)
 				});
-				showProjectSidebar();
-				void goto(chatBase, { replaceState: true, noScroll: true });
+				if (wantsAttach) {
+					project.dialogOpen = true;
+				}
+				// Drop the flag so a refresh keeps the empty composer instead of
+				// clearing it again.
+				const suffix = pendingFolder ? `?folder=${encodeURIComponent(pendingFolder)}` : '';
+				void goto(`${chatBase}${suffix}`, { replaceState: true, noScroll: true });
 				return;
 			}
-			pendingFolder = page.url.searchParams.get('folder') ?? '';
-			resetChat({
-				preserveProject: !pendingFolder && !wantsAttach && Boolean(project.workingDir)
-			});
-			if (wantsAttach) {
-				project.dialogOpen = true;
-			}
-			// Drop the flag so a refresh keeps the empty composer instead of
-			// clearing it again.
-			const suffix = pendingFolder ? `?folder=${encodeURIComponent(pendingFolder)}` : '';
-			void goto(`${chatBase}${suffix}`, { replaceState: true, noScroll: true });
-			return;
-		}
 
-		// The sidebar links to /app/chat (or /app/cockpit/chat), so restore the last
-		// opened conversation instead of dropping the user into a brand new chat.
-		// In Bots / Cockpit mode also fall back to the bot's previewed latest conversation.
-		if (!currentConversation && !explicitNewChat) {
-			const last =
-				lastConversationFor(currentAgent) ||
-				(botsMode ? (botPreviews.get(currentAgent)?.conversationId ?? '') : '');
-			if (last) {
-				void goto(`${chatBase}/${last}`, { replaceState: true, noScroll: true });
-				return;
-			}
-		}
-
-		const key = `${currentAgent}:${currentConversation}`;
-		if (key === loadKey) return;
-		if (currentConversation) explicitNewChat = false;
-
-		// Restore this conversation's own panel before the transcript loads; the
-		// heuristic in `applyTranscript` is skipped when this hits.
-		autoHiddenRightByResize = false;
-		if (browser && window.innerWidth >= RIGHT_DOCK_WIDTH) {
-			suppressSidebarTransition();
-			if (pendingProjectSidebarSwap) {
-				// The reader clicked a chat in the right sidebar; keep the panel open and
-				// let `applyTranscript` choose in place (Project or Bot Info).
-				historyOpen = true;
-				panelSettledKey = '';
-			} else {
-				const saved = readRightPanel(currentConversation);
-				if (saved) {
-					rightTab = saved.t;
-					const canAutoOpen = window.innerWidth >= RIGHT_AUTO_HIDE_WIDTH;
-					historyOpen = canAutoOpen ? saved.o : false;
-					autoHiddenRightByResize = !canAutoOpen && saved.o;
-					studioHistoryTab = saved.s ?? 'history';
-					panelSettledKey = key;
-				} else {
-					rightTab = 'info';
-					historyOpen = false;
-					panelSettledKey = '';
+			// The sidebar links to /app/chat (or /app/cockpit/chat), so restore the last
+			// opened conversation instead of dropping the user into a brand new chat.
+			// In Bots / Cockpit mode also fall back to the bot's previewed latest conversation.
+			if (!currentConversation && !explicitNewChat) {
+				const last = lastConversationFor(currentAgent) || fallbackPreviewId;
+				if (last) {
+					void goto(`${chatBase}/${last}`, { replaceState: true, noScroll: true });
+					return;
 				}
 			}
-		}
 
-		loadKey = key;
-		conversationId = currentConversation;
-		focusContextPath = '';
-		project.closeAttachmentTabs();
+			const key = `${currentAgent}:${currentConversation}`;
+			if (key === loadKey) return;
+			if (currentConversation) explicitNewChat = false;
 
-		rememberConversation(currentConversation);
-		void loadConversation(currentAgent, currentConversation);
+			// Restore this conversation's own panel before the transcript loads; the
+			// heuristic in `applyTranscript` is skipped when this hits.
+			autoHiddenRightByResize = false;
+			if (browser && window.innerWidth >= RIGHT_DOCK_WIDTH) {
+				suppressSidebarTransition();
+				if (pendingProjectSidebarSwap) {
+					// The reader clicked a chat in the right sidebar; keep the panel open and
+					// let `applyTranscript` choose in place (Project or Bot Info).
+					historyOpen = true;
+					panelSettledKey = '';
+				} else {
+					const saved = readRightPanel(currentConversation);
+					if (saved) {
+						rightTab = saved.t;
+						const canAutoOpen = window.innerWidth >= RIGHT_AUTO_HIDE_WIDTH;
+						historyOpen = canAutoOpen ? saved.o : false;
+						autoHiddenRightByResize = !canAutoOpen && saved.o;
+						studioHistoryTab = saved.s ?? 'history';
+						panelSettledKey = key;
+					} else {
+						rightTab = 'info';
+						historyOpen = false;
+						panelSettledKey = '';
+					}
+				}
+			}
+
+			loadKey = key;
+			conversationId = currentConversation;
+			focusContextPath = '';
+			project.closeAttachmentTabs();
+
+			rememberConversation(currentConversation);
+			void loadConversation(currentAgent, currentConversation);
+		});
 	});
 
 	// Background turns (cron, heartbeat, sub-agent) arrive over SSE from the

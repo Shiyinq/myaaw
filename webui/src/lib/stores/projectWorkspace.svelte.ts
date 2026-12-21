@@ -496,7 +496,7 @@ export function createProjectWorkspace() {
 		hasGit = false;
 		gitBranch = '';
 		contextConversationId = '';
-		tabs = [];
+		if (tabs.length > 0) tabs = [];
 		terminalOpen = false;
 		splitMode = false;
 		splitRatio = 0.5;
