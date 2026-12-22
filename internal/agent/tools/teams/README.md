@@ -12,6 +12,7 @@ For architecture diagrams, single-source `can_manage_team` eligibility, subtree 
 
 - **Single-source dynamic exposure:** Controlled exclusively via `team_nodes.can_manage_team` (**Root Manager Permissions** in Cockpit Teams). Hidden from LLM tool definitions (both native and `mcp-bridge`) unless `teams.CanManageTeam(caller)` is true (`user -> caller` edge exists **and** `team_nodes.can_manage_team = 1`). Always hidden from `/app/tools` (`ToolsService.List`) and `GET /capabilities`, rejected by `ToggleBuiltin`, and unaffected by `tools/tools.json`.
 - **Sub-agents:** Permanently excluded from `subagent` runs.
+- **Swarm alias:** Both the `teams` tool description and the Root-direct `<team>` prompt treat `"swarm"` / `"agent swarm"` / `"swarm agent"` as an alias for Cockpit Team management so requests to build or manage a swarm route directly to `teams`.
 
 ## Actions
 

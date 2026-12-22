@@ -202,7 +202,7 @@ func RenderContextFromGraph(graph Graph, agentName string) string {
 	}
 
 	if isRootDirect && canManageTeam {
-		b.WriteString("Team management: Because you are directly under Root with team management enabled, you can use the `teams` tool to inspect and manage agents, read/edit agent `.md` context files (except `SECURITY.md` and `BOOTSTRAP.md`), and manage nodes and delegation edges within your team subtree.\n")
+		b.WriteString("Team management: Because you are directly under Root with team management enabled, you can use the `teams` tool to inspect and manage agents, read/edit agent `.md` context files (except `SECURITY.md` and `BOOTSTRAP.md`), and manage nodes and delegation edges within your team subtree. When the user asks to create or manage a \"swarm\" / \"swarm agent\" / \"agent swarm\", treat \"swarm\" as an alias for the Cockpit Team and use the `teams` tool.\n")
 	}
 
 	b.WriteString("</team>")

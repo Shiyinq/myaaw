@@ -740,3 +740,26 @@ func TestTeamGraphMultiOrchestratorIsolation(t *testing.T) {
 		t.Fatalf("expected active Kanban card warning on remove_team_node, got: %+v", rmRes)
 	}
 }
+
+func TestToolSchemaIncludesSwarmAliasGuidance(t *testing.T) {
+	var def struct {
+		Type     string `json:"type"`
+		Function struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"function"`
+	}
+	raw := NewTeamsTool().ToolDefinition()
+	if err := json.Unmarshal(raw, &def); err != nil {
+		t.Fatalf("unmarshal toolSchema: %v", err)
+	}
+	if def.Function.Name != "teams" {
+		t.Fatalf("function.name = %q, want teams", def.Function.Name)
+	}
+	lower := strings.ToLower(def.Function.Description)
+	for _, want := range []string{"swarm", "agent swarm", "swarm agent"} {
+		if !strings.Contains(lower, want) {
+			t.Fatalf("toolSchema description missing %q: %q", want, def.Function.Description)
+		}
+	}
+}

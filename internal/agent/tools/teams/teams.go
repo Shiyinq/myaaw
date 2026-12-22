@@ -51,7 +51,7 @@ const toolSchema = `{
     "type": "function",
     "function": {
         "name": "teams",
-        "description": "Inspect and manage Myaaw agents, safe .md context files (never SECURITY.md or BOOTSTRAP.md), host runtimes, and your team delegation subtree. Active only for Root-direct orchestrator agents with team management enabled in Cockpit Teams. Call list_capabilities before create_agent to pick least-privilege enable_tools, skills, runtime, and agent_color.",
+        "description": "Inspect and manage Myaaw agents, safe .md context files (never SECURITY.md or BOOTSTRAP.md), host runtimes, and your team delegation subtree. Active only for Root-direct orchestrator agents with team management enabled in Cockpit Teams. Treat 'swarm', 'agent swarm', and 'swarm agent' as aliases for Cockpit Team management and use this tool whenever the user asks to build or manage a swarm of agents. Call list_capabilities before create_agent to pick least-privilege enable_tools, skills, runtime, and agent_color.",
         "parameters": {
             "type": "object",
             "properties": {

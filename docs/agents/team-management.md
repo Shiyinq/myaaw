@@ -224,7 +224,7 @@ Orchestrators can inspect and customize specialist personas and operating instru
 ### `SECURITY.md` Exception & `<team>` Context
 
 - **`SECURITY.md`** includes a narrow exception clarifying that managing other agents and the Team graph is permitted **strictly through the `teams` tool when available**. Direct access to `~/.myaaw/controlplane/` or `~/.myaaw/agents/<other>/` via `filesystem`, `bash`, or `python` remains strictly forbidden.
-- **`<team>` context (`internal/teams/render.go`)**: When `IsRootDirect(agentName) && node.CanManageTeam` is true, `RenderContextFromGraph` adds a concise note inside `<team>…</team>` informing the agent that it has `teams` management permissions. Non-Root agents and disabled Root-direct agents incur **zero extra prompt tokens**.
+- **`<team>` context (`internal/teams/render.go`)**: When `IsRootDirect(agentName) && node.CanManageTeam` is true, `RenderContextFromGraph` adds a concise note inside `<team>…</team>` informing the agent that it has `teams` management permissions — and both the `teams` tool description and `<team>` prompt treat `"swarm"` / `"agent swarm"` / `"swarm agent"` as an alias for Cockpit Team management so requests to build or manage a swarm route directly to `teams`. Non-Root agents and disabled Root-direct agents incur **zero extra prompt tokens**.
 
 ---
 
