@@ -206,10 +206,16 @@ func TestDesktopBootstrapJS(t *testing.T) {
 		`window.dispatchEvent(new CustomEvent('myaaw:open-about'))`,
 		`es.addEventListener('open-updates'`,
 		`window.dispatchEvent(new CustomEvent('myaaw:open-updates'))`,
+		`fetch("/_desktop/mac-chrome"`,
+		`--mac-tl-dock-w`,
 	}
 	for _, snippet := range wantSnippets {
 		if !strings.Contains(js, snippet) {
 			t.Errorf("desktopBootstrapJS missing %q\ngot: %s", snippet, js)
 		}
+	}
+	linuxJS := desktopBootstrapJS("linux")
+	if strings.Contains(linuxJS, macChromePath) {
+		t.Errorf("linux desktopBootstrapJS unexpectedly contains %q", macChromePath)
 	}
 }

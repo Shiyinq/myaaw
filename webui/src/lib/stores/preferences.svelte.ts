@@ -5,6 +5,7 @@ import type { ControlPlaneSettings, ControlPlaneSettingsPatch } from '$lib/types
 export type Density = 'comfortable' | 'compact';
 export type SendKey = 'enter' | 'mod-enter';
 export type StepDisplay = 'summary' | 'expanded';
+export type MacWindowControlsStyle = 'dock' | 'pill' | 'titlebar' | 'original';
 /** Audio language: follow the interface, or force one of the shipped locales. */
 export type AudioLanguage = 'app' | 'id' | 'en';
 /** Read-aloud may also guess the language from the answer itself. */
@@ -58,6 +59,21 @@ export interface Preferences {
 }
 
 const STORAGE_KEY = 'myaaw_prefs';
+const MAC_CONTROLS_STYLE_KEY = 'myaaw_macos_controls_style';
+
+function normalizeMacControlsStyle(value: unknown): MacWindowControlsStyle {
+	if (value === 'pill' || value === 'titlebar' || value === 'original') return value;
+	return 'dock';
+}
+
+function loadMacControlsStyle(): MacWindowControlsStyle {
+	if (!browser) return 'dock';
+	try {
+		return normalizeMacControlsStyle(localStorage.getItem(MAC_CONTROLS_STYLE_KEY));
+	} catch {
+		return 'dock';
+	}
+}
 
 const DEFAULTS: Preferences = {
 	density: 'comfortable',
@@ -238,6 +254,33 @@ function fromControlPlaneSettings(remote: ControlPlaneSettings): Preferences {
 
 let current = $state<Preferences>(load());
 let connectionBadgePreview = $state(0);
+let currentMacControlsStyle = $state<MacWindowControlsStyle>(loadMacControlsStyle());
+
+export function applyMacWindowControlsStyle(
+	style: MacWindowControlsStyle = currentMacControlsStyle
+) {
+	if (!browser) return;
+	document.documentElement.dataset.desktopMacosStyle = normalizeMacControlsStyle(style);
+}
+
+/** Local macOS desktop preference controlling how the 3 native window buttons sit over the sidebar. */
+export const macWindowControlsStyle = {
+	get value() {
+		return currentMacControlsStyle;
+	},
+	set(next: MacWindowControlsStyle) {
+		const normalized = normalizeMacControlsStyle(next);
+		currentMacControlsStyle = normalized;
+		if (browser) {
+			try {
+				localStorage.setItem(MAC_CONTROLS_STYLE_KEY, normalized);
+			} catch {
+				// ignore quota errors
+			}
+			applyMacWindowControlsStyle(normalized);
+		}
+	}
+};
 
 export const preferences = {
 	get value() {
@@ -275,4 +318,5 @@ export function applyPreferences(p: Preferences) {
 	root.style.fontSize = p.textScale === 100 ? '' : `${p.textScale}%`;
 	root.dataset.density = p.density;
 	root.dataset.reduceMotion = p.reduceMotion ? 'true' : '';
+	applyMacWindowControlsStyle();
 }

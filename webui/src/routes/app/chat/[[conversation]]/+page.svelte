@@ -61,7 +61,6 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import ConversationList from '$lib/components/app/ConversationList.svelte';
 	import AttachmentPanel from '$lib/components/app/AttachmentPanel.svelte';
-	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
 	import ChatComposer, {
 		composeFileRefsText,
@@ -83,6 +82,7 @@
 		ProjectEmptyStateCta,
 		ProjectHistoryList,
 		ProjectSidebarPanel,
+		ProjectSplitResizer,
 		ProjectTabBar,
 		ProjectTerminalGroup,
 		ProjectWorkspacePane
@@ -349,14 +349,12 @@
 	// Bumped when a run ends so an open attachment list picks up new files.
 	let attachmentsRefresh = $state(0);
 	let attachmentCount = $state(0);
-	// The file whose preview pane replaces the transcript column (classic overlays it).
-	let previewAttachment = $state<ConversationAttachment | null>(null);
 	// Hide the floating desktop conversation title while a full-height attachment
 	// preview, project file/diff viewer, or inline context editor owns the top of
 	// the column, and restore it on close.
 	$effect(() => {
 		topBarTitle.setDesktopHidden(
-			Boolean(agent && (previewAttachment || project.hasTabBar || (botsMode && focusContextPath)))
+			Boolean(agent && (project.hasTabBar || (botsMode && focusContextPath)))
 		);
 		return () => topBarTitle.setDesktopHidden(false);
 	});
@@ -905,10 +903,12 @@
 		const mode = shellMode;
 		if (mode === lastShellMode) return;
 		lastShellMode = mode;
-		// Classic keeps the sidebar state; only drop a panel the mode cannot render.
-		if (mode === 'classic' && rightTab === 'attachments' && !historyOpen) historyOpen = false;
-		previewAttachment = null;
-		focusContextPath = '';
+		untrack(() => {
+			// Classic keeps the sidebar state; only drop a panel the mode cannot render.
+			if (mode === 'classic' && rightTab === 'attachments' && !historyOpen) historyOpen = false;
+			project.closeAttachmentTabs();
+			focusContextPath = '';
+		});
 	});
 
 	// Switching bots closes any inline context file opened for the previous bot.
@@ -1125,7 +1125,7 @@
 		// Re-measure when the transcript gains or loses rows, or the viewport changes.
 		const count = items.length;
 		if (!scroller || count === 0 || !conversationId) {
-			turnMarks = [];
+			if (untrack(() => turnMarks.length > 0)) turnMarks = [];
 			return;
 		}
 		queueTurnMeasure();
@@ -1914,34 +1914,35 @@
 
 		untrack(() => {
 			autoHiddenRightByResize = false;
-			if (!browser || window.innerWidth < RIGHT_DOCK_WIDTH) return;
-			rightTab = 'info';
-			historyOpen = false;
-			pendingProjectSidebarSwap = false;
-		});
+			if (browser && window.innerWidth >= RIGHT_DOCK_WIDTH) {
+				rightTab = 'info';
+				historyOpen = false;
+				pendingProjectSidebarSwap = false;
+			}
 
-		const openConversation = page.params.conversation ?? '';
-		// Do not load a conversation that belongs to the previous agent.
-		if (openConversation) loadKey = `${currentAgent}:${openConversation}`;
-		explicitNewChat = false;
-		conversationId = '';
-		project.reset(true);
-		historyItems = [];
-		clearRail();
-		previewAttachment = null;
-		attachmentCount = 0;
-		storedUsage = null;
-		sessionStats = null;
-		error = '';
-		stopTitlePolling();
-		topBarTitle.clear();
-		if (page.url.pathname !== chatBase) {
-			void goto(chatBase, { replaceState: true, noScroll: true });
-		}
+			const openConversation = page.params.conversation ?? '';
+			// Do not load a conversation that belongs to the previous agent.
+			if (openConversation) loadKey = `${currentAgent}:${openConversation}`;
+			explicitNewChat = false;
+			conversationId = '';
+			project.reset(true);
+			historyItems = [];
+			clearRail();
+			attachmentCount = 0;
+			storedUsage = null;
+			sessionStats = null;
+			error = '';
+			stopTitlePolling();
+			topBarTitle.clear();
+			if (page.url.pathname !== chatBase) {
+				void goto(chatBase, { replaceState: true, noScroll: true });
+			}
+		});
 	});
 
 	$effect(() => {
 		const pathname = page.url.pathname;
+		const search = page.url.search;
 		const onChatRoute =
 			pathname === '/app/chat' ||
 			pathname.startsWith('/app/chat/') ||
@@ -1953,94 +1954,104 @@
 		const currentConversation = page.params.conversation ?? '';
 		if (!currentAgent) return;
 
-		// The dashboard's (and a folder's) "new chat" action opts out of restoring
-		// history. The folder stays in the URL until the first message creates the
-		// conversation. This runs before the key guard so a second "new chat" in
-		// the same folder still resets the composer.
-		if (!currentConversation && page.url.searchParams.has('new')) {
-			const targetWorkingDir = page.url.searchParams.get('working_dir') ?? '';
-			const targetAnchor = page.url.searchParams.get('anchor') ?? '';
-			const targetHasGit = page.url.searchParams.get('has_git') === '1';
-			const targetBranch = page.url.searchParams.get('branch') ?? '';
-			const wantsAttach = page.url.searchParams.get('attach') === '1';
-			if (targetWorkingDir) {
-				pendingFolder = '';
-				const sameProject = project.workingDir === targetWorkingDir;
-				resetChat({ preserveProject: sameProject });
-				project.setDirectory(targetWorkingDir, true, targetHasGit, currentAgent, targetAnchor, {
-					openPanelIfFresh: true,
-					focusChat: true,
-					gitBranch: targetBranch || undefined
+		const searchParams = new URLSearchParams(search);
+		const wantsNewChat = !currentConversation && searchParams.has('new');
+		// In Bots / Cockpit mode, keep tracking botPreviews while waiting on a blank
+		// /app/chat route (not an explicit ?new=1 action) so the latest conversation
+		// restores once previews finish loading.
+		const fallbackPreviewId =
+			!currentConversation && !wantsNewChat && botsMode
+				? (botPreviews.get(currentAgent)?.conversationId ?? '')
+				: '';
+
+		untrack(() => {
+			// The dashboard's (and a folder's) "new chat" action opts out of restoring
+			// history. The folder stays in the URL until the first message creates the
+			// conversation. This runs before the key guard so a second "new chat" in
+			// the same folder still resets the composer.
+			if (wantsNewChat) {
+				const targetWorkingDir = searchParams.get('working_dir') ?? '';
+				const targetAnchor = searchParams.get('anchor') ?? '';
+				const targetHasGit = searchParams.get('has_git') === '1';
+				const targetBranch = searchParams.get('branch') ?? '';
+				const wantsAttach = searchParams.get('attach') === '1';
+				if (targetWorkingDir) {
+					pendingFolder = '';
+					const sameProject = project.workingDir === targetWorkingDir;
+					resetChat({ preserveProject: sameProject });
+					project.setDirectory(targetWorkingDir, true, targetHasGit, currentAgent, targetAnchor, {
+						openPanelIfFresh: true,
+						focusChat: true,
+						gitBranch: targetBranch || undefined
+					});
+					showProjectSidebar();
+					void goto(chatBase, { replaceState: true, noScroll: true });
+					return;
+				}
+				pendingFolder = searchParams.get('folder') ?? '';
+				resetChat({
+					preserveProject: !pendingFolder && !wantsAttach && Boolean(project.workingDir)
 				});
-				showProjectSidebar();
-				void goto(chatBase, { replaceState: true, noScroll: true });
+				if (wantsAttach) {
+					project.dialogOpen = true;
+				}
+				// Drop the flag so a refresh keeps the empty composer instead of
+				// clearing it again.
+				const suffix = pendingFolder ? `?folder=${encodeURIComponent(pendingFolder)}` : '';
+				void goto(`${chatBase}${suffix}`, { replaceState: true, noScroll: true });
 				return;
 			}
-			pendingFolder = page.url.searchParams.get('folder') ?? '';
-			resetChat({
-				preserveProject: !pendingFolder && !wantsAttach && Boolean(project.workingDir)
-			});
-			if (wantsAttach) {
-				project.dialogOpen = true;
-			}
-			// Drop the flag so a refresh keeps the empty composer instead of
-			// clearing it again.
-			const suffix = pendingFolder ? `?folder=${encodeURIComponent(pendingFolder)}` : '';
-			void goto(`${chatBase}${suffix}`, { replaceState: true, noScroll: true });
-			return;
-		}
 
-		// The sidebar links to /app/chat (or /app/cockpit/chat), so restore the last
-		// opened conversation instead of dropping the user into a brand new chat.
-		// In Bots / Cockpit mode also fall back to the bot's previewed latest conversation.
-		if (!currentConversation && !explicitNewChat) {
-			const last =
-				lastConversationFor(currentAgent) ||
-				(botsMode ? (botPreviews.get(currentAgent)?.conversationId ?? '') : '');
-			if (last) {
-				void goto(`${chatBase}/${last}`, { replaceState: true, noScroll: true });
-				return;
-			}
-		}
-
-		const key = `${currentAgent}:${currentConversation}`;
-		if (key === loadKey) return;
-		if (currentConversation) explicitNewChat = false;
-
-		// Restore this conversation's own panel before the transcript loads; the
-		// heuristic in `applyTranscript` is skipped when this hits.
-		autoHiddenRightByResize = false;
-		if (browser && window.innerWidth >= RIGHT_DOCK_WIDTH) {
-			suppressSidebarTransition();
-			if (pendingProjectSidebarSwap) {
-				// The reader clicked a chat in the right sidebar; keep the panel open and
-				// let `applyTranscript` choose in place (Project or Bot Info).
-				historyOpen = true;
-				panelSettledKey = '';
-			} else {
-				const saved = readRightPanel(currentConversation);
-				if (saved) {
-					rightTab = saved.t;
-					const canAutoOpen = window.innerWidth >= RIGHT_AUTO_HIDE_WIDTH;
-					historyOpen = canAutoOpen ? saved.o : false;
-					autoHiddenRightByResize = !canAutoOpen && saved.o;
-					studioHistoryTab = saved.s ?? 'history';
-					panelSettledKey = key;
-				} else {
-					rightTab = 'info';
-					historyOpen = false;
-					panelSettledKey = '';
+			// The sidebar links to /app/chat (or /app/cockpit/chat), so restore the last
+			// opened conversation instead of dropping the user into a brand new chat.
+			// In Bots / Cockpit mode also fall back to the bot's previewed latest conversation.
+			if (!currentConversation && !explicitNewChat) {
+				const last = lastConversationFor(currentAgent) || fallbackPreviewId;
+				if (last) {
+					void goto(`${chatBase}/${last}`, { replaceState: true, noScroll: true });
+					return;
 				}
 			}
-		}
 
-		loadKey = key;
-		conversationId = currentConversation;
-		focusContextPath = '';
-		previewAttachment = null;
+			const key = `${currentAgent}:${currentConversation}`;
+			if (key === loadKey) return;
+			if (currentConversation) explicitNewChat = false;
 
-		rememberConversation(currentConversation);
-		void loadConversation(currentAgent, currentConversation);
+			// Restore this conversation's own panel before the transcript loads; the
+			// heuristic in `applyTranscript` is skipped when this hits.
+			autoHiddenRightByResize = false;
+			if (browser && window.innerWidth >= RIGHT_DOCK_WIDTH) {
+				suppressSidebarTransition();
+				if (pendingProjectSidebarSwap) {
+					// The reader clicked a chat in the right sidebar; keep the panel open and
+					// let `applyTranscript` choose in place (Project or Bot Info).
+					historyOpen = true;
+					panelSettledKey = '';
+				} else {
+					const saved = readRightPanel(currentConversation);
+					if (saved) {
+						rightTab = saved.t;
+						const canAutoOpen = window.innerWidth >= RIGHT_AUTO_HIDE_WIDTH;
+						historyOpen = canAutoOpen ? saved.o : false;
+						autoHiddenRightByResize = !canAutoOpen && saved.o;
+						studioHistoryTab = saved.s ?? 'history';
+						panelSettledKey = key;
+					} else {
+						rightTab = 'info';
+						historyOpen = false;
+						panelSettledKey = '';
+					}
+				}
+			}
+
+			loadKey = key;
+			conversationId = currentConversation;
+			focusContextPath = '';
+			project.closeAttachmentTabs();
+
+			rememberConversation(currentConversation);
+			void loadConversation(currentAgent, currentConversation);
+		});
 	});
 
 	// Background turns (cron, heartbeat, sub-agent) arrive over SSE from the
@@ -3613,7 +3624,7 @@
 		queueOpen = true;
 		if (browser) localStorage.removeItem(draftQueueStorageKey(agent ?? '', ''));
 		focusContextPath = '';
-		previewAttachment = null;
+		project.closeAttachmentTabs();
 		if (options.preserveProject && project.workingDir) {
 			project.preserveForNewChat();
 		} else {
@@ -3689,7 +3700,7 @@
 
 	function openConversation(id: string) {
 		focusContextPath = '';
-		previewAttachment = null;
+		project.closeAttachmentTabs();
 		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) {
 			closeSidePanel();
 		}
@@ -3699,7 +3710,7 @@
 	/** Opens a conversation picked from the right Bot Info / History sidebar, swapping in-place to the Project panel for project chats. */
 	function openConversationFromSidebar(id: string) {
 		focusContextPath = '';
-		previewAttachment = null;
+		project.closeAttachmentTabs();
 		if (id === conversationId) {
 			if (project.workingDir) {
 				if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
@@ -3770,19 +3781,16 @@
 	}
 
 	function openProjectFile(virtualPath: string) {
-		previewAttachment = null;
 		focusContextPath = '';
 		project.openFile(virtualPath, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
 	}
 
 	function openProjectDiff(req: Parameters<typeof project.openDiff>[0]) {
-		previewAttachment = null;
 		focusContextPath = '';
 		project.openDiff(req, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
 	}
 
 	function openProjectMultiDiff(req: Parameters<typeof project.openMultiDiff>[0]) {
-		previewAttachment = null;
 		focusContextPath = '';
 		project.openMultiDiff(req, Boolean(browser && window.innerWidth < RIGHT_DOCK_WIDTH));
 	}
@@ -3845,6 +3853,8 @@
 				commit: tab.commit,
 				label: tab.label
 			});
+		} else if (tab.kind === 'attachment') {
+			openAttachment(tab.attachment);
 		}
 	}
 
@@ -3926,7 +3936,6 @@
 
 	/** Opens the whole workspace diff, as a code review of the turn. */
 	function reviewTurnFileChanges() {
-		previewAttachment = null;
 		focusContextPath = '';
 		project.openMultiDiff(
 			{ scope: 'all' },
@@ -3937,7 +3946,6 @@
 
 	/** Opens one file a turn changed in the diff viewer. */
 	function openTurnFileChange(change: FileChange) {
-		previewAttachment = null;
 		focusContextPath = '';
 		project.openDiff(
 			{ path: change.path, untracked: change.kind === 'added' },
@@ -3974,7 +3982,6 @@
 	}
 
 	function toggleProjectTerminal() {
-		previewAttachment = null;
 		focusContextPath = '';
 		project.toggleTerminal();
 		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH && project.showingTerminal) {
@@ -3990,11 +3997,12 @@
 		toggleRightPanel('attachments');
 	}
 
-	/** Opens one file in the shared preview pane. */
+	/** Opens one attachment as a workspace tab (project previews included). */
 	function openAttachment(item: ConversationAttachment) {
-		previewAttachment = item;
+		focusContextPath = '';
+		project.openAttachment(item);
 		// Below xl the right panel is a drawer over the column; close it so the
-		// preview pane is what the reader sees.
+		// preview tab is what the reader sees.
 		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 	}
 
@@ -4004,7 +4012,8 @@
 	 * so this waits a tick before asking it for a row.
 	 */
 	async function showAttachmentInChat(item: ConversationAttachment) {
-		previewAttachment = null;
+		project.closeAttachmentTab(item.path);
+		project.selectChat();
 		// The panel may stay open on a wide screen; an overlay drawer would cover the row.
 		if (browser && window.innerWidth < RIGHT_DOCK_WIDTH) closeSidePanel();
 		await tick();
@@ -5044,7 +5053,7 @@
 				{subtitle}
 				subtitleActive={streaming}
 				active={activeRightPanel === 'info'}
-				flat={Boolean(previewAttachment || project.hasTabBar || (botsMode && focusContextPath))}
+				flat={Boolean(project.hasTabBar || (botsMode && focusContextPath))}
 				tooltip={!classicMode
 					? `${t('myaaw.chat.bot_info')} (${formatShortcut('mod+shift+h')})`
 					: primaryTitle}
@@ -5062,7 +5071,7 @@
 		<div
 			class={cn(
 				'flex items-center md:hidden',
-				!(previewAttachment || project.hasTabBar || (botsMode && focusContextPath))
+				!(project.hasTabBar || (botsMode && focusContextPath))
 					? 'gap-0.5 rounded-full border border-border/75 bg-card/85 p-1 shadow-sm backdrop-blur-md terminal:rounded-none frost-card'
 					: 'gap-1'
 			)}
@@ -5151,7 +5160,10 @@
 	<div class="flex min-w-0 flex-1">
 		<div
 			role="group"
-			class="relative flex min-w-0 flex-1 flex-col"
+			class={project.splitActive
+				? 'relative grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,var(--split-chat,50%))_0.5rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]'
+				: 'relative flex min-w-0 flex-1 flex-col'}
+			style={project.splitActive ? `--split-chat:${project.splitRatio * 100}%` : undefined}
 			ondragenter={(event) => {
 				if (!hasWorkspaceFileDragData(event)) return;
 				event.preventDefault();
@@ -5192,14 +5204,7 @@
 					</span>
 				</div>
 			{/if}
-			{#if agent && previewAttachment}
-				<AttachmentPreview
-					{agent}
-					item={previewAttachment}
-					onClose={() => (previewAttachment = null)}
-					onShowInChat={showAttachmentInChat}
-				/>
-			{:else if agent && (focusMode || botsMode) && focusContextPath}
+			{#if agent && (focusMode || botsMode) && focusContextPath}
 				<FocusContextEditor
 					{agent}
 					path={focusContextPath}
@@ -5225,27 +5230,52 @@
 						onCloseTerminal={closeProjectTerminal}
 						onSelectTab={(id) => project.selectTab(id)}
 						onCloseTab={closeProjectTab}
+						onReorderTab={(from, to) => project.reorderTab(from, to)}
 						onCloseAllTabs={closeAllProjectTabs}
 						onCloseOtherTabs={closeOtherProjectTabs}
+						splitMode={project.splitMode}
+						onToggleSplit={() => project.toggleSplit()}
+					/>
+				{/if}
+
+				{#if project.splitActive}
+					<ProjectSplitResizer
+						ratio={project.splitRatio}
+						onRatioChange={(ratio) => (project.splitRatio = ratio)}
 					/>
 				{/if}
 
 				{#if project.showingFileTab}
-					<ProjectWorkspacePane
-						{agent}
-						conversationId={projectConversationId}
-						activeTab={project.activeTab}
-						refreshKey={project.refreshKey}
-						onCloseTab={closeProjectTab}
-						onOpenFile={openProjectFile}
-						onSaved={bumpGitRefresh}
-						onGitChanged={bumpGitRefresh}
-						onAskQuote={handleFileAskQuote}
-					/>
+					<div
+						class={project.splitActive
+							? 'col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col border-t border-border/60 md:col-start-3 md:row-start-2 md:border-t-0'
+							: 'contents'}
+					>
+						<ProjectWorkspacePane
+							{agent}
+							conversationId={projectConversationId}
+							activeTab={project.activeTab}
+							refreshKey={project.refreshKey}
+							onCloseTab={closeProjectTab}
+							onOpenFile={openProjectFile}
+							onSaved={bumpGitRefresh}
+							onGitChanged={bumpGitRefresh}
+							onAskQuote={handleFileAskQuote}
+							onShowInChat={showAttachmentInChat}
+						/>
+					</div>
 				{/if}
 
 				{#if project.workingDir && project.terminalOpen}
-					<div class={project.showingTerminal ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+					<div
+						class={project.splitActive
+							? project.showingTerminal
+								? 'col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col border-t border-border/60 md:col-start-3 md:row-start-2 md:border-t-0'
+								: 'hidden'
+							: project.showingTerminal
+								? 'flex min-h-0 flex-1 flex-col'
+								: 'hidden'}
+					>
 						<ProjectTerminalGroup
 							bind:this={
 								() => terminalGroupHolder.current,
@@ -5261,7 +5291,13 @@
 					</div>
 				{/if}
 
-				<div class={project.showingChat ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+				<div
+					class={project.splitActive
+						? 'col-start-1 row-start-2 flex min-h-0 min-w-0 flex-col'
+						: project.showingChat
+							? 'flex min-h-0 flex-1 flex-col'
+							: 'hidden'}
+				>
 					<!-- The rail hangs beside the transcript only, so it never takes width
 				     from the composer. -->
 					<div class="relative flex min-h-0 flex-1 flex-col">
@@ -5323,7 +5359,6 @@
 									'mx-auto relative w-full max-w-4xl space-y-5 px-4 py-6',
 									focusMode && items.length > 0 && 'pt-40',
 									!focusMode &&
-										!previewAttachment &&
 										!project.hasTabBar &&
 										!(botsMode && focusContextPath) &&
 										items.length > 0 &&
@@ -5581,14 +5616,20 @@
 									{:else}
 										{@const item = row.item}
 										{#if item.kind === 'user'}
+											{@const isSystemTrigger = Boolean(item.trigger)}
 											<div
-												class="flex justify-end terminal:justify-start"
+												class={cn(
+													'flex terminal:justify-start',
+													isSystemTrigger ? 'justify-start' : 'justify-end'
+												)}
 												data-chat-turn={item.localId}
 												data-chat-turn-index={item.messageIndex}
+												data-system-trigger={item.trigger ?? undefined}
 											>
 												<div
 													class={cn(
-														'group/user flex w-full min-w-0 max-w-[80%] flex-col items-end gap-2 rounded-2xl transition-shadow terminal:max-w-full terminal:items-start',
+														'group/user flex w-full min-w-0 flex-col gap-2 rounded-2xl transition-shadow terminal:max-w-full terminal:items-start',
+														isSystemTrigger ? 'max-w-full items-start' : 'max-w-[80%] items-end',
 														highlightedMessage === item.messageIndex &&
 															'ring-2 ring-primary/60 ring-offset-2 ring-offset-background'
 													)}
@@ -5602,7 +5643,12 @@
 														</span>
 													{/if}
 													{#if item.images?.length}
-														<div class="flex flex-wrap justify-end gap-2 terminal:justify-start">
+														<div
+															class={cn(
+																'flex flex-wrap gap-2 terminal:justify-start',
+																isSystemTrigger ? 'justify-start' : 'justify-end'
+															)}
+														>
 															{#each item.images as image, imageIndex (imageIndex)}
 																<div class="relative inline-block max-w-full">
 																	<button
@@ -5633,7 +5679,12 @@
 														</div>
 													{/if}
 													{#if item.uploads?.length}
-														<div class="flex flex-wrap justify-end gap-2 terminal:justify-start">
+														<div
+															class={cn(
+																'flex flex-wrap gap-2 terminal:justify-start',
+																isSystemTrigger ? 'justify-start' : 'justify-end'
+															)}
+														>
 															{#each item.uploads.filter((upload) => !upload.mime_type?.startsWith('image/')) as upload (upload.path || upload.name)}
 																{@const downloadPath = uploadVirtualPath(upload)}
 																{#if agent && downloadPath}
@@ -5677,19 +5728,26 @@
 													{/if}
 													{#if item.trigger}
 														{@const TriggerIcon = triggerIcon(item.trigger)}
-														<div
-															class="flex w-full max-w-full flex-col items-end gap-1 terminal:items-start"
-														>
+														<div class="flex w-full items-center gap-2.5 pt-1">
 															<!-- The block is model-only: the badge is the whole message. -->
 															<span
-																class="inline-flex items-center gap-1.5 rounded-full border border-(--chat-bubble-ring) bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground"
+																data-system-trigger-pill
+																class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/65 bg-muted/45 px-2.5 py-1 text-[11px] leading-none font-medium text-muted-foreground terminal:rounded-none"
 															>
-																<TriggerIcon class="h-3.5 w-3.5" />
-																{triggerLabel(item.trigger)}
+																<TriggerIcon class="h-3.5 w-3.5 shrink-0 text-foreground/75" />
+																<span class="text-foreground/85">{triggerLabel(item.trigger)}</span>
+																{#if item.createdAt}
+																	<span aria-hidden="true" class="text-muted-foreground/45">·</span>
+																	<ChatTime
+																		at={item.createdAt}
+																		class="text-[11px] leading-none text-muted-foreground/85"
+																	/>
+																{/if}
 															</span>
-															<div class="mt-0.5 flex items-center gap-1 text-muted-foreground">
-																<ChatTime at={item.createdAt ?? ''} />
-															</div>
+															<div
+																aria-hidden="true"
+																class="h-px flex-1 bg-linear-to-r from-border/75 via-border/35 to-transparent"
+															></div>
 														</div>
 													{:else if item.interaction}
 														<div
@@ -6642,6 +6700,7 @@
 							{agent}
 							{conversationId}
 							refreshKey={attachmentsRefresh}
+							activePath={project.activeAttachmentPath}
 							onOpen={openAttachment}
 							onShowInChat={showAttachmentInChat}
 							onClose={closeSidePanel}

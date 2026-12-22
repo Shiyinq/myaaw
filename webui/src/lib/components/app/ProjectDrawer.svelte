@@ -14,10 +14,12 @@
 		path: string;
 		name: string;
 		projectType?: string;
+		/** Renders inline inside a workspace tab instead of as a full-screen overlay. */
+		embedded?: boolean;
 		onClose: () => void;
 	}
 
-	let { agent, path, name, projectType = '', onClose }: Props = $props();
+	let { agent, path, name, projectType = '', embedded = false, onClose }: Props = $props();
 
 	const { t } = useTranslation();
 
@@ -87,12 +89,12 @@
 
 	onMount(() => {
 		const previousOverflow = document.body.style.overflow;
-		document.body.style.overflow = 'hidden';
+		if (!embedded) document.body.style.overflow = 'hidden';
 		void refresh(true);
 		return () => {
 			disposed = true;
 			clearTimeout(timer);
-			document.body.style.overflow = previousOverflow;
+			if (!embedded) document.body.style.overflow = previousOverflow;
 		};
 	});
 </script>
@@ -102,11 +104,13 @@
 <!-- The focus-mode sidebar is translated (transform), which would make a fixed
      overlay size itself to the aside. Portalling to <body> keeps it full-screen. -->
 <div
-	class="fixed inset-0 z-70 flex flex-col bg-background"
-	role="dialog"
-	aria-modal="true"
+	class={embedded
+		? 'flex h-full min-h-0 flex-col bg-background'
+		: 'fixed inset-0 z-70 flex flex-col bg-background'}
+	role={embedded ? 'region' : 'dialog'}
+	aria-modal={embedded ? undefined : 'true'}
 	aria-label={name}
-	use:portal
+	use:portal={embedded ? null : 'body'}
 >
 	<header class="flex shrink-0 items-center gap-2.5 border-b px-3 py-2" data-desktop-overlay-header>
 		<span class="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
@@ -147,15 +151,17 @@
 				<span class="hidden sm:inline">{t('myaaw.chat.project_open_browser')}</span>
 			</a>
 		{/if}
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			onclick={onClose}
-			aria-label={t('myaaw.chat.project_close')}
-			title={t('myaaw.chat.project_close')}
-		>
-			<X class="h-4 w-4" />
-		</Button>
+		{#if !embedded}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				onclick={onClose}
+				aria-label={t('myaaw.chat.project_close')}
+				title={t('myaaw.chat.project_close')}
+			>
+				<X class="h-4 w-4" />
+			</Button>
+		{/if}
 	</header>
 
 	<div class="min-h-0 flex-1 overflow-auto bg-muted/20">

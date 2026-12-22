@@ -1,9 +1,11 @@
 <script lang="ts">
+	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
+	import ProjectDrawer from '$lib/components/app/ProjectDrawer.svelte';
 	import FileViewerPane from '$lib/components/files/FileViewerPane.svelte';
 	import type { FileAskQuotePayload } from './FileSelectionAsk.svelte';
 	import GitDiffViewer from './GitDiffViewer.svelte';
 	import GitMultiDiffViewer from './GitMultiDiffViewer.svelte';
-	import type { ProjectWorkspaceTab } from '$lib/types';
+	import type { ConversationAttachment, ProjectWorkspaceTab } from '$lib/types';
 
 	interface Props {
 		agent: string;
@@ -15,6 +17,7 @@
 		onSaved?: () => void;
 		onAskQuote?: (quote: FileAskQuotePayload) => void;
 		onGitChanged?: () => void;
+		onShowInChat?: (item: ConversationAttachment) => void;
 	}
 
 	let {
@@ -26,7 +29,8 @@
 		onOpenFile,
 		onSaved,
 		onAskQuote,
-		onGitChanged
+		onGitChanged,
+		onShowInChat
 	}: Props = $props();
 
 	const handleGitChanged = $derived(onGitChanged ?? onSaved);
@@ -76,6 +80,27 @@
 					{onAskQuote}
 					onGitChanged={handleGitChanged}
 				/>
+			{/key}
+		{:else if activeTab.kind === 'attachment'}
+			{#key activeTab.id}
+				{#if activeTab.attachment.kind === 'project'}
+					<ProjectDrawer
+						{agent}
+						path={activeTab.attachment.path}
+						name={activeTab.attachment.file_name}
+						projectType={activeTab.attachment.project_type}
+						embedded
+						onClose={() => onCloseTab(activeTab.id)}
+					/>
+				{:else}
+					<AttachmentPreview
+						{agent}
+						item={activeTab.attachment}
+						embedded
+						onClose={() => onCloseTab(activeTab.id)}
+						onShowInChat={(item) => onShowInChat?.(item)}
+					/>
+				{/if}
 			{/key}
 		{/if}
 	</div>

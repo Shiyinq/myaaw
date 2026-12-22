@@ -12,9 +12,11 @@
 		size?: number;
 		/** `card` is the chat bubble; `row` is a compact attachment-list entry. */
 		variant?: 'card' | 'row';
+		/** When set, opening the project delegates to the parent instead of the built-in drawer. */
+		onOpen?: () => void;
 	}
 
-	let { agent, path, name, projectType = '', size, variant = 'card' }: Props = $props();
+	let { agent, path, name, projectType = '', size, variant = 'card', onOpen }: Props = $props();
 
 	const { t } = useTranslation();
 
@@ -37,6 +39,14 @@
 		}
 	}
 
+	function openProject() {
+		if (onOpen) {
+			onOpen();
+			return;
+		}
+		open = true;
+	}
+
 	function sizeLabel(bytes?: number): string {
 		if (!bytes || bytes <= 0) return '';
 		const units = ['B', 'KB', 'MB', 'GB'];
@@ -55,7 +65,7 @@
 		type="button"
 		class="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 		title={path}
-		onclick={() => (open = true)}
+		onclick={openProject}
 	>
 		<span
 			class="grid h-10 w-10 shrink-0 place-items-center rounded-md border bg-primary/10 text-primary"
@@ -100,13 +110,13 @@
 				<span class="truncate">{path}</span>
 			</p>
 		</div>
-		<Button variant="outline" size="sm" onclick={() => (open = true)}>
+		<Button variant="outline" size="sm" onclick={openProject}>
 			<FolderOpen class="mr-1.5 h-3.5 w-3.5" />
 			{t('myaaw.chat.project_open')}
 		</Button>
 	</div>
 {/if}
 
-{#if open}
+{#if open && !onOpen}
 	<ProjectDrawer {agent} {path} {name} {projectType} onClose={() => (open = false)} />
 {/if}

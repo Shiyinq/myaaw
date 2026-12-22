@@ -30,6 +30,8 @@
 		downloadSrcOverride?: string;
 		onDownload?: () => void;
 		originLabel?: string;
+		/** Hosted inside a workspace tab, where the tab bar owns the close control. */
+		embedded?: boolean;
 	}
 
 	let {
@@ -40,7 +42,8 @@
 		srcOverride,
 		downloadSrcOverride,
 		onDownload,
-		originLabel
+		originLabel,
+		embedded = false
 	}: Props = $props();
 
 	const { t } = useTranslation();
@@ -229,15 +232,17 @@
 		>
 			<Download class="h-4 w-4" />
 		</Button>
-		<Button
-			variant="ghost"
-			size="icon-sm"
-			onclick={onClose}
-			aria-label={t('myaaw.chat.attachments_close')}
-			title={t('myaaw.chat.attachments_close')}
-		>
-			<X class="h-4 w-4" />
-		</Button>
+		{#if !embedded}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				onclick={onClose}
+				aria-label={t('myaaw.chat.attachments_close')}
+				title={t('myaaw.chat.attachments_close')}
+			>
+				<X class="h-4 w-4" />
+			</Button>
+		{/if}
 	</div>
 
 	<div class="min-h-0 flex-1 overflow-auto bg-muted/20">

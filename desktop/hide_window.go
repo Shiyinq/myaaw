@@ -26,7 +26,7 @@ const (
 // and actions (close-tab, reopen-tab, open-about, open-updates) reach the
 // dashboard reliably.
 func desktopBootstrapJS(goos string) string {
-	return fmt.Sprintf(
+	js := fmt.Sprintf(
 		`window.__MYAAW_DESKTOP__ = true; window.__MYAAW_PLATFORM__ = %q;`+
 			`(function(){`+
 			`if(window.__MYAAW_DESKTOP_BRIDGE__)return;`+
@@ -55,6 +55,31 @@ func desktopBootstrapJS(goos string) string {
 		desktopEventsPath,
 		hideWindowPath,
 	)
+	if goos == "darwin" {
+		js += fmt.Sprintf(
+			`(function(){`+
+				`if(window.__MYAAW_MAC_CHROME__)return;`+
+				`window.__MYAAW_MAC_CHROME__=true;`+
+				`function apply(m){`+
+				`if(!m||!m.ok||!m.dockWidth||!m.dockHeight)return;`+
+				`var root=document.documentElement;`+
+				`if(!root){document.addEventListener('DOMContentLoaded',function(){apply(m);},{once:true});return;}`+
+				`root.style.setProperty('--mac-tl-dock-w',m.dockWidth+'px');`+
+				`root.style.setProperty('--mac-tl-dock-h',m.dockHeight+'px');`+
+				`}`+
+				`try{var c=sessionStorage.getItem('myaaw_mac_chrome_v1');if(c)apply(JSON.parse(c));}catch(_){}`+
+				`function sync(left){`+
+				`fetch(%q,{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(m){`+
+				`if(m&&m.ok){apply(m);try{sessionStorage.setItem('myaaw_mac_chrome_v1',JSON.stringify(m));}catch(_){}}`+
+				`else if(left>0){setTimeout(function(){sync(left-1);},250);}`+
+				`}).catch(function(){});`+
+				`}`+
+				`sync(8);`+
+				`})();`,
+			macChromePath,
+		)
+	}
+	return js
 }
 
 type desktopBridge struct {

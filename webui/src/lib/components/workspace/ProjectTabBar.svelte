@@ -1,12 +1,20 @@
 <script lang="ts">
+	import { flushSync, onDestroy } from 'svelte';
 	import {
 		ChevronDown,
+		Columns2,
 		FileCode2,
 		FileDiff,
+		FileText,
+		FolderGit2,
 		GitCompare,
+		Image as ImageIcon,
 		ListX,
 		MessageSquare,
+		Music,
+		Paperclip,
 		SquareTerminal,
+		Video,
 		X
 	} from 'lucide-svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
@@ -22,8 +30,11 @@
 		onCloseTerminal: () => void;
 		onSelectTab: (id: string) => void;
 		onCloseTab: (id: string) => void;
+		onReorderTab?: (fromIndex: number, toIndex: number) => void;
 		onCloseAllTabs?: () => void;
 		onCloseOtherTabs?: (keepId: string) => void;
+		splitMode?: boolean;
+		onToggleSplit?: () => void;
 	}
 
 	let {
@@ -35,8 +46,11 @@
 		onCloseTerminal,
 		onSelectTab,
 		onCloseTab,
+		onReorderTab,
 		onCloseAllTabs,
-		onCloseOtherTabs
+		onCloseOtherTabs,
+		splitMode = false,
+		onToggleSplit
 	}: Props = $props();
 
 	const { t } = useTranslation();
@@ -46,8 +60,379 @@
 	let contextMenuEl = $state<HTMLElement | null>(null);
 	let gutter = $state(12);
 	let contextMenu = $state<{ tabId: string; x: number; y: number } | null>(null);
+	let draggingTabId = $state('');
+	let dragTranslateX = $state(0);
+
+	const DRAG_THRESHOLD_PX = 4;
+	const TOUCH_HOLD_MS = 260;
+	const TOUCH_SLOP_PX = 8;
+	const AUTOSCROLL_EDGE_PX = 36;
+	const AUTOSCROLL_MAX_SPEED = 10;
+
+	let suppressNextClick = false;
+	let suppressClickTimer: ReturnType<typeof setTimeout> | null = null;
+	let activeDragCleanup: (() => void) | null = null;
 
 	const activeFileTabId = $derived(tabs.some((tab) => tab.id === activeTabId) ? activeTabId : '');
+	const canReorder = $derived(Boolean(onReorderTab) && tabs.length > 1);
+
+	function prefersReducedMotion(): boolean {
+		return (
+			typeof window !== 'undefined' &&
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches
+		);
+	}
+
+	function getTabEl(id: string): HTMLElement | null {
+		if (!tabStrip) return null;
+		return tabStrip.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`);
+	}
+
+	function armSuppressNextClick() {
+		suppressNextClick = true;
+		if (suppressClickTimer) clearTimeout(suppressClickTimer);
+		suppressClickTimer = setTimeout(() => {
+			suppressNextClick = false;
+			suppressClickTimer = null;
+		}, 0);
+	}
+
+	function consumeSuppressedClick(): boolean {
+		if (!suppressNextClick) return false;
+		suppressNextClick = false;
+		if (suppressClickTimer) {
+			clearTimeout(suppressClickTimer);
+			suppressClickTimer = null;
+		}
+		return true;
+	}
+
+	function onTabPointerDown(event: PointerEvent, tabId: string) {
+		if (!onReorderTab || tabs.length <= 1) return;
+		if (event.button !== 0) return;
+		const target = event.target as HTMLElement | null;
+		if (target?.closest('[data-tab-close]')) return;
+		const strip = tabStrip;
+		if (!strip) return;
+		const initialIndex = tabs.findIndex((item) => item.id === tabId);
+		if (initialIndex < 0) return;
+
+		activeDragCleanup?.();
+
+		const pointerId = event.pointerId;
+		const isTouch = event.pointerType === 'touch';
+		const startClientX = event.clientX;
+		const startClientY = event.clientY;
+
+		let active = false;
+		let cleaned = false;
+		let grabOffsetX = 0;
+		let draggedWidth = 0;
+		let lastClientX = startClientX;
+		let prevBodyCursor = '';
+		let prevBodyUserSelect = '';
+		let holdTimer: ReturnType<typeof setTimeout> | null = null;
+		let scrollRaf: number | null = null;
+
+		const stopAutoScroll = () => {
+			if (scrollRaf !== null) {
+				cancelAnimationFrame(scrollRaf);
+				scrollRaf = null;
+			}
+		};
+
+		const performSwap = (fromIdx: number, toIdx: number) => {
+			const currentStrip = tabStrip;
+			const beforeLefts = new Map<string, number>();
+			if (currentStrip) {
+				for (const item of tabs) {
+					if (item.id === tabId) continue;
+					const itemEl = getTabEl(item.id);
+					if (itemEl) beforeLefts.set(item.id, itemEl.offsetLeft);
+				}
+			}
+			flushSync(() => {
+				onReorderTab?.(fromIdx, toIdx);
+			});
+			if (currentStrip && !prefersReducedMotion()) {
+				for (const [id, oldLeft] of beforeLefts) {
+					const itemEl = getTabEl(id);
+					if (!itemEl) continue;
+					const delta = oldLeft - itemEl.offsetLeft;
+					if (delta !== 0 && typeof itemEl.animate === 'function') {
+						itemEl.animate(
+							[{ transform: `translateX(${delta}px)` }, { transform: 'translateX(0)' }],
+							{ duration: 150, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+						);
+					}
+				}
+			}
+		};
+
+		const updatePosition = (clientX: number) => {
+			const currentStrip = tabStrip;
+			if (!currentStrip || !active) return;
+			const currentIdx = tabs.findIndex((item) => item.id === tabId);
+			if (currentIdx < 0) {
+				finish(false);
+				return;
+			}
+			const stripRect = currentStrip.getBoundingClientRect();
+			const pointerContentX = clientX - stripRect.left + currentStrip.scrollLeft;
+			const maxContentLeft = Math.max(0, currentStrip.scrollWidth - draggedWidth);
+			const desiredContentLeft = Math.max(
+				0,
+				Math.min(maxContentLeft, pointerContentX - grabOffsetX)
+			);
+
+			let idx = currentIdx;
+			let guard = 0;
+			let swapped = true;
+			while (swapped && guard < tabs.length) {
+				swapped = false;
+				guard += 1;
+				if (idx > 0) {
+					const prevTab = tabs[idx - 1];
+					const prevEl = prevTab ? getTabEl(prevTab.id) : null;
+					if (prevEl && desiredContentLeft < prevEl.offsetLeft + prevEl.offsetWidth / 2) {
+						performSwap(idx, idx - 1);
+						idx -= 1;
+						swapped = true;
+						continue;
+					}
+				}
+				if (idx < tabs.length - 1) {
+					const nextTab = tabs[idx + 1];
+					const nextEl = nextTab ? getTabEl(nextTab.id) : null;
+					if (
+						nextEl &&
+						desiredContentLeft + draggedWidth > nextEl.offsetLeft + nextEl.offsetWidth / 2
+					) {
+						performSwap(idx, idx + 1);
+						idx += 1;
+						swapped = true;
+					}
+				}
+			}
+
+			const updatedEl = getTabEl(tabId);
+			dragTranslateX = updatedEl ? desiredContentLeft - updatedEl.offsetLeft : 0;
+
+			// Auto-scroll the horizontal tab strip when dragging near its edges.
+			const canScroll = currentStrip.scrollWidth > currentStrip.clientWidth;
+			const nearLeft =
+				canScroll && clientX < stripRect.left + AUTOSCROLL_EDGE_PX && currentStrip.scrollLeft > 0;
+			const nearRight =
+				canScroll &&
+				clientX > stripRect.right - AUTOSCROLL_EDGE_PX &&
+				currentStrip.scrollLeft < currentStrip.scrollWidth - currentStrip.clientWidth - 1;
+			if (nearLeft || nearRight) {
+				if (scrollRaf === null) {
+					const step = () => {
+						scrollRaf = null;
+						const s = tabStrip;
+						if (!s || !active) return;
+						const r = s.getBoundingClientRect();
+						let dx = 0;
+						if (lastClientX < r.left + AUTOSCROLL_EDGE_PX && s.scrollLeft > 0) {
+							const ratio = Math.min(
+								1,
+								(r.left + AUTOSCROLL_EDGE_PX - lastClientX) / AUTOSCROLL_EDGE_PX
+							);
+							dx = -Math.max(1, Math.round(ratio * AUTOSCROLL_MAX_SPEED));
+						} else if (
+							lastClientX > r.right - AUTOSCROLL_EDGE_PX &&
+							s.scrollLeft < s.scrollWidth - s.clientWidth - 1
+						) {
+							const ratio = Math.min(
+								1,
+								(lastClientX - (r.right - AUTOSCROLL_EDGE_PX)) / AUTOSCROLL_EDGE_PX
+							);
+							dx = Math.max(1, Math.round(ratio * AUTOSCROLL_MAX_SPEED));
+						}
+						if (dx !== 0) {
+							s.scrollLeft += dx;
+							updatePosition(lastClientX);
+							scrollRaf = requestAnimationFrame(step);
+						}
+					};
+					scrollRaf = requestAnimationFrame(step);
+				}
+			} else {
+				stopAutoScroll();
+			}
+		};
+
+		const activate = (clientX: number) => {
+			if (cleaned || active) return;
+			const el = getTabEl(tabId);
+			if (!el || tabs.length <= 1) {
+				finish(false);
+				return;
+			}
+			contextMenu = null;
+			active = true;
+			const rect = el.getBoundingClientRect();
+			grabOffsetX = clientX - rect.left;
+			draggedWidth = rect.width;
+			draggingTabId = tabId;
+			dragTranslateX = 0;
+			lastClientX = clientX;
+			prevBodyCursor = document.body.style.cursor;
+			prevBodyUserSelect = document.body.style.userSelect;
+			document.body.style.cursor = 'grabbing';
+			document.body.style.userSelect = 'none';
+			updatePosition(clientX);
+		};
+
+		const onPointerMove = (ev: PointerEvent) => {
+			if (ev.pointerId !== pointerId) return;
+			lastClientX = ev.clientX;
+			if (!active) {
+				const dx = ev.clientX - startClientX;
+				const dy = ev.clientY - startClientY;
+				if (isTouch) {
+					if (Math.hypot(dx, dy) > TOUCH_SLOP_PX) {
+						finish(false);
+					}
+					return;
+				}
+				if (Math.abs(dx) < DRAG_THRESHOLD_PX) return;
+				activate(startClientX);
+			}
+			ev.preventDefault();
+			updatePosition(ev.clientX);
+		};
+
+		const onTouchMove = (ev: TouchEvent) => {
+			if (active) ev.preventDefault();
+		};
+
+		const onPointerUp = (ev: PointerEvent) => {
+			if (ev.pointerId !== pointerId) return;
+			finish(false);
+		};
+
+		const onPointerCancel = (ev: PointerEvent) => {
+			if (ev.pointerId !== pointerId) return;
+			finish(true);
+		};
+
+		const onKeyDown = (ev: KeyboardEvent) => {
+			if (active && ev.key === 'Escape') {
+				ev.preventDefault();
+				finish(true);
+			}
+		};
+
+		const finish = (cancelled: boolean) => {
+			if (cleaned) return;
+			cleaned = true;
+			if (holdTimer) {
+				clearTimeout(holdTimer);
+				holdTimer = null;
+			}
+			stopAutoScroll();
+			window.removeEventListener('pointermove', onPointerMove);
+			window.removeEventListener('pointerup', onPointerUp);
+			window.removeEventListener('pointercancel', onPointerCancel);
+			window.removeEventListener('keydown', onKeyDown);
+			window.removeEventListener('touchmove', onTouchMove);
+			if (activeDragCleanup === cleanup) {
+				activeDragCleanup = null;
+			}
+
+			if (!active) return;
+
+			document.body.style.cursor = prevBodyCursor;
+			document.body.style.userSelect = prevBodyUserSelect;
+
+			if (cancelled) {
+				const currentIdx = tabs.findIndex((item) => item.id === tabId);
+				draggingTabId = '';
+				dragTranslateX = 0;
+				if (currentIdx >= 0 && currentIdx !== initialIndex) {
+					onReorderTab?.(currentIdx, initialIndex);
+				}
+				armSuppressNextClick();
+				return;
+			}
+
+			const settleFrom = dragTranslateX;
+			const el = getTabEl(tabId);
+			draggingTabId = '';
+			dragTranslateX = 0;
+			armSuppressNextClick();
+			if (
+				el &&
+				Math.abs(settleFrom) > 1 &&
+				!prefersReducedMotion() &&
+				typeof el.animate === 'function'
+			) {
+				el.animate([{ transform: `translateX(${settleFrom}px)` }, { transform: 'translateX(0)' }], {
+					duration: 130,
+					easing: 'cubic-bezier(0.2, 0, 0, 1)'
+				});
+			}
+		};
+
+		const cleanup = () => finish(true);
+		activeDragCleanup = cleanup;
+
+		window.addEventListener('pointermove', onPointerMove);
+		window.addEventListener('pointerup', onPointerUp);
+		window.addEventListener('pointercancel', onPointerCancel);
+		window.addEventListener('keydown', onKeyDown);
+		if (isTouch) {
+			window.addEventListener('touchmove', onTouchMove, { passive: false });
+			holdTimer = setTimeout(() => {
+				holdTimer = null;
+				activate(lastClientX);
+			}, TOUCH_HOLD_MS);
+		}
+	}
+
+	function onTabKeyDown(event: KeyboardEvent, tabId: string) {
+		if (!onReorderTab || tabs.length <= 1) return;
+		if (!(event.shiftKey && (event.altKey || event.ctrlKey || event.metaKey))) return;
+		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+		const idx = tabs.findIndex((item) => item.id === tabId);
+		if (idx < 0) return;
+		const nextIdx = event.key === 'ArrowLeft' ? idx - 1 : idx + 1;
+		if (nextIdx < 0 || nextIdx >= tabs.length) return;
+		event.preventDefault();
+		flushSync(() => {
+			onReorderTab(idx, nextIdx);
+		});
+		getTabEl(tabId)?.focus();
+	}
+
+	onDestroy(() => {
+		activeDragCleanup?.();
+		if (suppressClickTimer) {
+			clearTimeout(suppressClickTimer);
+			suppressClickTimer = null;
+		}
+	});
+
+	function attachmentIcon(kind: string) {
+		switch (kind) {
+			case 'image':
+				return ImageIcon;
+			case 'video':
+				return Video;
+			case 'audio':
+				return Music;
+			case 'pdf':
+			case 'file':
+				return FileText;
+			case 'project':
+				return FolderGit2;
+			default:
+				return Paperclip;
+		}
+	}
 
 	function handleCloseAllTabs() {
 		contextMenu = null;
@@ -166,7 +551,8 @@
 <!-- Unified workspace tab bar: pinned [Chat | Terminal] on the left + scrollable open files/diffs -->
 <div
 	bind:this={root}
-	class="flex h-10 shrink-0 items-center gap-1.5 pl-2"
+	data-project-tab-bar
+	class="col-span-full flex h-10 shrink-0 items-center gap-1.5 pl-2"
 	style:padding-right="{gutter}px"
 >
 	<!-- Pinned left group: Chat and Terminal always stay visible regardless of file tab scroll -->
@@ -181,7 +567,7 @@
 			data-tab-id="chat"
 			class={[
 				'flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors',
-				activeTabId === 'chat'
+				activeTabId === 'chat' || splitMode
 					? 'border-border/80 bg-muted/70 text-foreground'
 					: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
 			]}
@@ -230,27 +616,45 @@
 		bind:this={tabStrip}
 		role="tablist"
 		onwheel={onTabStripWheel}
-		class="flex min-w-0 flex-1 touch-pan-x items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+		class="relative flex min-w-0 flex-1 touch-pan-x items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
 	>
 		{#each tabs as tab (tab.id)}
 			{@const selected = tab.id === activeTabId}
+			{@const dragging = draggingTabId === tab.id}
 			<div
 				role="tab"
 				aria-selected={selected}
 				tabindex={selected ? 0 : -1}
 				data-tab-id={tab.id}
+				data-dragging={dragging ? 'true' : undefined}
+				draggable="false"
+				onpointerdown={(event) => onTabPointerDown(event, tab.id)}
+				onkeydown={(event) => onTabKeyDown(event, tab.id)}
 				oncontextmenu={(event) => openContextMenu(event, tab.id)}
+				style:transform={dragging ? `translateX(${dragTranslateX}px)` : undefined}
 				class={[
-					'group/tab flex max-w-52 shrink-0 items-center gap-0.5 rounded-md border text-xs transition-colors',
-					selected
-						? 'border-border/80 bg-muted/70 text-foreground'
-						: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+					'group/tab flex max-w-52 shrink-0 items-center gap-0.5 rounded-md border text-xs select-none',
+					dragging
+						? 'relative z-20 cursor-grabbing border-primary/50 bg-background text-foreground shadow-sm ring-1 ring-primary/30'
+						: [
+								'transition-colors',
+								selected
+									? 'border-border/80 bg-muted/70 text-foreground'
+									: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+							]
 				]}
 			>
 				<button
 					type="button"
-					class="flex min-w-0 flex-1 items-center gap-1.5 py-1 pr-1 pl-2 text-left"
-					onclick={() => onSelectTab(tab.id)}
+					draggable="false"
+					class={[
+						'flex min-w-0 flex-1 items-center gap-1.5 py-1 pr-1 pl-2 text-left',
+						dragging ? 'cursor-grabbing' : canReorder && 'cursor-pointer'
+					]}
+					onclick={() => {
+						if (consumeSuppressedClick()) return;
+						onSelectTab(tab.id);
+					}}
 					title={tab.kind === 'multi-diff'
 						? tab.label
 						: tab.path.replace(/^\/project\/?/, '') || tab.label}
@@ -259,6 +663,9 @@
 						<FileDiff class="h-3.5 w-3.5 shrink-0 text-primary" />
 					{:else if tab.kind === 'diff'}
 						<GitCompare class="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+					{:else if tab.kind === 'attachment'}
+						{@const AttachmentIcon = attachmentIcon(tab.attachment.kind)}
+						<AttachmentIcon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 					{:else}
 						<FileCode2 class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
 					{/if}
@@ -273,6 +680,8 @@
 				</button>
 				<button
 					type="button"
+					data-tab-close
+					draggable="false"
 					class="mr-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 					onclick={() => onCloseTab(tab.id)}
 					aria-label={t('common.close')}
@@ -285,47 +694,75 @@
 	</div>
 
 	<!-- Pinned right action control: always reachable regardless of horizontal tab scroll -->
-	{#if tabs.length > 0}
-		<div class="flex shrink-0 items-center gap-0.5 border-l border-border/50 pl-1.5">
-			<button
-				type="button"
-				data-testid="close-all-tabs"
-				class="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-				onclick={handleCloseAllTabs}
-				aria-label={t('myaaw.workspace.close_all_tabs')}
-				title={t('myaaw.workspace.close_all_tabs')}
-			>
-				<ListX class="h-3.5 w-3.5" />
-			</button>
+	{#if tabs.length > 0 || onToggleSplit}
+		<div
+			class={[
+				'shrink-0 items-center gap-0.5 border-l border-border/50 pl-1.5',
+				tabs.length > 0 ? 'flex' : 'hidden md:flex'
+			]}
+		>
+			{#if onToggleSplit}
+				<button
+					type="button"
+					data-testid="toggle-split-view"
+					class={[
+						'hidden h-7 w-7 shrink-0 place-items-center rounded-md transition-colors md:grid',
+						splitMode
+							? 'bg-primary/15 text-primary hover:bg-primary/20'
+							: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+					]}
+					onclick={onToggleSplit}
+					aria-label={splitMode
+						? t('myaaw.workspace.split_view_off')
+						: t('myaaw.workspace.split_view')}
+					title={splitMode ? t('myaaw.workspace.split_view_off') : t('myaaw.workspace.split_view')}
+					aria-pressed={splitMode}
+				>
+					<Columns2 class="h-3.5 w-3.5" />
+				</button>
+			{/if}
 
-			{#if tabs.length >= 2}
-				<DropdownMenu.Root>
-					<DropdownMenu.Trigger>
-						{#snippet child({ props })}
-							<button
-								{...props}
-								type="button"
-								data-testid="tab-actions-menu"
-								class="grid h-7 w-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-								aria-label={t('myaaw.workspace.tab_actions')}
-								title={t('myaaw.workspace.tab_actions')}
+			{#if tabs.length > 0}
+				<button
+					type="button"
+					data-testid="close-all-tabs"
+					class="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+					onclick={handleCloseAllTabs}
+					aria-label={t('myaaw.workspace.close_all_tabs')}
+					title={t('myaaw.workspace.close_all_tabs')}
+				>
+					<ListX class="h-3.5 w-3.5" />
+				</button>
+
+				{#if tabs.length >= 2}
+					<DropdownMenu.Root>
+						<DropdownMenu.Trigger>
+							{#snippet child({ props })}
+								<button
+									{...props}
+									type="button"
+									data-testid="tab-actions-menu"
+									class="grid h-7 w-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+									aria-label={t('myaaw.workspace.tab_actions')}
+									title={t('myaaw.workspace.tab_actions')}
+								>
+									<ChevronDown class="h-3.5 w-3.5" />
+								</button>
+							{/snippet}
+						</DropdownMenu.Trigger>
+						<DropdownMenu.Content align="end" class="w-44">
+							<DropdownMenu.Item
+								disabled={!activeFileTabId}
+								onclick={() => handleCloseOtherTabs(activeFileTabId)}
 							>
-								<ChevronDown class="h-3.5 w-3.5" />
-							</button>
-						{/snippet}
-					</DropdownMenu.Trigger>
-					<DropdownMenu.Content align="end" class="w-44">
-						<DropdownMenu.Item
-							disabled={!activeFileTabId}
-							onclick={() => handleCloseOtherTabs(activeFileTabId)}
-						>
-							{t('myaaw.workspace.close_other_tabs')}
-						</DropdownMenu.Item>
-						<DropdownMenu.Item onclick={handleCloseAllTabs}>
-							{t('myaaw.workspace.close_all_tabs')}
-						</DropdownMenu.Item>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
+								{t('myaaw.workspace.close_other_tabs')}
+							</DropdownMenu.Item>
+							<DropdownMenu.Item onclick={handleCloseAllTabs}>
+								{t('myaaw.workspace.close_all_tabs')}
+							</DropdownMenu.Item>
+						</DropdownMenu.Content>
+					</DropdownMenu.Root>
+				{/if}
 			{/if}
 		</div>
 	{/if}

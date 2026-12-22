@@ -8,11 +8,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unsafe"
 
 	"myaaw/internal/ports"
 	"myaaw/internal/webuiserver"
@@ -65,6 +67,36 @@ func formatDesktopDeviceName(raw string) string {
 	return webuiserver.SanitizeDeviceName(name)
 }
 
+// runningInMacAppBundle reports whether exePath is launched from inside a
+// packaged macOS .app bundle whose Info.plist already provides iconfile.icns.
+// Passing Icon to Wails inside a bundle calls [NSApp setApplicationIconImage:]
+// at startup, which replaces macOS's native IconServices bundle rendering with
+// a raw bitmap and causes a visible Dock icon shape/size jump on launch.
+func runningInMacAppBundle(goos, exePath string) bool {
+	if goos != "darwin" || exePath == "" {
+		return false
+	}
+	cleaned := filepath.Clean(exePath)
+	marker := string(filepath.Separator) + "Contents" + string(filepath.Separator) + "MacOS" + string(filepath.Separator)
+	idx := strings.LastIndex(cleaned, marker)
+	if idx < 4 || !strings.HasSuffix(cleaned[:idx], ".app") {
+		return false
+	}
+	icnsPath := filepath.Join(cleaned[:idx], "Contents", "Resources", "iconfile.icns")
+	_, err := os.Stat(icnsPath)
+	return err == nil
+}
+
+func desktopAppIcon(goos, exePath string) []byte {
+	if goos != "darwin" {
+		return appIcon
+	}
+	if runningInMacAppBundle(goos, exePath) {
+		return nil
+	}
+	return appIconMacOS
+}
+
 func main() {
 	cleanupStaleUpdateFiles()
 
@@ -85,18 +117,37 @@ func main() {
 	// app and mainWin are populated below before the window opens.
 	var app *application.App
 	var mainWin atomic.Pointer[application.WebviewWindow]
+	var trayToggleItem atomic.Pointer[application.MenuItem]
+	var trayMenuRef atomic.Pointer[application.Menu]
 	var quitting atomic.Bool
+
+	syncTrayToggleLabel := func(visible bool) {
+		item := trayToggleItem.Load()
+		if item == nil {
+			return
+		}
+		if visible {
+			item.SetLabel("Hide Myaaw")
+		} else {
+			item.SetLabel("Open Myaaw")
+		}
+		if menu := trayMenuRef.Load(); menu != nil {
+			menu.Update()
+		}
+	}
 
 	showMainWindow := func() {
 		if w := mainWin.Load(); w != nil {
 			w.Show()
 			w.UnMinimise()
 			w.Focus()
+			syncTrayToggleLabel(true)
 		}
 	}
 	hideMainWindow := func() {
 		if w := mainWin.Load(); w != nil {
 			w.Hide()
+			syncTrayToggleLabel(false)
 		}
 	}
 
@@ -115,12 +166,19 @@ func main() {
 			}
 		},
 	})
+	macChrome := newMacChromeReader(func() unsafe.Pointer {
+		if w := mainWin.Load(); w != nil {
+			return w.NativeWindow()
+		}
+		return nil
+	})
 	handler = withOpenExternal(handler, localOrigin, func(target string) error {
 		if app == nil {
 			return errors.New("desktop app is not ready")
 		}
 		return app.Browser.OpenURL(target)
 	})
+	handler = withMacChrome(handler, localOrigin, macChrome)
 	handler = withDesktopBridge(handler, localOrigin, bridge, hideMainWindow)
 	handler = withDesktopUpdater(handler, localOrigin, updater)
 
@@ -141,10 +199,8 @@ func main() {
 		_ = httpServer.Shutdown(ctx)
 	}()
 
-	iconBytes := appIcon
-	if runtime.GOOS == "darwin" {
-		iconBytes = appIconMacOS
-	}
+	exePath, _ := os.Executable()
+	iconBytes := desktopAppIcon(runtime.GOOS, exePath)
 
 	app = application.New(application.Options{
 		Name:        "Myaaw",
@@ -274,18 +330,36 @@ func main() {
 			hideMainWindow()
 		}
 	})
+	mainWindow.OnWindowEvent(events.Common.WindowShow, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(true)
+	})
+	mainWindow.OnWindowEvent(events.Common.WindowRestore, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(true)
+	})
+	mainWindow.OnWindowEvent(events.Common.WindowFocus, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(true)
+	})
+	mainWindow.OnWindowEvent(events.Common.WindowHide, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(false)
+	})
+	mainWindow.OnWindowEvent(events.Common.WindowMinimise, func(_ *application.WindowEvent) {
+		syncTrayToggleLabel(false)
+	})
 
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
 	tray.SetTooltip("Myaaw")
 
 	trayMenu := app.NewMenu()
-	trayMenu.Add("Open Myaaw").OnClick(func(_ *application.Context) {
-		showMainWindow()
+	toggleItem := trayMenu.Add("Hide Myaaw").OnClick(func(_ *application.Context) {
+		if w := mainWin.Load(); w != nil && w.IsVisible() && !w.IsMinimised() {
+			hideMainWindow()
+		} else {
+			showMainWindow()
+		}
 	})
-	trayMenu.Add("Hide Window").OnClick(func(_ *application.Context) {
-		hideMainWindow()
-	})
+	trayToggleItem.Store(toggleItem)
+	trayMenuRef.Store(trayMenu)
 	trayMenu.Add("Check for Updates...").OnClick(func(_ *application.Context) {
 		openDesktopModal("open-updates")
 	})
