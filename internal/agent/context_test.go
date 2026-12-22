@@ -252,3 +252,38 @@ func TestSystemPromptDeliveryInstruction(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemPromptRuntimeIdentity(t *testing.T) {
+	homeDir := t.TempDir()
+	builder := &SystemPromptBuilder{channelName: "api", homeDir: homeDir}
+
+	nativePrompt := builder.BuildForRuntime(false, "", "")
+	for _, want := range []string{
+		"Platform: Myaaw",
+		"Engine: Myaaw (native)",
+	} {
+		if !strings.Contains(nativePrompt, want) {
+			t.Errorf("native prompt missing %q\n\n%s", want, nativePrompt)
+		}
+	}
+	if strings.Contains(nativePrompt, "external agent runtime hosted on top of Myaaw") {
+		t.Errorf("native prompt should not claim to be an external runtime")
+	}
+
+	extPrompt := builder.BuildForRuntime(true, "Codex", "/tmp/proj")
+	for _, want := range []string{
+		"Platform: Myaaw",
+		"Engine: Codex (external runtime running on top of Myaaw)",
+		"You are running as an external agent runtime hosted on top of Myaaw.",
+		"Working directory: /tmp/proj",
+	} {
+		if !strings.Contains(extPrompt, want) {
+			t.Errorf("external prompt missing %q\n\n%s", want, extPrompt)
+		}
+	}
+
+	extUnlabeled := builder.BuildForRuntime(true, "", "")
+	if !strings.Contains(extUnlabeled, "Engine: External runtime running on top of Myaaw") {
+		t.Errorf("unlabeled external prompt missing fallback engine line\n\n%s", extUnlabeled)
+	}
+}

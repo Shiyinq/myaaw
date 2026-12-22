@@ -125,16 +125,23 @@ func (b *SystemPromptBuilder) BuildForRuntime(isExternal bool, runtimeLabel, wor
 
 	// 3. Runtime
 	sb.WriteString("## Runtime\n")
+	sb.WriteString("Platform: Myaaw\n")
+	if isExternal {
+		if label := strings.TrimSpace(runtimeLabel); label != "" {
+			fmt.Fprintf(&sb, "Engine: %s (external runtime running on top of Myaaw)\n", label)
+		} else {
+			sb.WriteString("Engine: External runtime running on top of Myaaw\n")
+		}
+	} else {
+		sb.WriteString("Engine: Myaaw (native)\n")
+	}
 	fmt.Fprintf(&sb, "OS: %s\n", runtime.GOOS)
 	fmt.Fprintf(&sb, "Arch: %s\n", runtime.GOARCH)
 	if isExternal {
-		if strings.TrimSpace(runtimeLabel) != "" {
-			fmt.Fprintf(&sb, "Engine: %s (hosted inside Myaaw)\n", strings.TrimSpace(runtimeLabel))
-		}
 		if strings.TrimSpace(workingDir) != "" {
 			fmt.Fprintf(&sb, "Working directory: %s\n", strings.TrimSpace(workingDir))
 		}
-		sb.WriteString("Use your own built-in file, search, and shell tools for coding and filesystem operations. Myaaw ecosystem capabilities (such as kanban, cron, a2a_contact, extra_messages, and custom tools) are exposed via the attached Myaaw MCP server when enabled.\n")
+		sb.WriteString("You are running as an external agent runtime hosted on top of Myaaw. Use your own built-in file, search, and shell tools for coding and filesystem operations. Myaaw ecosystem capabilities (such as kanban, teams, cron, a2a_contact, extra_messages, and custom tools) are exposed via the attached Myaaw MCP server when enabled.\n")
 	}
 	sb.WriteString("\n")
 
