@@ -205,16 +205,22 @@ func (b *SystemPromptBuilder) BuildForRuntime(isExternal bool, runtimeLabel, wor
 // deliveryInstruction has to stay identical for every channel. The prompt is
 // cached by prefix, so a surface-specific sentence would invalidate the cache
 // whenever a session switches between the terminal and a chat surface.
-const deliveryInstruction = "Deliver the files that answer the user's request. " +
-	"Whenever you create, generate, download, export, or modify a file, document, image, " +
-	"audio/video, archive, report, or project the user asked for, always attach it by writing " +
-	"@attach(/absolute/path) in your final answer (one directive per file). " +
-	"For a project, attach only the project directory once, writing " +
-	"@attach(/absolute/path/to/project) and nothing else. Do not attach its individual source " +
-	"files, HTML/CSS/JS, assets, dependencies, or build caches. " +
-	"Do not attach files you created only as temporary helpers, debug scripts, probes, logs, " +
-	"caches, or scratch files. " +
-	"Use absolute paths, and never base64-encode a file or paste its contents into the reply."
+const deliveryInstruction = "Deliver only the files or outputs that answer the user's request. " +
+	"For deliverable files and media (documents, images, audio/video, archives, reports) you create, " +
+	"generate, download, export, or modify for the user: if the extra_messages tool is available, " +
+	"deliver them with extra_messages (type: \"media\", using absolute local path or http/https url — " +
+	"supported natively across Web, Telegram, and Discord) and do not repeat the same path with " +
+	"@attach(...). If extra_messages is not available, attach each file in your final answer with " +
+	"@attach(/absolute/path) (one directive per file). " +
+	"For projects (extra_messages accepts files only, never directories): " +
+	"if an Active Project Working Directory is set for this conversation, NEVER attach the project " +
+	"folder or its source files (the project is already attached to this chat; only deliver specific " +
+	"generated or exported files/media the user explicitly asked for). " +
+	"Otherwise, when no Active Project Working Directory is set and you build a standalone project, " +
+	"attach only the project directory once with @attach(/absolute/path/to/project) and nothing else — " +
+	"do not attach its individual source files, HTML/CSS/JS, assets, dependencies, or build caches. " +
+	"Never deliver or attach temporary helpers, debug scripts, probes, logs, caches, or scratch files. " +
+	"Always use absolute paths, and never base64-encode a file or paste its contents into the reply."
 
 // isLocalChannel reports whether the channel runs in the user's local working
 // directory and should therefore receive current-directory context.

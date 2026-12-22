@@ -226,3 +226,29 @@ func TestLocalChannelDetection(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemPromptDeliveryInstruction(t *testing.T) {
+	homeDir := t.TempDir()
+	apiPrompt := (&SystemPromptBuilder{channelName: "api", homeDir: homeDir}).Build()
+	tgPrompt := (&SystemPromptBuilder{channelName: "telegram", homeDir: homeDir}).Build()
+	dcPrompt := (&SystemPromptBuilder{channelName: "discord", homeDir: homeDir}).Build()
+
+	// Delivery instruction must stay identical across channels to preserve
+	// prompt prefix caching.
+	if apiPrompt != tgPrompt || apiPrompt != dcPrompt {
+		t.Fatalf("expected identical prompts across api/telegram/discord")
+	}
+
+	required := []string{
+		"## File & project delivery",
+		"if the extra_messages tool is available",
+		"@attach(/absolute/path)",
+		"if an Active Project Working Directory is set for this conversation, NEVER attach the project folder",
+		"@attach(/absolute/path/to/project)",
+	}
+	for _, want := range required {
+		if !strings.Contains(apiPrompt, want) {
+			t.Errorf("delivery instruction missing %q\n\n%s", want, apiPrompt)
+		}
+	}
+}
