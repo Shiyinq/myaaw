@@ -9,6 +9,8 @@
 		RELEASES_URL,
 		detectVisitorOS,
 		primaryDesktopDownload,
+		resolveLatestDesktopDownloads,
+		type DesktopDownload,
 		type DesktopPlatformId
 	} from '$lib/landing/sections';
 
@@ -22,12 +24,20 @@
 	const { t } = useTranslation();
 
 	let detectedOS = $state<DesktopPlatformId>('macos');
+	let downloads = $state<readonly DesktopDownload[]>(DESKTOP_DOWNLOADS);
 	let open = $state(false);
 
-	const primaryItem = $derived(primaryDesktopDownload(detectedOS));
+	const primaryItem = $derived(primaryDesktopDownload(detectedOS, downloads));
 
 	onMount(() => {
 		detectedOS = detectVisitorOS();
+		let cancelled = false;
+		void resolveLatestDesktopDownloads().then((resolved) => {
+			if (!cancelled) downloads = resolved;
+		});
+		return () => {
+			cancelled = true;
+		};
 	});
 </script>
 
@@ -101,7 +111,7 @@
 		</DropdownMenu.Label>
 
 		<div class="space-y-0.5">
-			{#each DESKTOP_DOWNLOADS as item (item.id)}
+			{#each downloads as item (item.id)}
 				{@const isDetected = item.id === primaryItem.id}
 				<DropdownMenu.Item class="p-0 focus:bg-transparent">
 					{#snippet child({ props })}

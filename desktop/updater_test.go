@@ -998,3 +998,183 @@ func TestHandleCLILogSegmentStructuredProgress(t *testing.T) {
 		t.Fatalf("expected 3 clean log lines (no MYAAW_PROGRESS lines), got %v", snap.Logs)
 	}
 }
+
+func TestFindDesktopReleaseAsset(t *testing.T) {
+	versionedAssets := []updaterReleaseAsset{
+		{Name: "Myaaw-v2026.12.23-darwin-arm64.dmg", Size: 100},
+		{Name: "Myaaw-v2026.12.23-windows-amd64-setup.exe", Size: 200},
+		{Name: "Myaaw-v2026.12.23-windows-amd64.exe", Size: 300},
+		{Name: "Myaaw-v2026.12.23-linux-amd64.deb", Size: 400},
+		{Name: "Myaaw-webui-v2026.12.23.tar.gz", Size: 500},
+		{Name: "SHA256SUMS", Size: 50},
+	}
+
+	tests := []struct {
+		name       string
+		assets     []updaterReleaseAsset
+		tag        string
+		legacyName string
+		wantName   string
+	}{
+		{
+			name:       "versioned macOS dmg",
+			assets:     versionedAssets,
+			tag:        "v2026.12.23",
+			legacyName: "Myaaw-darwin-arm64.dmg",
+			wantName:   "Myaaw-v2026.12.23-darwin-arm64.dmg",
+		},
+		{
+			name:       "versioned Windows NSIS setup",
+			assets:     versionedAssets,
+			tag:        "v2026.12.23",
+			legacyName: "Myaaw-windows-amd64-setup.exe",
+			wantName:   "Myaaw-v2026.12.23-windows-amd64-setup.exe",
+		},
+		{
+			name:       "versioned Windows portable does not match setup",
+			assets:     versionedAssets,
+			tag:        "v2026.12.23",
+			legacyName: "Myaaw-windows-amd64.exe",
+			wantName:   "Myaaw-v2026.12.23-windows-amd64.exe",
+		},
+		{
+			name:       "versioned Linux deb",
+			assets:     versionedAssets,
+			tag:        "v2026.12.23",
+			legacyName: "Myaaw-linux-amd64.deb",
+			wantName:   "Myaaw-v2026.12.23-linux-amd64.deb",
+		},
+		{
+			name: "legacy unversioned fallback",
+			assets: []updaterReleaseAsset{
+				{Name: "Myaaw-darwin-arm64.dmg", Size: 100},
+			},
+			tag:        "v2026.12.22",
+			legacyName: "Myaaw-darwin-arm64.dmg",
+			wantName:   "Myaaw-darwin-arm64.dmg",
+		},
+		{
+			name: "prefers versioned when both exist",
+			assets: []updaterReleaseAsset{
+				{Name: "Myaaw-darwin-arm64.dmg", Size: 100},
+				{Name: "Myaaw-v2026.12.23-darwin-arm64.dmg", Size: 101},
+			},
+			tag:        "v2026.12.23",
+			legacyName: "Myaaw-darwin-arm64.dmg",
+			wantName:   "Myaaw-v2026.12.23-darwin-arm64.dmg",
+		},
+		{
+			name:       "missing asset returns nil",
+			assets:     versionedAssets,
+			tag:        "v2026.12.23",
+			legacyName: "Myaaw-darwin-amd64.dmg",
+			wantName:   "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := findDesktopReleaseAsset(tc.assets, tc.tag, tc.legacyName)
+			if tc.wantName == "" {
+				if got != nil {
+					t.Fatalf("got %q, want nil", got.Name)
+				}
+				return
+			}
+			if got == nil || got.Name != tc.wantName {
+				var gotName string
+				if got != nil {
+					gotName = got.Name
+				}
+				t.Fatalf("got %q, want %q", gotName, tc.wantName)
+			}
+		})
+	}
+}
+
+func TestDesktopUpdaterCheckAndApplyVersionedAsset(t *testing.T) {
+	const origin = "http://127.0.0.1:16370"
+	const legacyName = "Myaaw-darwin-arm64.dmg"
+	const versionedName = "Myaaw-v2026.12.23-darwin-arm64.dmg"
+	assetPayload := []byte("versioned-dmg-payload")
+	sum := sha256.Sum256(assetPayload)
+	sumHex := hex.EncodeToString(sum[:])
+
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/releases/latest":
+			rel := updaterGithubRelease{
+				TagName: "v2026.12.23",
+				HTMLURL: "https://github.com/Shiyinq/myaaw/releases/tag/v2026.12.23",
+				Assets: []updaterReleaseAsset{
+					{Name: versionedName, Size: int64(len(assetPayload)), BrowserDownloadURL: "https://mock-release.test/asset"},
+					{Name: "SHA256SUMS", BrowserDownloadURL: "https://mock-release.test/sums"},
+				},
+			}
+			body, _ := json.Marshal(rel)
+			return mockHTTPResponse(http.StatusOK, body, nil), nil
+		case "/sums":
+			return mockHTTPResponse(http.StatusOK, []byte(fmt.Sprintf("%s  %s\n", sumHex, versionedName)), nil), nil
+		case "/asset":
+			return mockHTTPResponse(http.StatusOK, assetPayload, nil), nil
+		default:
+			return mockHTTPResponse(http.StatusNotFound, nil, nil), nil
+		}
+	})
+
+	var installedAssetName string
+	var quitCalled atomic.Bool
+	u := newDesktopUpdater(desktopUpdaterOptions{
+		Version:       "v2026.12.22",
+		ReleaseAPIURL: "https://mock-release.test/releases/latest",
+		QuitFunc:      func() { quitCalled.Store(true) },
+	})
+	u.httpTransport = transport
+	u.restartDelay = 10 * time.Millisecond
+	u.platformCapFn = func() (bool, string) { return true, "" }
+	u.assetNameFn = func() string { return legacyName }
+	u.installDesktopFn = func(_ context.Context, _ string, name string) error {
+		installedAssetName = name
+		return nil
+	}
+
+	h := withDesktopUpdater(http.NotFoundHandler(), origin, u)
+
+	// 1. Check resolves the versioned filename and size.
+	checkReq := httptest.NewRequest(http.MethodGet, desktopUpdateCheckPath, nil)
+	checkRec := httptest.NewRecorder()
+	h.ServeHTTP(checkRec, checkReq)
+	if checkRec.Code != http.StatusOK {
+		t.Fatalf("check status = %d, want 200", checkRec.Code)
+	}
+	var checkResp desktopUpdateCheckResponse
+	if err := json.Unmarshal(checkRec.Body.Bytes(), &checkResp); err != nil {
+		t.Fatalf("decode check response: %v", err)
+	}
+	if checkResp.DesktopAssetName != versionedName || checkResp.DesktopAssetSize != int64(len(assetPayload)) || !checkResp.CanSelfUpdate {
+		t.Fatalf("unexpected check response: %+v", checkResp)
+	}
+
+	// 2. Apply downloads, verifies SHA256SUMS using the versioned name, and installs.
+	applyReq := httptest.NewRequest(http.MethodPost, desktopUpdateApplyPath, strings.NewReader(`{"updateDesktop":true}`))
+	applyReq.Header.Set("Origin", origin)
+	applyReq.Header.Set("Content-Type", "application/json")
+	applyRec := httptest.NewRecorder()
+	h.ServeHTTP(applyRec, applyReq)
+	if applyRec.Code != http.StatusAccepted {
+		t.Fatalf("apply status = %d, want 202", applyRec.Code)
+	}
+
+	final := waitForUpdaterCondition(t, u, 5*time.Second, func(s desktopUpdateStatus) bool {
+		return (s.Phase == "restarting" && quitCalled.Load()) || s.Phase == "error"
+	})
+	if final.Phase != "restarting" {
+		t.Fatalf("apply phase = %q (err=%q), want restarting", final.Phase, final.Error)
+	}
+	if installedAssetName != versionedName {
+		t.Fatalf("installDesktopFn assetName = %q, want %q", installedAssetName, versionedName)
+	}
+	if !quitCalled.Load() {
+		t.Fatal("expected QuitFunc to be called after successful versioned install")
+	}
+}

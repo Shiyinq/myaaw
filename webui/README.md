@@ -73,10 +73,10 @@ Prefer a dedicated desktop window with system tray and zero CORS setup for
 remote servers? Download the installer from
 [GitHub Releases](https://github.com/Shiyinq/myaaw/releases/latest):
 
-- **macOS (Apple Silicon):** [`Myaaw-darwin-arm64.dmg`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-darwin-arm64.dmg)
-- **Windows (x64 Installer):** [`Myaaw-windows-amd64-setup.exe`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-windows-amd64-setup.exe)
-- **Windows (x64 Portable):** [`Myaaw-windows-amd64.exe`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-windows-amd64.exe)
-- **Linux (Ubuntu / Debian):** [`Myaaw-linux-amd64.deb`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-linux-amd64.deb)
+- **macOS (Apple Silicon):** [`Myaaw-<version>-darwin-arm64.dmg`](https://github.com/Shiyinq/myaaw/releases/latest)
+- **Windows (x64 Installer):** [`Myaaw-<version>-windows-amd64-setup.exe`](https://github.com/Shiyinq/myaaw/releases/latest)
+- **Windows (x64 Portable):** [`Myaaw-<version>-windows-amd64.exe`](https://github.com/Shiyinq/myaaw/releases/latest)
+- **Linux (Ubuntu / Debian):** [`Myaaw-<version>-linux-amd64.deb`](https://github.com/Shiyinq/myaaw/releases/latest)
 
 See [Desktop App Guide](../docs/ui/desktop.md) for installation details,
 remote connections, and troubleshooting.

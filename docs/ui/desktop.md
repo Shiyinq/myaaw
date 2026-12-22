@@ -55,7 +55,7 @@ Download the installer for your operating system from the [GitHub Releases](http
 
 ### macOS (Apple Silicon — `arm64`)
 
-1. Download **`Myaaw-darwin-arm64.dmg`**.
+1. Download **`Myaaw-<version>-darwin-arm64.dmg`**.
 2. Open the `.dmg` and drag **`Myaaw.app`** into **Applications**.
 3. Launch **Myaaw** from Applications or Spotlight.
 
@@ -72,8 +72,8 @@ Download the installer for your operating system from the [GitHub Releases](http
 
 Two options are provided on each release:
 
-- **Installer (recommended):** Download and run **`Myaaw-windows-amd64-setup.exe`**. Installs per-user into `%LOCALAPPDATA%\Programs\Myaaw` (no administrator privileges required), adds Start Menu and Desktop shortcuts, and registers a standard uninstaller.
-- **Portable:** Download and run **`Myaaw-windows-amd64.exe`** directly from any folder.
+- **Installer (recommended):** Download and run **`Myaaw-<version>-windows-amd64-setup.exe`**. Installs per-user into `%LOCALAPPDATA%\Programs\Myaaw` (no administrator privileges required), adds Start Menu and Desktop shortcuts, and registers a standard uninstaller.
+- **Portable:** Download and run **`Myaaw-<version>-windows-amd64.exe`** directly from any folder.
 
 **Requirements & Notes:**
 
@@ -82,11 +82,11 @@ Two options are provided on each release:
 
 ### Linux (Ubuntu 22.04 / 24.04+ — `amd64`)
 
-1. Download **`Myaaw-linux-amd64.deb`**.
+1. Download **`Myaaw-<version>-linux-amd64.deb`**.
 2. Install with `apt` so runtime GTK and WebKitGTK libraries (`libgtk-3-0` / `libgtk-3-0t64`, `libwebkit2gtk-4.1-0`) are resolved automatically:
    ```bash
    sudo apt update
-   sudo apt install ./Myaaw-linux-amd64.deb
+   sudo apt install ./Myaaw-<version>-linux-amd64.deb
    ```
 3. Launch **Myaaw** from your application launcher or by running `myaaw-desktop`.
 
@@ -150,9 +150,9 @@ make desktop-dmg
 
 Platform packaging scripts can also be invoked directly after `make webui-build desktop-sync`:
 
-- **macOS:** `bash desktop/scripts/package-macos.sh [--dmg]` → `bin/Myaaw.app` and `bin/Myaaw-darwin-<arch>.dmg`
-- **Linux:** `bash desktop/scripts/package-linux.sh` → `bin/Myaaw-linux-amd64.deb`
-- **Windows:** `pwsh -File desktop/scripts/package-windows.ps1` → `bin/Myaaw-windows-amd64.exe` and `bin/Myaaw-windows-amd64-setup.exe`
+- **macOS:** `bash desktop/scripts/package-macos.sh [--dmg]` → `bin/Myaaw.app` and `bin/Myaaw-<version>-darwin-<arch>.dmg`
+- **Linux:** `bash desktop/scripts/package-linux.sh` → `bin/Myaaw-<version>-linux-amd64.deb`
+- **Windows:** `pwsh -File desktop/scripts/package-windows.ps1` → `bin/Myaaw-<version>-windows-amd64.exe` and `bin/Myaaw-<version>-windows-amd64-setup.exe`
 
 ---
 

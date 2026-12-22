@@ -321,12 +321,12 @@ If you just want to use Myaaw without worrying about code, use our interactive i
 
 Prefer a native desktop window? Download **Myaaw Desktop** directly from [GitHub Releases](https://github.com/Shiyinq/myaaw/releases/latest) — it includes the full dashboard UI, system tray, single-instance focus, and connects to either a local (`127.0.0.1:16369`) or remote control plane (Tailscale, Cloudflare Tunnel, ngrok, SSH) with no CORS setup.
 
-| Platform | Download | Install |
+| Platform | Release Asset | Install |
 | :--- | :--- | :--- |
-| **macOS (Apple Silicon)** | [`Myaaw-darwin-arm64.dmg`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-darwin-arm64.dmg) | Open the `.dmg` and drag **Myaaw** into **Applications**. On first launch (unsigned/ad-hoc build), open **System Settings → Privacy & Security → Open Anyway** or run `xattr -cr /Applications/Myaaw.app`. |
-| **Windows (x64 Installer)** | [`Myaaw-windows-amd64-setup.exe`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-windows-amd64-setup.exe) | Recommended per-user NSIS installer (Start Menu + Desktop shortcut, no admin required). |
-| **Windows (x64 Portable)** | [`Myaaw-windows-amd64.exe`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-windows-amd64.exe) | Standalone portable executable — double-click to run with no installation. |
-| **Linux (Ubuntu / Debian)** | [`Myaaw-linux-amd64.deb`](https://github.com/Shiyinq/myaaw/releases/latest/download/Myaaw-linux-amd64.deb) | Install with `sudo apt install ./Myaaw-linux-amd64.deb` and launch **Myaaw** (`myaaw-desktop`). |
+| **macOS (Apple Silicon)** | [`Myaaw-<version>-darwin-arm64.dmg`](https://github.com/Shiyinq/myaaw/releases/latest) | Open the `.dmg` and drag **Myaaw** into **Applications**. On first launch (unsigned/ad-hoc build), open **System Settings → Privacy & Security → Open Anyway** or run `xattr -cr /Applications/Myaaw.app`. |
+| **Windows (x64 Installer)** | [`Myaaw-<version>-windows-amd64-setup.exe`](https://github.com/Shiyinq/myaaw/releases/latest) | Recommended per-user NSIS installer (Start Menu + Desktop shortcut, no admin required). |
+| **Windows (x64 Portable)** | [`Myaaw-<version>-windows-amd64.exe`](https://github.com/Shiyinq/myaaw/releases/latest) | Standalone portable executable — double-click to run with no installation. |
+| **Linux (Ubuntu / Debian)** | [`Myaaw-<version>-linux-amd64.deb`](https://github.com/Shiyinq/myaaw/releases/latest) | Install with `sudo apt install ./Myaaw-<version>-linux-amd64.deb` and launch **Myaaw** (`myaaw-desktop`). |
 
 See the [Desktop App Guide](docs/ui/desktop.md) for remote setup, architecture, troubleshooting, and building from source.
 
