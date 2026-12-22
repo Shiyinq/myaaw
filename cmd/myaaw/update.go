@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -137,20 +138,96 @@ func getBinaryNameForPlatform() string {
 	return name
 }
 
+const (
+	desktopProgressEnv    = "MYAAW_DESKTOP_UPDATER"
+	desktopProgressPrefix = "MYAAW_PROGRESS "
+)
+
 type progressWriter struct {
-	Total      int64
-	Downloaded int64
+	Total       int64
+	Downloaded  int64
+	Out         io.Writer
+	DesktopMode bool
+
+	lastPercent int
+	lastBytes   int64
+	lastEmit    time.Time
+	emittedDone bool
+}
+
+func newProgressWriter(total int64) *progressWriter {
+	return &progressWriter{
+		Total:       total,
+		Out:         os.Stdout,
+		DesktopMode: os.Getenv(desktopProgressEnv) == "1",
+		lastPercent: -1,
+	}
+}
+
+func (pw *progressWriter) writer() io.Writer {
+	if pw.Out != nil {
+		return pw.Out
+	}
+	return os.Stdout
 }
 
 func (pw *progressWriter) Write(p []byte) (int, error) {
 	pw.Downloaded += int64(len(p))
+	now := time.Now()
+
+	if pw.DesktopMode {
+		done := pw.Total > 0 && pw.Downloaded >= pw.Total
+		shouldEmit := pw.lastPercent == -1 ||
+			done ||
+			now.Sub(pw.lastEmit) >= 100*time.Millisecond ||
+			pw.Downloaded-pw.lastBytes >= 128*1024
+		if shouldEmit {
+			fmt.Fprintf(pw.writer(), "%s%d %d\n", desktopProgressPrefix, pw.Downloaded, pw.Total)
+			pw.lastPercent = 0
+			pw.lastBytes = pw.Downloaded
+			pw.lastEmit = now
+			if done {
+				pw.emittedDone = true
+			}
+		}
+		return len(p), nil
+	}
+
 	if pw.Total > 0 {
-		percent := float64(pw.Downloaded) / float64(pw.Total) * 100
-		fmt.Printf("\r%s %.0f%%", theme.RenderSecondary("Downloading..."), percent)
-	} else {
-		fmt.Printf("\r%s %d bytes", theme.RenderSecondary("Downloading..."), pw.Downloaded)
+		pct := int(math.Round(float64(pw.Downloaded) / float64(pw.Total) * 100))
+		if pct < 0 {
+			pct = 0
+		} else if pct > 100 {
+			pct = 100
+		}
+		if pct != pw.lastPercent {
+			fmt.Fprintf(pw.writer(), "\r%s %d%%", theme.RenderSecondary("Downloading..."), pct)
+			pw.lastPercent = pct
+			pw.lastBytes = pw.Downloaded
+			pw.lastEmit = now
+		}
+	} else if pw.lastPercent == -1 || pw.Downloaded-pw.lastBytes >= 256*1024 || now.Sub(pw.lastEmit) >= 200*time.Millisecond {
+		fmt.Fprintf(pw.writer(), "\r%s %d bytes", theme.RenderSecondary("Downloading..."), pw.Downloaded)
+		pw.lastPercent = 0
+		pw.lastBytes = pw.Downloaded
+		pw.lastEmit = now
 	}
 	return len(p), nil
+}
+
+func (pw *progressWriter) Finish() {
+	if pw.Downloaded == 0 {
+		return
+	}
+	if pw.DesktopMode {
+		if !pw.emittedDone || pw.Downloaded != pw.lastBytes {
+			fmt.Fprintf(pw.writer(), "%s%d %d\n", desktopProgressPrefix, pw.Downloaded, pw.Total)
+			pw.lastBytes = pw.Downloaded
+			pw.emittedDone = true
+		}
+		return
+	}
+	fmt.Fprintln(pw.writer())
 }
 
 func performUpdate(url string) error {
@@ -192,7 +269,11 @@ func performUpdate(url string) error {
 
 	// 1. Download to temporary file
 	tempFile := exe + ".tmp"
-	fmt.Print(theme.RenderSecondary("Downloading..."))
+	if os.Getenv(desktopProgressEnv) == "1" {
+		fmt.Println(theme.RenderSecondary("Downloading CLI binary..."))
+	} else {
+		fmt.Print(theme.RenderSecondary("Downloading..."))
+	}
 
 	resp, err := http.Get(url)
 	if err != nil {
@@ -210,12 +291,12 @@ func performUpdate(url string) error {
 	}
 	defer out.Close()
 
-	pw := &progressWriter{Total: resp.ContentLength}
+	pw := newProgressWriter(resp.ContentLength)
 	_, err = io.Copy(out, io.TeeReader(resp.Body, pw))
 	if err != nil {
 		return err
 	}
-	fmt.Println() // Newline after progress bar
+	pw.Finish()
 	fmt.Println(theme.RenderSuccess("Download Done."))
 
 	// 2. Make it executable
@@ -240,6 +321,7 @@ func performUpdate(url string) error {
 	}
 
 	fmt.Println(theme.RenderSuccess("Binary replaced successfully."))
+	markUpgradeRestartPending()
 
 	// 5. Re-sign with the local stable identity so macOS keeps the TCC grants
 	// (Screen Recording, Accessibility, Automation) across updates.

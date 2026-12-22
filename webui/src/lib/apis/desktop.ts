@@ -58,6 +58,7 @@ export interface DesktopUpdateStatus {
 	error: string;
 	bytesDownloaded: number;
 	bytesTotal: number;
+	progressPercent?: number | null;
 	logs: string[];
 	cliUpgraded: boolean;
 	desktopUpdated: boolean;
@@ -108,6 +109,10 @@ function normalizeStatus(raw: Partial<DesktopUpdateStatus>): DesktopUpdateStatus
 				: 0,
 		bytesTotal:
 			typeof raw.bytesTotal === 'number' && Number.isFinite(raw.bytesTotal) ? raw.bytesTotal : 0,
+		progressPercent:
+			typeof raw.progressPercent === 'number' && Number.isFinite(raw.progressPercent)
+				? raw.progressPercent
+				: null,
 		logs: Array.isArray(raw.logs) ? raw.logs.filter((line) => typeof line === 'string') : [],
 		cliUpgraded: Boolean(raw.cliUpgraded),
 		desktopUpdated: Boolean(raw.desktopUpdated)

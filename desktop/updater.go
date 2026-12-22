@@ -40,6 +40,9 @@ const (
 	maxApplyRequestBytes     = 16 << 10
 	localCLICheckTimeout     = 15 * time.Second
 	localCLIUpgradeTimeout   = 5 * time.Minute
+	maxCLISegmentBytes       = 64 * 1024
+	desktopProgressEnv       = "MYAAW_DESKTOP_UPDATER"
+	desktopProgressPrefix    = "MYAAW_PROGRESS "
 	releaseFetchTimeout      = 30 * time.Second
 	assetDownloadTimeout     = 15 * time.Minute
 	defaultRestartFlushDelay = 400 * time.Millisecond
@@ -114,6 +117,7 @@ type desktopUpdateStatus struct {
 	Error           string   `json:"error"`
 	BytesDownloaded int64    `json:"bytesDownloaded"`
 	BytesTotal      int64    `json:"bytesTotal"`
+	ProgressPercent *int     `json:"progressPercent,omitempty"`
 	Logs            []string `json:"logs"`
 	CLIUpgraded     bool     `json:"cliUpgraded"`
 	DesktopUpdated  bool     `json:"desktopUpdated"`
@@ -218,6 +222,10 @@ func trimShortCommit(raw string) string {
 
 func cloneStatus(s desktopUpdateStatus) desktopUpdateStatus {
 	out := s
+	if s.ProgressPercent != nil {
+		p := *s.ProgressPercent
+		out.ProgressPercent = &p
+	}
 	if len(s.Logs) == 0 {
 		out.Logs = []string{}
 	} else {
@@ -266,12 +274,53 @@ func (u *desktopUpdater) updateDownloadProgress(downloaded, total int64, force b
 	if total > 0 {
 		u.status.BytesTotal = total
 	}
+	u.status.ProgressPercent = nil
 	now := time.Now()
 	if !force && now.Sub(u.lastEmit) < 100*time.Millisecond && downloaded-u.lastBytes < 64*1024 {
 		return
 	}
 	u.lastEmit = now
 	u.lastBytes = downloaded
+	u.broadcastLocked()
+}
+
+func (u *desktopUpdater) updateProgressPercent(pct int, force bool) {
+	if pct < 0 {
+		pct = 0
+	} else if pct > 100 {
+		pct = 100
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	prev := -1
+	if u.status.ProgressPercent != nil {
+		prev = *u.status.ProgressPercent
+	}
+	u.status.BytesDownloaded = 0
+	u.status.BytesTotal = 0
+	p := pct
+	u.status.ProgressPercent = &p
+	now := time.Now()
+	if !force && pct == prev {
+		return
+	}
+	if !force && prev != -1 && now.Sub(u.lastEmit) < 100*time.Millisecond {
+		return
+	}
+	u.lastEmit = now
+	u.broadcastLocked()
+}
+
+func (u *desktopUpdater) resetDownloadProgress(message string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.status.BytesDownloaded = 0
+	u.status.BytesTotal = 0
+	u.status.ProgressPercent = nil
+	u.lastBytes = 0
+	if message != "" {
+		u.status.Message = message
+	}
 	u.broadcastLocked()
 }
 
@@ -698,6 +747,7 @@ func (u *desktopUpdater) runApplyJob(req desktopUpdateApplyRequest) {
 		s.Message = fmt.Sprintf("Downloading %s...", assetName)
 		s.BytesDownloaded = 0
 		s.BytesTotal = desktopAsset.Size
+		s.ProgressPercent = nil
 	})
 
 	downloadedPath, actualSHA, err := u.downloadAssetToTemp(ctx, desktopAsset.BrowserDownloadURL, assetName, desktopAsset.Size)
@@ -807,20 +857,24 @@ func (u *desktopUpdater) upgradeLocalCLI(parent context.Context, cliPath string)
 	u.updateStatus(func(s *desktopUpdateStatus) {
 		s.Phase = "upgrading_cli"
 		s.Message = "Upgrading local myaaw CLI & services..."
+		s.BytesDownloaded = 0
+		s.BytesTotal = 0
+		s.ProgressPercent = nil
 	})
 
 	ctx, cancel := context.WithTimeout(parent, localCLIUpgradeTimeout)
 	defer cancel()
 
 	if u.runCLIUpgradeFn != nil {
-		if err := u.runCLIUpgradeFn(ctx, cliPath, u.appendLog); err != nil {
+		if err := u.runCLIUpgradeFn(ctx, cliPath, u.handleCLILogSegment); err != nil {
 			return false, fmt.Errorf("local CLI upgrade failed: %w", err)
 		}
+		u.resetDownloadProgress("")
 		return true, nil
 	}
 
 	cmd := exec.CommandContext(ctx, cliPath, "upgrade")
-	cmd.Env = append(os.Environ(), "NO_COLOR=1")
+	cmd.Env = append(os.Environ(), "NO_COLOR=1", desktopProgressEnv+"=1")
 
 	pr, pw := io.Pipe()
 	cmd.Stdout = pw
@@ -835,11 +889,7 @@ func (u *desktopUpdater) upgradeLocalCLI(parent context.Context, cliPath string)
 	doneReading := make(chan struct{})
 	go func() {
 		defer close(doneReading)
-		scanner := bufio.NewScanner(pr)
-		scanner.Buffer(make([]byte, 0, 16*1024), 256*1024)
-		for scanner.Scan() {
-			u.appendLog(scanner.Text())
-		}
+		consumeCLIOutput(pr, u.handleCLILogSegment)
 	}()
 
 	waitErr := cmd.Wait()
@@ -850,7 +900,122 @@ func (u *desktopUpdater) upgradeLocalCLI(parent context.Context, cliPath string)
 	if waitErr != nil {
 		return false, fmt.Errorf("local CLI upgrade failed: %w", waitErr)
 	}
+	u.resetDownloadProgress("")
 	return true, nil
+}
+
+// consumeCLIOutput drains r until EOF, splitting on both '\r' and '\n'.
+// Unlike bufio.Scanner, oversized segments never abort reading so an
+// unbuffered io.Pipe attached to a subprocess can never deadlock even if an
+// older CLI emits carriage-return progress updates without newlines.
+func consumeCLIOutput(r io.Reader, onSegment func(string)) {
+	buf := make([]byte, 8*1024)
+	var seg []byte
+	overflowed := false
+
+	flush := func() {
+		if len(seg) > 0 && !overflowed {
+			onSegment(string(seg))
+		}
+		seg = seg[:0]
+		overflowed = false
+	}
+
+	for {
+		n, err := r.Read(buf)
+		for i := 0; i < n; i++ {
+			b := buf[i]
+			if b == '\r' || b == '\n' {
+				flush()
+				continue
+			}
+			if !overflowed {
+				if len(seg) < maxCLISegmentBytes {
+					seg = append(seg, b)
+				} else {
+					overflowed = true
+					seg = seg[:0]
+				}
+			}
+		}
+		if err != nil {
+			flush()
+			return
+		}
+	}
+}
+
+func parseStructuredCLIProgress(clean string) (downloaded, total int64, ok bool) {
+	if !strings.HasPrefix(clean, desktopProgressPrefix) {
+		return 0, 0, false
+	}
+	fields := strings.Fields(strings.TrimPrefix(clean, desktopProgressPrefix))
+	if len(fields) != 2 {
+		return 0, 0, false
+	}
+	dl, err1 := strconv.ParseInt(fields[0], 10, 64)
+	tot, err2 := strconv.ParseInt(fields[1], 10, 64)
+	if err1 != nil || err2 != nil || dl < 0 || tot < 0 {
+		return 0, 0, false
+	}
+	return dl, tot, true
+}
+
+func parseLegacyCLIProgress(clean string) (percent int, hasPercent bool, downloadedBytes int64, ok bool) {
+	if clean == "Downloading..." {
+		return 0, false, 0, true
+	}
+	if !strings.HasPrefix(clean, "Downloading... ") {
+		return 0, false, 0, false
+	}
+	rest := strings.TrimSpace(strings.TrimPrefix(clean, "Downloading... "))
+	if strings.HasSuffix(rest, "%") {
+		numStr := strings.TrimSpace(strings.TrimSuffix(rest, "%"))
+		if n, err := strconv.Atoi(numStr); err == nil && n >= 0 && n <= 100 {
+			return n, true, 0, true
+		}
+	}
+	if strings.HasSuffix(rest, " bytes") {
+		numStr := strings.TrimSpace(strings.TrimSuffix(rest, " bytes"))
+		if n, err := strconv.ParseInt(numStr, 10, 64); err == nil && n >= 0 {
+			return 0, false, n, true
+		}
+	}
+	return 0, false, 0, false
+}
+
+func (u *desktopUpdater) handleCLILogSegment(segment string) {
+	clean := sanitizeLogLine(segment)
+	if clean == "" {
+		return
+	}
+	if dl, total, ok := parseStructuredCLIProgress(clean); ok {
+		u.updateDownloadProgress(dl, total, total > 0 && dl >= total)
+		return
+	}
+	if pct, hasPct, dlBytes, ok := parseLegacyCLIProgress(clean); ok {
+		if hasPct {
+			u.updateProgressPercent(pct, pct == 0 || pct == 100)
+		} else if dlBytes > 0 {
+			u.updateDownloadProgress(dlBytes, 0, false)
+		}
+		return
+	}
+
+	switch {
+	case strings.HasPrefix(clean, "Downloading CLI"),
+		strings.HasPrefix(clean, "Updating the CLI to"):
+		u.resetDownloadProgress(strings.TrimSuffix(clean, "...") + "...")
+	case strings.HasPrefix(clean, "Downloading WebUI"):
+		u.resetDownloadProgress(strings.TrimSuffix(clean, "...") + "...")
+	case strings.HasPrefix(clean, "Download Done"),
+		strings.HasPrefix(clean, "Binary replaced"),
+		strings.HasPrefix(clean, "Restarting running services"),
+		strings.HasPrefix(clean, "Starting WebUI"),
+		strings.HasPrefix(clean, "Upgrade finished"):
+		u.resetDownloadProgress(clean)
+	}
+	u.appendLog(clean)
 }
 
 func (u *desktopUpdater) newHTTPClient(timeout time.Duration) *http.Client {

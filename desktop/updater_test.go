@@ -909,3 +909,92 @@ func TestDesktopUpdaterApplySkipsUpToDateCLI(t *testing.T) {
 		t.Fatalf("expected CLI upgrade to be skipped when already up to date: %+v", final)
 	}
 }
+
+func TestConsumeCLIOutputNoDeadlockOnMassiveCRSpam(t *testing.T) {
+	u := newDesktopUpdater(desktopUpdaterOptions{Version: "v2026.12.15"})
+	pr, pw := io.Pipe()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		consumeCLIOutput(pr, u.handleCLILogSegment)
+	}()
+
+	// Write > 512 KiB of legacy '\rDownloading... N%' with zero newlines; this
+	// previously hit bufio.ErrTooLong at 256 KiB and deadlocked io.Pipe().
+	writeDone := make(chan error, 1)
+	go func() {
+		_, _ = pw.Write([]byte("Downloading WebUI v2026.12.22\n"))
+		chunk := []byte("\rDownloading... 28%")
+		for i := 0; i < 30000; i++ {
+			if _, err := pw.Write(chunk); err != nil {
+				writeDone <- err
+				return
+			}
+		}
+		_, _ = pw.Write([]byte("\rDownloading... 100%\n"))
+		writeDone <- pw.Close()
+	}()
+
+	select {
+	case err := <-writeDone:
+		if err != nil {
+			t.Fatalf("pipe write failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		_ = pr.Close()
+		t.Fatal("consumeCLIOutput deadlocked on carriage-return progress spam")
+	}
+
+	<-done
+	snap := u.snapshot()
+	if snap.ProgressPercent == nil || *snap.ProgressPercent != 100 {
+		t.Fatalf("ProgressPercent = %v, want 100", snap.ProgressPercent)
+	}
+	for _, line := range snap.Logs {
+		if strings.Contains(line, "Downloading... 28%") {
+			t.Fatalf("legacy progress spam leaked into logs: %q", line)
+		}
+	}
+	if len(snap.Logs) != 1 || snap.Logs[0] != "Downloading WebUI v2026.12.22" {
+		t.Fatalf("unexpected logs: %v", snap.Logs)
+	}
+}
+
+func TestHandleCLILogSegmentStructuredProgress(t *testing.T) {
+	u := newDesktopUpdater(desktopUpdaterOptions{Version: "v2026.12.15"})
+
+	u.handleCLILogSegment("Downloading CLI binary...")
+	u.handleCLILogSegment("MYAAW_PROGRESS 15000000 50000000")
+	snap := u.snapshot()
+	if snap.BytesDownloaded != 15000000 || snap.BytesTotal != 50000000 {
+		t.Fatalf("CLI bytes = %d/%d, want 15000000/50000000", snap.BytesDownloaded, snap.BytesTotal)
+	}
+	if snap.Message != "Downloading CLI binary..." {
+		t.Fatalf("CLI message = %q", snap.Message)
+	}
+
+	u.handleCLILogSegment("Downloading WebUI v2026.12.22")
+	snap = u.snapshot()
+	if snap.BytesDownloaded != 0 || snap.BytesTotal != 0 {
+		t.Fatalf("expected progress reset on WebUI phase, got %d/%d", snap.BytesDownloaded, snap.BytesTotal)
+	}
+	if snap.Message != "Downloading WebUI v2026.12.22..." {
+		t.Fatalf("WebUI message = %q", snap.Message)
+	}
+
+	u.handleCLILogSegment("MYAAW_PROGRESS 5000000 10000000")
+	snap = u.snapshot()
+	if snap.BytesDownloaded != 5000000 || snap.BytesTotal != 10000000 {
+		t.Fatalf("WebUI bytes = %d/%d, want 5000000/10000000", snap.BytesDownloaded, snap.BytesTotal)
+	}
+
+	u.handleCLILogSegment("Upgrade finished.")
+	snap = u.snapshot()
+	if snap.BytesDownloaded != 0 || snap.BytesTotal != 0 {
+		t.Fatalf("expected progress reset on finish, got %d/%d", snap.BytesDownloaded, snap.BytesTotal)
+	}
+	if len(snap.Logs) != 3 {
+		t.Fatalf("expected 3 clean log lines (no MYAAW_PROGRESS lines), got %v", snap.Logs)
+	}
+}
