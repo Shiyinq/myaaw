@@ -1110,11 +1110,9 @@ func downloadFile(url, dest string) error {
 	// the same percentage line `myaaw update` uses instead of staying silent
 	// until the file is complete. Content-Length may be missing; progressWriter
 	// then reports bytes instead.
-	pw := &progressWriter{Total: resp.ContentLength}
+	pw := newProgressWriter(resp.ContentLength)
 	_, err = io.Copy(out, io.TeeReader(resp.Body, pw))
-	if pw.Downloaded > 0 {
-		fmt.Println() // Newline after the progress line
-	}
+	pw.Finish()
 	return err
 }
 

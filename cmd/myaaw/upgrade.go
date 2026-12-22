@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -80,15 +82,27 @@ func runUpgrade() {
 		}
 	}
 
+	needsServiceRestart := cliChanged || hasUpgradeRestartPending()
 	switch {
 	case upgradeNoRestart:
 		fmt.Println(theme.RenderMuted("Skipping service restarts (--no-restart)."))
-	case cliChanged:
-		// The agent servers and the control plane run the CLI binary, so they
-		// only pick up a new build after a restart.
+	case needsServiceRestart:
+		// The agent servers, control plane, and WebUI server run the CLI binary,
+		// so they only pick up a new build after a restart. This also recovers
+		// cleanly when a prior upgrade replaced the binary but failed before
+		// restarting services.
+		if !cliChanged {
+			fmt.Println(theme.RenderSecondary("Detected pending service restart from an earlier CLI update."))
+		}
+		if !webuiChanged && isWebUIRunning() {
+			if err := restartWebUI(effectiveWebUIConfig()); err != nil {
+				fmt.Printf("%s: %v\n", theme.RenderError("WebUI restart warning"), err)
+			}
+		}
 		restartRunningServices()
+		clearUpgradeRestartPending()
 	case webuiChanged:
-		fmt.Println(theme.RenderMuted("No service restart needed: the WebUI runs Node, not the CLI binary."))
+		fmt.Println(theme.RenderMuted("No service restart needed: only the static WebUI bundle changed."))
 	}
 
 	fmt.Println(theme.RenderSuccess("Upgrade finished."))
@@ -116,6 +130,40 @@ func webuiVersionLabel(version string) string {
 		return "unknown"
 	}
 	return version
+}
+
+func upgradeRestartMarkerPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".myaaw", ".upgrade-restart-pending"), nil
+}
+
+func markUpgradeRestartPending() {
+	path, err := upgradeRestartMarkerPath()
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.WriteFile(path, []byte(Version+"\n"), 0o600)
+}
+
+func hasUpgradeRestartPending() bool {
+	path, err := upgradeRestartMarkerPath()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(path)
+	return err == nil
+}
+
+func clearUpgradeRestartPending() {
+	path, err := upgradeRestartMarkerPath()
+	if err != nil {
+		return
+	}
+	_ = os.Remove(path)
 }
 
 // restartRunningServices restarts the agent daemons and the control plane that

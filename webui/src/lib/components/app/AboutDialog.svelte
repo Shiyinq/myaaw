@@ -149,15 +149,22 @@
 	);
 
 	let downloadPercent = $derived.by(() => {
-		if (!updateStatus || updateStatus.bytesTotal <= 0) return null;
-		const pct = Math.round((updateStatus.bytesDownloaded / updateStatus.bytesTotal) * 100);
-		return Math.max(0, Math.min(100, pct));
+		if (!updateStatus) return null;
+		if (updateStatus.bytesTotal > 0) {
+			const pct = Math.round((updateStatus.bytesDownloaded / updateStatus.bytesTotal) * 100);
+			return Math.max(0, Math.min(100, pct));
+		}
+		if (typeof updateStatus.progressPercent === 'number') {
+			return Math.max(0, Math.min(100, Math.round(updateStatus.progressPercent)));
+		}
+		return null;
 	});
 
 	let showProgressBar = $derived(
 		Boolean(
 			updateStatus &&
-			(updateStatus.phase === 'downloading' || (isApplying && updateStatus.bytesTotal > 0))
+			(updateStatus.phase === 'downloading' ||
+				(isApplying && (updateStatus.bytesTotal > 0 || downloadPercent !== null)))
 		)
 	);
 
