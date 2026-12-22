@@ -105,6 +105,13 @@ func (s *CockpitService) drainExternalEvents(lastSeq int64) int64 {
 			})
 			continue
 		}
+		if ev.Kind == "agent.updated" {
+			s.emitGlobal(CockpitSSEEvent{
+				Name: "agents.updated",
+				Data: map[string]any{"kind": ev.Kind},
+			})
+			continue
+		}
 		s.emitGlobal(CockpitSSEEvent{
 			Name: "kanban.updated",
 			Data: map[string]any{

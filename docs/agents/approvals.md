@@ -54,9 +54,28 @@ A key is either a whole tool or one action of a tool:
 Rules are matched against the **resolved key** and the bare tool name, so
 `allow: ["filesystem"]` exempts every filesystem action. Calls routed through
 Myaaw's own internal MCP bridge (`mcp:myaaw:<tool>`, such as `mcp:myaaw:kanban`
-from Codex or Claude Code) also inherit allow/deny rules written for `<tool>`
-(third-party MCP servers like `mcp:other:<tool>` remain isolated). Both
-`"kanban"` and `"mcp:myaaw:kanban"` are included in `defaultApprovalsAllow`.
+or `mcp:myaaw:teams` from Codex or Claude Code) also inherit allow/deny rules
+written for `<tool>` (third-party MCP servers like `mcp:other:<tool>` remain
+isolated).
+
+Both `"kanban"` / `"mcp:myaaw:kanban"` and `"teams"` / `"mcp:myaaw:teams"` are
+included in `defaultApprovalsAllow` (and `.myaaw/config/config.json`) so
+eligible agents can coordinate Kanban cards and — for Root-direct orchestrators
+with `can_manage_team = 1` — manage their team without manual whitelist edits.
+Because `approvals.Key` automatically extracts the `"action"` argument into
+`teams:<action>` (and `mcp:myaaw:teams:<action>`), you can tighten any
+orchestrator's policy granularly:
+
+- **Block specific destructive actions** (for example, agent deletion): add
+  `"teams:delete_agent"` to `approvals.deny` (`deny` always overrides `allow`
+  and `mode: off`).
+- **Require interactive approval for `teams` mutations**: remove `"teams"` (and
+  `"mcp:myaaw:teams"`) from `approvals.allow`, optionally keeping read-only
+  actions such as `"teams:list_agents"`, `"teams:get_agent"`,
+  `"teams:list_capabilities"`, and `"teams:get_team_graph"` in `allow`.
+
+See [Team & Agent Management](team-management.md) for the full `teams` action
+list and server-side security boundaries.
 
 ### Environment variables
 

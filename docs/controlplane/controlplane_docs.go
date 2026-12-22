@@ -10208,7 +10208,7 @@ const docTemplatecontrolplane = `{
                         "required": true
                     },
                     {
-                        "description": "Node patch (display_name max 20 chars, description max 160 chars, position, instructions max 2000 chars, and/or max_concurrent_cards 0=team default or 1-50)",
+                        "description": "Node patch (display_name max 20 chars, description max 160 chars, position, instructions max 2000 chars, max_concurrent_cards 0=team default or 1-50, and/or can_manage_team)",
                         "name": "request",
                         "in": "body",
                         "schema": {
@@ -18199,6 +18199,9 @@ const docTemplatecontrolplane = `{
                     "type": "string",
                     "example": "deepseek"
                 },
+                "thinking_level": {
+                    "type": "string"
+                },
                 "type": {
                     "type": "string",
                     "example": "openai"
@@ -18217,6 +18220,13 @@ const docTemplatecontrolplane = `{
                 },
                 "channels": {
                     "$ref": "#/definitions/service.OnboardChannelsInput"
+                },
+                "clone_provider_from": {
+                    "description": "CloneProviderFrom copies ONLY a single configured native LLM provider entry\nfrom the named source agent server-side (never copying channels, heartbeat,\ncron, bot.owner_ids, approvals, tools, skills, or .env). Optional Provider\nfields (name, model, thinking_level) override the cloned entry.",
+                    "type": "string"
+                },
+                "clone_provider_name": {
+                    "type": "string"
                 },
                 "disable_tools": {
                     "type": "array",
@@ -19641,6 +19651,9 @@ const docTemplatecontrolplane = `{
         "teams.Node": {
             "type": "object",
             "properties": {
+                "can_manage_team": {
+                    "type": "boolean"
+                },
                 "description": {
                     "type": "string"
                 },
@@ -19670,6 +19683,9 @@ const docTemplatecontrolplane = `{
         "teams.NodePatch": {
             "type": "object",
             "properties": {
+                "can_manage_team": {
+                    "type": "boolean"
+                },
                 "description": {
                     "type": "string"
                 },

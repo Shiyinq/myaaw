@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	agenttools "myaaw/internal/agent/tools"
+	"myaaw/internal/teams"
 )
 
 func setupToolsAgent(t *testing.T) string {
@@ -370,4 +373,69 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatalf("marshal: %v", err)
 	}
 	return data
+}
+
+type stubServiceTeamsTool struct{}
+
+func (s *stubServiceTeamsTool) CallTool(_ string, _ *agenttools.ToolsContext) string { return "ok" }
+func (s *stubServiceTeamsTool) ToolDefinition() []byte {
+	return []byte(`{"type":"function","function":{"name":"teams","description":"Root-direct team management","parameters":{"type":"object","properties":{}}}}`)
+}
+
+func TestToolsServiceGatesTeamsToolByRootPermissionAndCapabilitiesOmitsTeams(t *testing.T) {
+	setupToolsAgent(t)
+	agenttools.RegisterBuiltin("teams", &stubServiceTeamsTool{})
+
+	// BuiltinCapabilities (used by the new-agent onboarding wizard) must always omit "teams".
+	caps := BuiltinCapabilities()
+	for _, bt := range caps.Tools {
+		if bt.Name == "teams" {
+			t.Fatalf("BuiltinCapabilities() must omit teams tool, got %+v", caps.Tools)
+		}
+	}
+
+	svc := NewToolsService()
+	hasTeams := func(agentName string) bool {
+		t.Helper()
+		view, err := svc.List(agentName)
+		if err != nil {
+			t.Fatalf("List(%s): %v", agentName, err)
+		}
+		for _, bt := range view.Builtin {
+			if bt.Name == "teams" {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Non-Root agent ("myfriend" with no team edge): "teams" must be omitted.
+	if hasTeams("myfriend") {
+		t.Fatal("non-root agent must not see teams in ToolsService.List")
+	}
+
+	// Connect user -> myfriend (sets can_manage_team = 1): "teams" must STILL be omitted
+	// from /app/tools because it is controlled exclusively via Cockpit Teams (Root Manager Permissions).
+	cpdb, err := OpenControlPlaneDB()
+	if err != nil {
+		t.Fatalf("OpenControlPlaneDB: %v", err)
+	}
+	tStore := teams.NewStore(cpdb.DB())
+	tStore.SetAgentExistsValidator(func(string) bool { return true })
+	if _, err := tStore.CreateEdge(teams.CreateEdgeInput{Parent: "user", Child: "myfriend", Label: "Lead"}); err != nil {
+		cpdb.Close()
+		t.Fatalf("CreateEdge user->myfriend: %v", err)
+	}
+	cpdb.Close()
+
+	if hasTeams("myfriend") {
+		t.Fatal("Root-direct agent must NOT see teams in ToolsService.List (single source of truth in Cockpit Teams)")
+	}
+
+	// ToggleBuiltin must reject "teams" with ErrInvalidToolConfig.
+	for _, enabled := range []bool{false, true} {
+		if err := svc.ToggleBuiltin("myfriend", "teams", enabled); !errors.Is(err, ErrInvalidToolConfig) {
+			t.Fatalf("ToggleBuiltin(teams, %v) err = %v, want ErrInvalidToolConfig", enabled, err)
+		}
+	}
 }

@@ -53,6 +53,9 @@ func BuiltinCapabilities() CapabilitiesView {
 		view.Skills = append(view.Skills, CapabilityView{Name: entry.Name, Description: entry.Description})
 	}
 	for _, entry := range caps.Tools {
+		if entry.Name == "teams" {
+			continue
+		}
 		view.Tools = append(view.Tools, CapabilityView{Name: entry.Name, Description: entry.Description})
 	}
 	return view

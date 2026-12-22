@@ -11,9 +11,11 @@ import (
 
 	agentruntime "myaaw/internal/agent/runtime"
 	"myaaw/internal/agent/tools"
+	"myaaw/internal/agentdir"
 	"myaaw/internal/channel"
 	"myaaw/internal/config"
 	"myaaw/internal/ports"
+	"myaaw/internal/teams"
 )
 
 // CoreCodingTools are delegated to the external CLI agent's own native tools
@@ -138,6 +140,9 @@ func listBridgeTools() []mcpToolDesc {
 		if named.Name == "computer" && !config.ComputerUseEnabled {
 			continue
 		}
+		if named.Name == "teams" && !teams.CanManageTeamForAgent(agentdir.Active()) {
+			continue
+		}
 		// Skip MCP proxy tools because user MCP servers are already attached
 		// directly to the external agent's own MCP config.
 		if strings.HasPrefix(named.Name, "mcp_") {
@@ -178,6 +183,9 @@ func callBridgeTool(ctx context.Context, name string, args json.RawMessage, brid
 	}
 	if name == "computer" && !config.ComputerUseEnabled {
 		return nil, fmt.Errorf("tool %q is disabled", name)
+	}
+	if name == "teams" && !teams.CanManageTeamForAgent(agentdir.Active()) {
+		return nil, fmt.Errorf("tool %q is not available for agent %q (requires Root-direct team management permission)", name, agentdir.Active())
 	}
 
 	var target tools.ToolsFactory

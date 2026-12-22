@@ -81,7 +81,7 @@ func (h *Handler) UpdateCockpitTeamSettings(c fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        nodeId path string true "Node ID ('user' or agent name)"
-// @Param        request body teams.NodePatch false "Node patch (display_name max 20 chars, description max 160 chars, position, instructions max 2000 chars, and/or max_concurrent_cards 0=team default or 1-50)"
+// @Param        request body teams.NodePatch false "Node patch (display_name max 20 chars, description max 160 chars, position, instructions max 2000 chars, max_concurrent_cards 0=team default or 1-50, and/or can_manage_team)"
 // @Success      200 {object} teams.Node
 // @Failure      400 {object} common.ErrorResponse
 // @Failure      401 {object} common.ErrorResponse

@@ -78,6 +78,14 @@ The Myaaw Tools package contains a set of specialized tools that can be used wit
 - Works identically from native agents and external CLI runtimes via `myaaw mcp-bridge` (`mcp:myaaw:kanban`), writing directly to `~/.myaaw/controlplane/controlplane.db` (SQLite WAL)
 - Auto-captures caller identity, `origin_chat_ref`, and `working_dir` from the active turn; see [Multi-Agent Teams & Kanban](../../../docs/agents/teams-and-kanban.md)
 
+### 10. [Teams Tool](./teams/README.md)
+
+**Function**: `teams`
+
+- Dynamically exposed **only** to eligible Root-direct orchestrators (`user -> agent` edge + `team_nodes.can_manage_team = 1` in Cockpit Teams; hidden from `/app/tools`, ignores `tools.json`, and permanently excluded from `subagent`)
+- Inspect agents and host runtimes/capabilities, provision/update/delete isolated agents (reusing `onboard.Initialize`/`Apply` and `AgentService.Delete` with safe secret-free `clone_provider_from`), manage safe `.md` context files (hard-blocking `SECURITY.md` and `BOOTSTRAP.md`), control daemons, and edit the caller's own team subtree (`SubtreeOf(caller)`)
+- Works identically from native agents and external CLI runtimes via `myaaw mcp-bridge` (`mcp:myaaw:teams`), emitting `team.updated` and `agent.updated` outbox events for live WebUI Cockpit sync; see [Team & Agent Management](../../../docs/agents/team-management.md)
+
 ## Tool Integration
 
 ### Factory Pattern

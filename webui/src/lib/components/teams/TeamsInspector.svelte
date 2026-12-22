@@ -1,5 +1,6 @@
 <script lang="ts">
 	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
+	import Switch from '$lib/components/common/Switch.svelte';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import {
@@ -11,6 +12,7 @@
 		Minus,
 		Plus,
 		ShieldAlert,
+		ShieldCheck,
 		Sparkles,
 		Trash2,
 		Wrench,
@@ -56,6 +58,9 @@
 	);
 	const selectedActivity = $derived(
 		selectedAgentName ? resolveAgentActivity(selectedAgentName) : null
+	);
+	const isSelectedRootDirect = $derived(
+		Boolean(selectedNode && selectedAgentName && teamsStore.isRootDirect(selectedNode.id))
 	);
 
 	const inbound = $derived(
@@ -656,6 +661,31 @@
 									</div>
 								</div>
 							</div>
+							{#if isSelectedRootDirect}
+								<div
+									data-root-manager-permissions
+									class="space-y-2 rounded-lg border bg-muted/20 p-3"
+								>
+									<p class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+										<ShieldCheck class="size-3.5 shrink-0 text-primary" />
+										<span>{t('myaaw.teams.root_manager_title')}</span>
+									</p>
+									<div class="flex items-center justify-between gap-2.5">
+										<span class="min-w-0 text-xs text-foreground">
+											{t('myaaw.teams.root_manager_toggle')}
+										</span>
+										<Switch
+											checked={Boolean(selectedNode.canManageTeam)}
+											label={t('myaaw.teams.root_manager_toggle')}
+											onchange={(checked) =>
+												teamsStore.setNodeCanManageTeam(selectedNode.id, checked)}
+										/>
+									</div>
+									<p class="text-[11px] leading-relaxed text-muted-foreground">
+										{t('myaaw.teams.root_manager_help')}
+									</p>
+								</div>
+							{/if}
 						{/if}
 
 						{#if selectedNode.kind !== 'user'}

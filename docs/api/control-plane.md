@@ -57,7 +57,7 @@ Store the returned `token` and send it on every other request:
 Authorization: Bearer <token>
 ```
 
-Credentials, persistent login sessions (`auth_logins`, `auth_refresh_tokens`), synced dashboard settings, global external runtime defaults (`runtime_defaults`), Cockpit teams/Kanban boards, and multi-agent group chats live in the SQLite database `~/.myaaw/controlplane/controlplane.db` (`0700` directory, `0600` database file, WAL mode, schema v13). The `auth_account` table stores the username, bcrypt password hash (never plaintext), `role` (defaults to `"admin"`), and agent `user_id` (default `0`). Clients do not need to send `user_id`.
+Credentials, persistent login sessions (`auth_logins`, `auth_refresh_tokens`), synced dashboard settings, global external runtime defaults (`runtime_defaults`), Cockpit teams/Kanban boards, and multi-agent group chats live in the SQLite database `~/.myaaw/controlplane/controlplane.db` (`0700` directory, `0600` database file, WAL mode, schema v14). The `auth_account` table stores the username, bcrypt password hash (never plaintext), `role` (defaults to `"admin"`), and agent `user_id` (default `0`). Clients do not need to send `user_id`.
 
 ## 3. Authentication
 
@@ -219,6 +219,8 @@ curl -X POST http://localhost:16369/agents/myfriend/onboard \
 
 `201` means the agent was created, `200` means it was reconfigured. The body is `{created, config, warnings}`; `warnings` carries non-fatal issues such as a failed Telegram webhook registration or a high-frequency heartbeat warning on a `cli_login` external runtime.
 
+`POST /agents/:name/onboard` also accepts optional `clone_provider_from` (and optional `clone_provider_name` when the source agent has multiple providers) to copy **only** one native LLM provider configuration (`type`, `base_url`, `api_key`, `auth_mode`, `credential_id`, `default_model`, `thinking_level`) server-side from an existing agent without returning raw secrets or copying `channels`, `heartbeat`, `cron`, `bot.owner_ids`, `approvals`, `tools`, `skills`, or `.env`. You may combine `clone_provider_from` with a `provider` block to override `model` or `thinking_level`; cloning from an agent without a native provider (such as an external CLI runtime agent) returns `400`.
+
 `POST /agents/:name/onboard` also accepts an optional `runtime` object (`preset`, `type`, `command`, `args`, `working_dir`, `additional_dirs`, `model`, `thinking_level`, `session_mode`, `auth_source`, `api_key_env`, `api_key`, `permission_mode`, `mcp_bridge`, `idle_timeout_seconds`) to create or switch an agent to an external CLI engine such as Claude Code (`claude_code`), OpenAI Codex CLI (`codex`), Google Antigravity (`antigravity`), OpenCode (`opencode`), DeepSeek Harness (`deepseek_harness`), Pi (`pi`), Oh My Pi (`omp`), or `custom_acp`. Unspecified fields on new agents automatically inherit saved global defaults from `PUT /runtimes/:id/defaults`. When an external runtime is selected, `provider` is optional; `bot.type: "public"` is rejected when `auth_source` is `"cli_login"`. See [External Agent Runtimes](../agents/external-agents.md).
 
 ```bash
@@ -298,7 +300,7 @@ curl http://localhost:16369/capabilities -H "Authorization: Bearer $TOKEN"
 
 - `providers[].id` is the preset the wizard shows; `type` is the wire type the provider config needs. `default_base_url` and `default_model` are omitted when the preset has none.
 - `skills[].name` is the value `POST /agents/:name/onboard` accepts in `skills`, and the name `POST /agents/:name/skills/:skill/install` copies.
-- `tools[].name` matches the built-in tool names in `GET /agents/:name/tools`, so a wizard can send `disable_tools`.
+- `tools[].name` matches the built-in tool names in `GET /agents/:name/tools`, so a wizard can send `disable_tools`. The built-in `teams` tool is omitted from both `GET /capabilities` and `GET /agents/:name/tools` because it is managed exclusively via `can_manage_team` on `PUT /cockpit/teams/nodes/:nodeId` (Cockpit Teams Root Manager Permissions).
 
 ## 5. Chat
 
@@ -449,11 +451,14 @@ data: {"agent":"myfriend","conversation_id":"af53cc52-…","trigger":"cron","at"
 The event is a signal: read `GET /agents/:name/conversations/:id` for the
 transcript. A `HEARTBEAT_OK` turn is not stored and emits nothing. On the
 multiplexed `GET /events` stream, the control plane also emits `group.updated`
-(carrying `group_id` with `run_state` or `message`) so group sidebar previews
-and thinking indicators stay live even while viewing another agent. Keep one
-multiplexed `/events` stream open across agent switches, expect a `: keepalive`
-comment every 20 seconds, and abort active SSE controllers on `beforeunload` /
-`pagehide` so page reloads release HTTP/1.1 sockets immediately.
+(carrying `group_id` with `run_state` or `message`), `teams.updated`,
+`agents.updated` (when an agent is created, updated, started/stopped, or deleted
+by an external process such as the `teams` tool), and `kanban.updated` so group
+sidebars, the Agents roster, and Cockpit views stay live even while viewing
+another agent. Keep one multiplexed `/events` stream open across agent switches,
+expect a `: keepalive` comment every 20 seconds, and abort active SSE
+controllers on `beforeunload` / `pagehide` so page reloads release HTTP/1.1
+sockets immediately.
 
 The same stream also relays `approval.required` and `approval.resolved`, so a
 dashboard can surface a tool approval raised outside the chat it is viewing (a
@@ -827,7 +832,8 @@ List response:
 
 Rules:
 
-- Built-in tools (`a2a_auth_request`, `a2a_contact` with alias `contact`, `a2a_input`, `bash`, `computer`, `cron`, `extra_messages`, `filesystem`, `provider`, `python` with alias `execute_python`, `subagent`) can only be enabled or disabled.
+- Built-in tools (`a2a_auth_request`, `a2a_contact` with alias `contact`, `a2a_input`, `bash`, `computer`, `cron`, `extra_messages`, `filesystem`, `kanban`, `provider`, `python` with alias `execute_python`, `subagent`) can only be enabled or disabled.
+- The built-in `teams` tool is always omitted from `GET /agents/:name/tools`, and `PATCH /agents/:name/tools/builtin/teams` returns `400` because `teams` is managed exclusively via `can_manage_team` on `PUT /cockpit/teams/nodes/:nodeId` (Cockpit Teams Root Manager Permissions; see [Team & Agent Management](../agents/team-management.md)).
 - Custom tool `name` and MCP server `name` must be unique; duplicates return `409`.
 - `schema` is optional for custom tools; omit it to let the loader discover it via `--schema`. Sending `"schema": null` on `PATCH` removes an inline schema. A present inline schema is returned in list/create/patch responses.
 - A provided schema must follow the OpenAI function format from the tools docs: valid JSON, `"type": "function"`, and a `function.name` matching the tool name.
@@ -2085,15 +2091,15 @@ curl -X PATCH http://localhost:16369/settings \
 
 ## 26. Cockpit (Teams & Kanban)
 
-Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v13). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) for architecture, lifecycle diagrams, and permission rules.
+Cockpit manages the single Team delegation DAG (`default-team`) and multi-project autonomous Kanban boards in `~/.myaaw/controlplane/controlplane.db` (schema v14). See [Multi-Agent Teams & Kanban](../agents/teams-and-kanban.md) and [Team & Agent Management](../agents/team-management.md) for architecture, lifecycle diagrams, and permission rules.
 
 ### Team endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/cockpit/teams` | return the active Team graph (`diagram_id`, `default_max_concurrent_cards`, `nodes`, and `edges`) |
+| `GET` | `/cockpit/teams` | return the active Team graph (`diagram_id`, `default_max_concurrent_cards`, `nodes` including `can_manage_team`, and `edges`) |
 | `PATCH` | `/cockpit/teams/settings` | update team-wide settings (`default_max_concurrent_cards`, `1–50`, default `8`) — takes effect live without restart |
-| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`display_name` max 20 chars, `description` max 160 chars, `x`, `y`, `instructions` max 2000 chars, `max_concurrent_cards` where `0` follows team default or `1–50`) |
+| `PUT` | `/cockpit/teams/nodes/:nodeId` | upsert a Team node (`display_name` max 20 chars, `description` max 160 chars, `x`, `y`, `instructions` max 2000 chars, `max_concurrent_cards` where `0` follows team default or `1–50`, and optional `can_manage_team` boolean for Root-direct agents — defaults to `false` on non-Root nodes and auto-syncs on `user -> child` edge changes) |
 | `DELETE` | `/cockpit/teams/nodes/:nodeId` | remove an agent node and its incident edges (root `user` cannot be deleted) |
 | `PATCH` | `/cockpit/teams/layout` | persist `{nodes: [{id, x, y}]}` canvas coordinates in bulk |
 | `POST` | `/cockpit/teams/edges` | create a directed delegation edge `{parent, child, label?, hint?}` (DAG-validated; `label` max 20 chars, `hint` max 280 chars) |
@@ -2121,7 +2127,7 @@ Cockpit manages the single Team delegation DAG (`default-team`) and multi-projec
 
 ### Real-time SSE, Parallel Execution & Shared Workspace
 
-- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes, `kanban.updated` whenever projects, cards, comments, or live `card.run_state` change, and `agent.activity` whenever any agent starts or finishes a turn (`busy`, `active_runs`, `channel`, `scope`, `trigger`).
+- **`GET /events` (multiplexed SSE)** emits `teams.updated` whenever the Team graph changes, `agents.updated` whenever agents are created, reconfigured, started/stopped, or deleted (including via the `teams` tool outbox in `kanban_events`), `kanban.updated` whenever projects, cards, comments, or live `card.run_state` change, and `agent.activity` whenever any agent starts or finishes a turn (`busy`, `active_runs`, `channel`, `scope`, `trigger`).
 - **Live `CardRunState` (`run_states[cardId]` / `run_state`):** tracks `running`, `queued` (waiting behind the agent's effective parallel card cap), `agent`, `conversation_id` (populated immediately once the agent emits `event: conversation`), `trigger_type` (`assigned`, `unblocked`, `revision_requested`, `question`, `card_ready_for_review`, `origin_report`), `request_id`, `waiting_offline`, `retry_count`, `max_retries`, `next_retry_at`, `last_error`, and `pending_approvals`.
 - **Parallel per-agent execution:** cards run concurrently per agent in isolated sessions (`scope: "kanban:<project_id>:<seq>"`) up to `team_nodes.max_concurrent_cards` (when `> 0`) or `team_diagrams.default_max_concurrent_cards` (default **`8`**), while triggers for the same card are serialized. Raising either limit wakes queued cards immediately. Active triggers renew their SQLite lease via heartbeat and expire superseded pending triggers when a card moves to `review` or `done`.
 - **Working directory fallback:** when a Kanban project/card does not configure an explicit `working_dir`, the dispatcher lazily creates and attaches `~/.myaaw/shared/kanban/<project_id>` as the card conversation's `working_dir` (preserving each agent's own `home/workspace/`).

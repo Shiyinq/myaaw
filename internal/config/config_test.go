@@ -256,3 +256,130 @@ func TestMergeAndNormalizeApprovals(t *testing.T) {
 		t.Fatalf("allow = %v", norm.Allow)
 	}
 }
+
+func TestDefaultApprovalsIncludesTeamsAndRespectsExplicitRemoval(t *testing.T) {
+	defaults := DefaultApprovals()
+	hasTeams := false
+	hasMCPTeams := false
+	for _, k := range defaults.Allow {
+		if k == "teams" {
+			hasTeams = true
+		}
+		if k == "mcp:myaaw:teams" {
+			hasMCPTeams = true
+		}
+	}
+	if !hasTeams || !hasMCPTeams {
+		t.Fatalf("DefaultApprovals().Allow missing teams/mcp:myaaw:teams: %v", defaults.Allow)
+	}
+
+	// LoadBaseConfig with an explicit empty allow list in config.json must respect user removal.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".myaaw", "agents", "default", "config")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir config: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"approvals":{"allow":[],"deny":["teams:delete_agent"]}}`), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	origAllow, origDeny := ApprovalsAllow, ApprovalsDeny
+	t.Cleanup(func() {
+		ApprovalsAllow = origAllow
+		ApprovalsDeny = origDeny
+	})
+
+	LoadBaseConfig()
+	if len(ApprovalsAllow) != 0 {
+		t.Fatalf("explicit empty approvals.allow should stay empty, got %v", ApprovalsAllow)
+	}
+	if len(ApprovalsDeny) != 1 || ApprovalsDeny[0] != "teams:delete_agent" {
+		t.Fatalf("approvals.deny = %v, want [teams:delete_agent]", ApprovalsDeny)
+	}
+
+	// Existing agent with untouched pre-teams default allow list (ending in kanban + mcp:myaaw:kanban)
+	// automatically gets "teams" and "mcp:myaaw:teams" seeded on LoadBaseConfig & MergeApprovals.
+	legacyJSON := `{
+		"approvals": {
+			"mode": "manual",
+			"allow": [
+				"filesystem:list_directory",
+				"filesystem:list_allowed_directories",
+				"filesystem:read_file",
+				"filesystem:read_multiple_files",
+				"filesystem:directory_tree",
+				"filesystem:search_files",
+				"filesystem:grep_search",
+				"filesystem:get_file_info",
+				"computer:screenshot",
+				"computer:wait",
+				"computer:list_windows",
+				"kanban",
+				"mcp:myaaw:kanban"
+			],
+			"deny": []
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(legacyJSON), 0o600); err != nil {
+		t.Fatalf("write legacy config: %v", err)
+	}
+	LoadBaseConfig()
+	hasTeams, hasMCPTeams = false, false
+	for _, k := range ApprovalsAllow {
+		if k == "teams" {
+			hasTeams = true
+		}
+		if k == "mcp:myaaw:teams" {
+			hasMCPTeams = true
+		}
+	}
+	if !hasTeams || !hasMCPTeams {
+		t.Fatalf("legacy default approvals.allow should auto-seed teams & mcp:myaaw:teams, got %v", ApprovalsAllow)
+	}
+
+	// Legacy allow list with explicit deny on "teams" must NOT seed "teams" into allow.
+	legacyDeniedJSON := `{
+		"approvals": {
+			"mode": "manual",
+			"allow": [
+				"filesystem:list_directory",
+				"filesystem:list_allowed_directories",
+				"filesystem:read_file",
+				"filesystem:read_multiple_files",
+				"filesystem:directory_tree",
+				"filesystem:search_files",
+				"filesystem:grep_search",
+				"filesystem:get_file_info",
+				"computer:screenshot",
+				"computer:wait",
+				"computer:list_windows",
+				"kanban",
+				"mcp:myaaw:kanban"
+			],
+			"deny": ["teams"]
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(legacyDeniedJSON), 0o600); err != nil {
+		t.Fatalf("write legacy denied config: %v", err)
+	}
+	LoadBaseConfig()
+	for _, k := range ApprovalsAllow {
+		if k == "teams" {
+			t.Fatalf("explicitly denied teams must not be seeded into allow: %v", ApprovalsAllow)
+		}
+	}
+
+	// Custom user allow list (where user removed teams or customized entries) must NOT auto-seed teams.
+	customJSON := `{"approvals":{"mode":"manual","allow":["filesystem:read_file","kanban"],"deny":[]}}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(customJSON), 0o600); err != nil {
+		t.Fatalf("write custom config: %v", err)
+	}
+	LoadBaseConfig()
+	for _, k := range ApprovalsAllow {
+		if k == "teams" || k == "mcp:myaaw:teams" {
+			t.Fatalf("custom approvals.allow must not auto-seed teams: %v", ApprovalsAllow)
+		}
+	}
+}

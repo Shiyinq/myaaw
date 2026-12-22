@@ -117,6 +117,12 @@ agents under `agents/`).
   local sessions). Never read or write outside them — including private
   `~/.myaaw/` internals (`controlplane/`, global `config/`, `pids/`, `backups/`)
   or other agents' directories under `~/.myaaw/agents/<other>/`.
+- **Team & agent management exception (`teams` tool):** When the built-in `teams`
+  tool is available to you, you may inspect and manage agents, safe agent `.md`
+  context files (never `SECURITY.md` or `BOOTSTRAP.md`), and your team subtree
+  **exclusively through the `teams` tool**. You remain strictly forbidden from
+  accessing `~/.myaaw/controlplane/`, `~/.myaaw/agents/<other>/`, or any `.env`
+  file directly via `filesystem`, `bash`, or `python`.
 - Do not install packages, clone repositories, or open network requests to hosts
   the user has not asked for.
 

@@ -33,6 +33,8 @@ export type TeamsNode = {
 	instructions?: string;
 	/** Per-agent parallel Kanban card cap (0 or omitted = inherit team default). */
 	maxConcurrentCards?: number;
+	/** Allows a Root-direct agent to use the `teams` management tool. */
+	canManageTeam?: boolean;
 };
 
 export type TeamsEdge = {
@@ -105,7 +107,8 @@ function defaultRootNode(): TeamsNode {
 		color: 'encre',
 		x: 420,
 		y: 48,
-		instructions: ''
+		instructions: '',
+		canManageTeam: false
 	};
 }
 
@@ -136,7 +139,8 @@ function mapApiGraph(graph: ApiTeamGraph): {
 				x: entry.x,
 				y: entry.y,
 				instructions: entry.instructions ?? '',
-				maxConcurrentCards: 0
+				maxConcurrentCards: 0,
+				canManageTeam: false
 			};
 		}
 		const reg = agentSelection.agents.find((a) => a.name === entry.id);
@@ -152,7 +156,8 @@ function mapApiGraph(graph: ApiTeamGraph): {
 			instructions: entry.instructions ?? '',
 			maxConcurrentCards: entry.max_concurrent_cards
 				? clampConcurrent(entry.max_concurrent_cards, true)
-				: 0
+				: 0,
+			canManageTeam: Boolean(entry.can_manage_team)
 		};
 	});
 	if (!mappedNodes.some((n) => n.id === 'user')) {
@@ -263,6 +268,11 @@ function clearSelection() {
 
 function hasAgent(name: string) {
 	return nodes.some((entry) => entry.kind === 'agent' && entry.id === `agent:${name}`);
+}
+
+function isRootDirect(id: string | null | undefined): boolean {
+	if (!id || id === 'user') return false;
+	return edges.some((edge) => edge.parent === 'user' && edge.child === id);
 }
 
 function countEnabledTools(view: ToolsView | undefined): number {
@@ -391,11 +401,23 @@ function getAgentCapabilities(agent: string): AgentCapabilitySummary | undefined
 	return capabilities[agent];
 }
 
-function hydrateCapabilities() {
+function hydrateCapabilities(force = false) {
 	for (const entry of nodes) {
 		const agent = agentNameOf(entry.id);
-		if (agent) void ensureAgentCapabilities(agent);
+		if (agent) void ensureAgentCapabilities(agent, force);
 	}
+}
+
+/** Syncs live agent colors & capability summaries after an `agents.updated` SSE event. */
+function syncAgentMetadata() {
+	if (!browser || !loaded) return;
+	for (const entry of nodes) {
+		const agent = agentNameOf(entry.id);
+		if (!agent) continue;
+		const reg = agentSelection.agents.find((a) => a.name === agent);
+		if (reg) entry.color = colorOf(reg.agent_color);
+	}
+	hydrateCapabilities(true);
 }
 
 async function refresh(fit = false): Promise<void> {
@@ -529,6 +551,25 @@ function setNodeMaxConcurrentCards(id: string, value: number) {
 		});
 }
 
+function setNodeCanManageTeam(id: string, enabled: boolean) {
+	const target = node(id);
+	if (!target || target.kind === 'user') return;
+	const next = Boolean(enabled);
+	if (Boolean(target.canManageTeam) === next) return;
+	target.canManageTeam = next;
+	if (!browser) return;
+	void teamsApi
+		.upsertNode(toApiNodeId(id), {
+			can_manage_team: next
+		})
+		.catch((err) => {
+			toastStore.error(
+				err instanceof Error ? err.message : 'Failed to save root manager permissions'
+			);
+			void refresh();
+		});
+}
+
 function removeNode(id: string) {
 	if (id === 'user') return;
 	nodes = nodes.filter((entry) => entry.id !== id);
@@ -554,6 +595,10 @@ function addEdge(parent: string, child: string, label = '', hint = ''): TeamsAct
 		hint: hint.trim()
 	};
 	edges = [...edges, edge];
+	if (parent === 'user') {
+		const childNode = node(child);
+		if (childNode && childNode.kind === 'agent') childNode.canManageTeam = true;
+	}
 	selectEdge(edge.id);
 
 	void teamsApi
@@ -601,7 +646,14 @@ function setEdgeHint(id: string, hint: string) {
 }
 
 function removeEdge(id: string) {
+	const removed = edges.find((edge) => edge.id === id);
 	edges = edges.filter((edge) => edge.id !== id);
+	if (removed?.parent === 'user') {
+		const childNode = node(removed.child);
+		if (childNode && childNode.kind === 'agent' && !isRootDirect(childNode.id)) {
+			childNode.canManageTeam = false;
+		}
+	}
 	if (selectedEdgeId === id) selectedEdgeId = null;
 	if (id.startsWith('temp-')) return;
 	void teamsApi.removeEdge(id).catch((err) => {
@@ -748,12 +800,14 @@ export const teamsStore = {
 	clearSelection,
 	addNode,
 	hasAgent,
+	isRootDirect,
 	renameNode,
 	setNodeDisplayName,
 	setNodeDescription,
 	setNodeInstructions,
 	setDefaultMaxConcurrentCards,
 	setNodeMaxConcurrentCards,
+	setNodeCanManageTeam,
 	removeNode,
 	addEdge,
 	setEdgeLabel,
@@ -762,6 +816,7 @@ export const teamsStore = {
 	autoLayout,
 	hydrate,
 	refresh,
+	syncAgentMetadata,
 	ensureAgentCapabilities,
 	getAgentCapabilities,
 	save

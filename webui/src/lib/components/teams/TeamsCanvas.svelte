@@ -8,6 +8,7 @@
 		Minus,
 		Plus,
 		ShieldAlert,
+		ShieldCheck,
 		Sparkles,
 		Wrench
 	} from 'lucide-svelte';
@@ -715,6 +716,9 @@
 					: '')}
 			{@const dropState = connectTargetState(node.id)}
 			{@const hasInstructions = Boolean(node.instructions?.trim())}
+			{@const canManageTeam = Boolean(
+				agentName && node.canManageTeam && teamsStore.isRootDirect(node.id)
+			)}
 			{@const activity = agentName ? resolveAgentActivity(agentName) : null}
 			{@const displayTitle = displayNameOf(node)}
 			<div
@@ -793,6 +797,15 @@
 							>
 								{displayTitle}
 							</button>
+							{#if canManageTeam}
+								<span
+									class="shrink-0 text-emerald-600 dark:text-emerald-400"
+									title={t('myaaw.teams.root_manager_badge')}
+									aria-label={t('myaaw.teams.root_manager_badge')}
+								>
+									<ShieldCheck class="size-3.5" />
+								</span>
+							{/if}
 							{#if hasInstructions}
 								<span
 									class="shrink-0 text-primary"

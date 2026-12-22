@@ -141,6 +141,9 @@ func (s *ToolsService) List(agentName string) (ToolsView, error) {
 		if info.Name == "computer" && !computerEnabled {
 			continue
 		}
+		if info.Name == "teams" {
+			continue
+		}
 		view.Builtin = append(view.Builtin, BuiltinToolView{
 			Name:        info.Name,
 			Description: info.Description,
@@ -160,6 +163,9 @@ func (s *ToolsService) List(agentName string) (ToolsView, error) {
 
 // ToggleBuiltin enables or disables one built-in tool via builtin_tools.
 func (s *ToolsService) ToggleBuiltin(agentName, name string, enabled bool) error {
+	if strings.TrimSpace(name) == "teams" {
+		return fmt.Errorf("%w: teams tool is controlled via Cockpit Teams (Root Manager Permissions), not tools.json", ErrInvalidToolConfig)
+	}
 	if err := validateBuiltinName(name); err != nil {
 		return err
 	}

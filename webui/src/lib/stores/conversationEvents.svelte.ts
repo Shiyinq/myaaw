@@ -30,8 +30,19 @@ let activeController: AbortController | null = null;
 let activeKey = '';
 let unloadHooked = false;
 let historyRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let agentsRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 /** Last event handled per conversation, so a reconnect cannot double-notify. */
 const lastSeen = new Map<string, string>();
+
+function scheduleAgentsRefresh(delayMs = 150) {
+	if (agentsRefreshTimer) clearTimeout(agentsRefreshTimer);
+	agentsRefreshTimer = setTimeout(() => {
+		agentsRefreshTimer = null;
+		void agentSelection.load(true).then(() => {
+			if (teamsStore.loaded) teamsStore.syncAgentMetadata();
+		});
+	}, delayMs);
+}
 
 function scheduleHistoryRefresh(agent: string, delayMs = 300) {
 	if (!agent || agentSelection.selected !== agent) return;
@@ -161,6 +172,10 @@ function connectAll(agents: string[], key: string) {
 					void teamsStore.refresh();
 					return;
 				}
+				if (sse.event === 'agents.updated') {
+					scheduleAgentsRefresh();
+					return;
+				}
 				if (sse.event === 'kanban.updated') {
 					kanbanStore.handleSSE(sse.data);
 					const payload = sse.data as {
@@ -245,6 +260,10 @@ export const chatUpdates = {
 		if (historyRefreshTimer) {
 			clearTimeout(historyRefreshTimer);
 			historyRefreshTimer = null;
+		}
+		if (agentsRefreshTimer) {
+			clearTimeout(agentsRefreshTimer);
+			agentsRefreshTimer = null;
 		}
 		agentActivity.clear();
 	}

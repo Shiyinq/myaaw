@@ -54,7 +54,9 @@
             "computer:wait",
             "computer:list_windows",
             "kanban",
-            "mcp:myaaw:kanban"
+            "mcp:myaaw:kanban",
+            "teams",
+            "mcp:myaaw:teams"
         ],
         "deny": [],
         "unattended": "allow",

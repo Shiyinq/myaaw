@@ -23,6 +23,7 @@ conversation history — byte-stable.
 | Interactive `extra_messages` response | control plane / channel callback → `<interaction kind="…">` | yes, user message |
 | Quoted excerpts from earlier replies | dashboard → `<selections>` | yes, user message |
 | Multi-agent group turn | control plane → `<group>` (`<group_context>` + `<chats>`) | yes, user message |
+| Team hierarchy & permissions | `internal/teams/render.go` → `<team>` (1-hop managers, direct reports, peers, and `teams` tool note for enabled Root-direct managers) | yes, system prompt / turn context |
 | Sender metadata fields | `provider.Message.Sender*` | no, dashboard only |
 | Session scope (`tg:…`, `dc:…`) | conversation store | no, routing only |
 
@@ -460,6 +461,14 @@ Yes, with these caveats:
   the speaker through `<userinfo>`.
 - Observability records the prompt as sent, including the block. Treat trace
   exports accordingly.
+- **`SECURITY.md` boundaries & `teams` tool exception**: `SECURITY.md` forbids
+  accessing `~/.myaaw/controlplane/` or another agent's `~/.myaaw/agents/<other>/`
+  directory via `filesystem`, `bash`, or `python`, with a single narrow
+  exception: eligible Root-direct orchestrators may inspect and manage agents,
+  safe `.md` context files, and team topology **exclusively through the `teams`
+  tool** when available. The `teams` tool itself hard-blocks writes (and reads)
+  to `SECURITY.md` and `BOOTSTRAP.md` so no agent can weaken another agent's
+  security rules. See [Team & Agent Management](team-management.md).
 
 ---
 
