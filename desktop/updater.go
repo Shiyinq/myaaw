@@ -496,23 +496,17 @@ func (u *desktopUpdater) handleCheck(w http.ResponseWriter, r *http.Request, loc
 	}
 
 	expectedAsset := u.assetNameFn()
-	var matchedAsset *updaterReleaseAsset
-	for i := range rel.Assets {
-		if rel.Assets[i].Name == expectedAsset {
-			matchedAsset = &rel.Assets[i]
-			break
-		}
-	}
+	matchedAsset := findDesktopReleaseAsset(rel.Assets, rel.TagName, expectedAsset)
 
 	canUpdate, cannotReason := u.platformCapFn()
-	assetName := expectedAsset
+	assetName := expectedDesktopAssetLabel(rel.TagName, expectedAsset)
 	var assetSize int64
 	if matchedAsset != nil {
 		assetName = matchedAsset.Name
 		assetSize = matchedAsset.Size
 	} else if canUpdate && expectedAsset != "" {
 		canUpdate = false
-		cannotReason = fmt.Sprintf("Release %s does not include %s.", rel.TagName, expectedAsset)
+		cannotReason = fmt.Sprintf("Release %s does not include %s.", rel.TagName, assetName)
 	}
 
 	desktopAvailable := isNewerVersion(u.version, rel.TagName)
@@ -701,26 +695,25 @@ func (u *desktopUpdater) runApplyJob(req desktopUpdateApplyRequest) {
 		return
 	}
 
-	assetName := u.assetNameFn()
-	if assetName == "" {
+	expectedAsset := u.assetNameFn()
+	if expectedAsset == "" {
 		u.failJob(fmt.Errorf("unsupported platform %s/%s", runtime.GOOS, runtime.GOARCH))
 		return
 	}
 
-	var desktopAsset *updaterReleaseAsset
+	desktopAsset := findDesktopReleaseAsset(rel.Assets, rel.TagName, expectedAsset)
 	var sumsAsset *updaterReleaseAsset
 	for i := range rel.Assets {
-		switch rel.Assets[i].Name {
-		case assetName:
-			desktopAsset = &rel.Assets[i]
-		case "SHA256SUMS":
+		if rel.Assets[i].Name == "SHA256SUMS" {
 			sumsAsset = &rel.Assets[i]
+			break
 		}
 	}
 	if desktopAsset == nil {
-		u.failJob(fmt.Errorf("release %s does not include %s", rel.TagName, assetName))
+		u.failJob(fmt.Errorf("release %s does not include %s", rel.TagName, expectedDesktopAssetLabel(rel.TagName, expectedAsset)))
 		return
 	}
+	assetName := desktopAsset.Name
 	if sumsAsset == nil {
 		u.failJob(fmt.Errorf("release %s is missing required SHA256SUMS file", rel.TagName))
 		return
@@ -1400,4 +1393,47 @@ func parseUpgradeCheckEntry(rest string) (version string, updateAvailable bool) 
 		return version, updateAvailable
 	}
 	return strings.TrimSpace(rest), false
+}
+
+// expectedDesktopAssetLabel returns the preferred versioned release filename
+// (e.g. "Myaaw-v2026.12.22-darwin-arm64.dmg") when tag and legacyName allow
+// inserting the tag after "Myaaw-", or legacyName otherwise.
+func expectedDesktopAssetLabel(tag, legacyName string) string {
+	t := strings.TrimSpace(tag)
+	if t != "" && strings.HasPrefix(legacyName, "Myaaw-") {
+		return "Myaaw-" + t + "-" + strings.TrimPrefix(legacyName, "Myaaw-")
+	}
+	return legacyName
+}
+
+// findDesktopReleaseAsset locates the desktop release asset matching either the
+// versioned filename ("Myaaw-<tag>-<platform>.<ext>") or the legacy unversioned
+// filename ("Myaaw-<platform>.<ext>").
+func findDesktopReleaseAsset(assets []updaterReleaseAsset, tag, legacyName string) *updaterReleaseAsset {
+	if legacyName == "" {
+		return nil
+	}
+	versionedName := expectedDesktopAssetLabel(tag, legacyName)
+	if versionedName != legacyName {
+		for i := range assets {
+			if assets[i].Name == versionedName {
+				return &assets[i]
+			}
+		}
+	}
+	for i := range assets {
+		if assets[i].Name == legacyName {
+			return &assets[i]
+		}
+	}
+	if strings.HasPrefix(legacyName, "Myaaw-") {
+		suffix := "-" + strings.TrimPrefix(legacyName, "Myaaw-")
+		for i := range assets {
+			name := assets[i].Name
+			if strings.HasPrefix(name, "Myaaw-") && strings.HasSuffix(name, suffix) {
+				return &assets[i]
+			}
+		}
+	}
+	return nil
 }

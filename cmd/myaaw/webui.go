@@ -879,7 +879,7 @@ func webuiRelease(version string) (webuiReleaseInfo, error) {
 	info := webuiReleaseInfo{Tag: result.TagName}
 	for _, asset := range result.Assets {
 		switch {
-		case strings.HasPrefix(asset.Name, webuiAssetPrefix) && strings.HasSuffix(asset.Name, webuiAssetSuffix):
+		case matchWebUIAssetName(asset.Name):
 			info.AssetName = asset.Name
 			info.DownloadURL = asset.BrowserDownloadURL
 		case asset.Name == "SHA256SUMS":
@@ -887,9 +887,16 @@ func webuiRelease(version string) (webuiReleaseInfo, error) {
 		}
 	}
 	if info.DownloadURL == "" {
-		return webuiReleaseInfo{}, fmt.Errorf("no WebUI bundle found in release %s (expected %s*%s)", result.TagName, webuiAssetPrefix, webuiAssetSuffix)
+		return webuiReleaseInfo{}, fmt.Errorf("no WebUI bundle found in release %s (expected Myaaw-webui-*%s)", result.TagName, webuiAssetSuffix)
 	}
 	return info, nil
+}
+
+// matchWebUIAssetName matches both capitalized ("Myaaw-webui-<tag>.tar.gz")
+// and legacy lowercase ("myaaw-webui-<tag>.tar.gz") release archives.
+func matchWebUIAssetName(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasPrefix(lower, webuiAssetPrefix) && strings.HasSuffix(lower, webuiAssetSuffix)
 }
 
 func verifyBundleChecksum(filePath string, rel webuiReleaseInfo) error {

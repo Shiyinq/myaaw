@@ -20,6 +20,8 @@
 		REPO_URL,
 		RULE_ITEMS,
 		SETUP_STEPS,
+		resolveLatestDesktopDownloads,
+		type DesktopDownload,
 		type InstallMethodId
 	} from '$lib/landing/sections';
 
@@ -29,6 +31,7 @@
 	let bloubWrapEl: HTMLButtonElement | null = $state(null);
 	let copyWrapEl: HTMLDivElement | null = $state(null);
 	let activeMethod = $state<InstallMethodId>('cli');
+	let desktopDownloads = $state<readonly DesktopDownload[]>(DESKTOP_DOWNLOADS);
 
 	const currentMethod = $derived(
 		INSTALL_METHODS.find((m) => m.id === activeMethod) ?? INSTALL_METHODS[0]
@@ -43,9 +46,17 @@
 	}
 
 	onMount(() => {
-		if (!rootEl || isReducedMotion()) return;
-
 		let cancelled = false;
+		void resolveLatestDesktopDownloads().then((resolved) => {
+			if (!cancelled) desktopDownloads = resolved;
+		});
+
+		if (!rootEl || isReducedMotion()) {
+			return () => {
+				cancelled = true;
+			};
+		}
+
 		let ctx: { revert: () => void } | null = null;
 
 		void loadGsap().then((bundle) => {
@@ -339,7 +350,7 @@
 				</div>
 
 				<div class="flex shrink-0 flex-wrap items-center gap-2">
-					{#each DESKTOP_DOWNLOADS.filter((d) => d.primary) as item (item.id)}
+					{#each desktopDownloads.filter((d) => d.primary) as item (item.id)}
 						<a
 							href={item.url}
 							target="_blank"

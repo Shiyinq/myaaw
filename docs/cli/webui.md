@@ -15,7 +15,7 @@ myaaw webui install --version v2026.11.9
 myaaw webui install --public           # public hosting: no /setup, no login host hints
 ```
 
-The command downloads `myaaw-webui-<tag>.tar.gz` from GitHub Releases, extracts it
+The command downloads `Myaaw-webui-<tag>.tar.gz` from GitHub Releases, extracts it
 to `~/.myaaw/webui/current`, and writes `~/.myaaw/webui/config.json`.
 
 You can also install the dashboard **without the binary**:
@@ -154,7 +154,7 @@ Keep the control plane on loopback and expose either `myaaw webui` (same-origin 
 
 - The dashboard binds `127.0.0.1` only.
 - The bundle is platform-independent (pure JS), so one artifact works on every OS.
-- `webui install` needs a release that contains `myaaw-webui-*.tar.gz`. Until such
+- `webui install` needs a release that contains `Myaaw-webui-*.tar.gz`. Until such
   a release exists, `install` reports that no WebUI bundle was found.
 - `myaaw api` defaults to `--host 127.0.0.1`; use `--host 0.0.0.0` only behind a
   tunnel or reverse proxy.

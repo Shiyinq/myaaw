@@ -481,6 +481,7 @@ export interface DesktopDownload {
 	platform: DesktopPlatformId;
 	primary?: boolean;
 	filename: string;
+	matchSuffix: string;
 	url: string;
 	buttonLabelKey: string;
 	menuTitleKey: string;
@@ -488,7 +489,8 @@ export interface DesktopDownload {
 	ext: string;
 }
 
-const LATEST_DOWNLOAD_BASE = `${RELEASES_URL}/latest/download`;
+const LATEST_RELEASE_URL = `${RELEASES_URL}/latest`;
+const LATEST_RELEASE_API_URL = 'https://api.github.com/repos/Shiyinq/myaaw/releases/latest';
 
 export const DESKTOP_DOWNLOADS: readonly DesktopDownload[] = [
 	{
@@ -496,7 +498,8 @@ export const DESKTOP_DOWNLOADS: readonly DesktopDownload[] = [
 		platform: 'macos',
 		primary: true,
 		filename: 'Myaaw-darwin-arm64.dmg',
-		url: `${LATEST_DOWNLOAD_BASE}/Myaaw-darwin-arm64.dmg`,
+		matchSuffix: '-darwin-arm64.dmg',
+		url: LATEST_RELEASE_URL,
 		buttonLabelKey: 'landing.desktop_download.for_macos',
 		menuTitleKey: 'landing.desktop_download.macos_title',
 		menuSubKey: 'landing.desktop_download.macos_sub',
@@ -507,7 +510,8 @@ export const DESKTOP_DOWNLOADS: readonly DesktopDownload[] = [
 		platform: 'windows',
 		primary: true,
 		filename: 'Myaaw-windows-amd64-setup.exe',
-		url: `${LATEST_DOWNLOAD_BASE}/Myaaw-windows-amd64-setup.exe`,
+		matchSuffix: '-windows-amd64-setup.exe',
+		url: LATEST_RELEASE_URL,
 		buttonLabelKey: 'landing.desktop_download.for_windows',
 		menuTitleKey: 'landing.desktop_download.windows_setup_title',
 		menuSubKey: 'landing.desktop_download.windows_setup_sub',
@@ -517,7 +521,8 @@ export const DESKTOP_DOWNLOADS: readonly DesktopDownload[] = [
 		id: 'windows_portable',
 		platform: 'windows',
 		filename: 'Myaaw-windows-amd64.exe',
-		url: `${LATEST_DOWNLOAD_BASE}/Myaaw-windows-amd64.exe`,
+		matchSuffix: '-windows-amd64.exe',
+		url: LATEST_RELEASE_URL,
 		buttonLabelKey: 'landing.desktop_download.for_windows',
 		menuTitleKey: 'landing.desktop_download.windows_portable_title',
 		menuSubKey: 'landing.desktop_download.windows_portable_sub',
@@ -528,13 +533,58 @@ export const DESKTOP_DOWNLOADS: readonly DesktopDownload[] = [
 		platform: 'linux',
 		primary: true,
 		filename: 'Myaaw-linux-amd64.deb',
-		url: `${LATEST_DOWNLOAD_BASE}/Myaaw-linux-amd64.deb`,
+		matchSuffix: '-linux-amd64.deb',
+		url: LATEST_RELEASE_URL,
 		buttonLabelKey: 'landing.desktop_download.for_linux',
 		menuTitleKey: 'landing.desktop_download.linux_title',
 		menuSubKey: 'landing.desktop_download.linux_sub',
 		ext: '.deb'
 	}
 ];
+
+interface GitHubReleaseAsset {
+	name?: string;
+	browser_download_url?: string;
+}
+
+let latestDownloadsPromise: Promise<readonly DesktopDownload[]> | null = null;
+
+/**
+ * Resolves direct asset download URLs from the latest GitHub Release so
+ * versioned installers (`Myaaw-<tag>-...`) and legacy unversioned names both
+ * stay one-click. Falls back to the latest release page on error.
+ */
+export function resolveLatestDesktopDownloads(): Promise<readonly DesktopDownload[]> {
+	if (typeof fetch === 'undefined') return Promise.resolve(DESKTOP_DOWNLOADS);
+	if (latestDownloadsPromise) return latestDownloadsPromise;
+
+	latestDownloadsPromise = fetch(LATEST_RELEASE_API_URL, {
+		headers: { Accept: 'application/vnd.github+json' }
+	})
+		.then(async (res) => {
+			if (!res.ok) return DESKTOP_DOWNLOADS;
+			const data = (await res.json()) as { assets?: GitHubReleaseAsset[] };
+			const assets = Array.isArray(data.assets) ? data.assets : [];
+			return DESKTOP_DOWNLOADS.map((item) => {
+				const matched = assets.find(
+					(a) =>
+						typeof a.name === 'string' &&
+						typeof a.browser_download_url === 'string' &&
+						a.name.startsWith('Myaaw-') &&
+						a.name.endsWith(item.matchSuffix)
+				);
+				if (!matched?.name || !matched.browser_download_url) return item;
+				return {
+					...item,
+					filename: matched.name,
+					url: matched.browser_download_url
+				};
+			});
+		})
+		.catch(() => DESKTOP_DOWNLOADS);
+
+	return latestDownloadsPromise;
+}
 
 export function detectVisitorOS(): DesktopPlatformId {
 	if (typeof navigator === 'undefined') return 'macos';
@@ -555,10 +605,11 @@ export function detectVisitorOS(): DesktopPlatformId {
 	return 'macos';
 }
 
-export function primaryDesktopDownload(platform: DesktopPlatformId): DesktopDownload {
-	return (
-		DESKTOP_DOWNLOADS.find((d) => d.platform === platform && d.primary) ?? DESKTOP_DOWNLOADS[0]
-	);
+export function primaryDesktopDownload(
+	platform: DesktopPlatformId,
+	downloads: readonly DesktopDownload[] = DESKTOP_DOWNLOADS
+): DesktopDownload {
+	return downloads.find((d) => d.platform === platform && d.primary) ?? downloads[0];
 }
 
 export const INSTALL_METHODS: readonly InstallMethod[] = [

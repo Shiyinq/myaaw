@@ -346,3 +346,22 @@ func TestResolveStaticBundleDir(t *testing.T) {
 		t.Fatal("resolveStaticBundleDir(empty) = true, want false")
 	}
 }
+
+func TestMatchWebUIAssetName(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"Myaaw-webui-v2026.12.22.tar.gz", true},
+		{"myaaw-webui-v2026.12.22.tar.gz", true},
+		{"MYAAW-WEBUI-v2026.12.22.TAR.GZ", true},
+		{"Myaaw-v2026.12.22-darwin-arm64.dmg", false},
+		{"myaaw-darwin-arm64", false},
+		{"SHA256SUMS", false},
+	}
+	for _, tt := range tests {
+		if got := matchWebUIAssetName(tt.name); got != tt.want {
+			t.Errorf("matchWebUIAssetName(%q) = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

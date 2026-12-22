@@ -77,7 +77,7 @@ Description: Myaaw native desktop application
  Native desktop dashboard for managing local and remote Myaaw AI agents.
 EOF
 
-DEB_OUT="${ROOT_DIR}/bin/${APP_NAME}-linux-${ARCH}.deb"
+DEB_OUT="${ROOT_DIR}/bin/${APP_NAME}-${RAW_VERSION}-linux-${ARCH}.deb"
 rm -f "${DEB_OUT}"
 dpkg-deb --build --root-owner-group "${STAGE_DIR}" "${DEB_OUT}"
 

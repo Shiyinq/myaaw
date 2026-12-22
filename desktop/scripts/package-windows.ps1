@@ -42,7 +42,7 @@ $WinFileVersion = ($NumParts[0..3] -join '.')
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
-$OutExe = Join-Path $BinDir "Myaaw-windows-$Arch.exe"
+$OutExe = Join-Path $BinDir "Myaaw-$Version-windows-$Arch.exe"
 $WinResDir = Join-Path $DesktopDir "winres"
 $SysoPattern = Join-Path $DesktopDir "rsrc_windows_*.syso"
 
@@ -139,7 +139,7 @@ if (-not $SkipInstaller) {
 
     if ($MakensisPath) {
         $NsiScript = Join-Path $DesktopDir "build\windows\installer.nsi"
-        $SetupExe = Join-Path $BinDir "Myaaw-windows-$Arch-setup.exe"
+        $SetupExe = Join-Path $BinDir "Myaaw-$Version-windows-$Arch-setup.exe"
         if (Test-Path $NsiScript) {
             Write-Host "Creating NSIS installer: $SetupExe..."
             & $MakensisPath `

@@ -135,7 +135,7 @@ rm -f "${ROOT_DIR}/bin/myaaw-desktop"
 echo "✅ Packaged app bundle: ${APP_DIR}"
 
 if [[ "${CREATE_DMG}" -eq 1 ]]; then
-	DMG_PATH="${ROOT_DIR}/bin/${APP_NAME}-darwin-${ARCH}.dmg"
+	DMG_PATH="${ROOT_DIR}/bin/${APP_NAME}-${RAW_VERSION}-darwin-${ARCH}.dmg"
 	DMG_STAGE="${TMP_WORKDIR}/dmg-stage"
 	mkdir -p "${DMG_STAGE}"
 	cp -R "${APP_DIR}" "${DMG_STAGE}/"

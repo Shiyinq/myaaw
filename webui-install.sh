@@ -119,7 +119,7 @@ RELEASE_JSON="$TMP_DIR/release.json"
 curl -fsSL -H "Accept: application/vnd.github+json" -H "User-Agent: myaaw-webui-install" "$RELEASE_URL" -o "$RELEASE_JSON"
 
 RELEASE_TAG="$(grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' "$RELEASE_JSON" | head -n 1 | sed -E 's/.*"([^"]+)"$/\1/')"
-DOWNLOAD_URL="$(grep -oE '"browser_download_url"[[:space:]]*:[[:space:]]*"https://[^"]*/myaaw-webui-[^"]+\.tar\.gz"' "$RELEASE_JSON" | head -n 1 | sed -E 's/.*"([^"]+)"$/\1/')"
+DOWNLOAD_URL="$(grep -oE '"browser_download_url"[[:space:]]*:[[:space:]]*"https://[^"]*/[Mm]yaaw-webui-[^"]+\.tar\.gz"' "$RELEASE_JSON" | head -n 1 | sed -E 's/.*"([^"]+)"$/\1/')"
 CHECKSUM_URL="$(grep -oE '"browser_download_url"[[:space:]]*:[[:space:]]*"https://[^"]*/SHA256SUMS"' "$RELEASE_JSON" | head -n 1 | sed -E 's/.*"([^"]+)"$/\1/')"
 ASSET_NAME="${DOWNLOAD_URL##*/}"
 

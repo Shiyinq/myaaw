@@ -1,7 +1,7 @@
 # Install and start the Myaaw WebUI static PWA bundle on Windows (no Node.js required).
 #
 # Note: For most Windows users, the native Myaaw Desktop installer
-# (`Myaaw-windows-amd64-setup.exe` on GitHub Releases) is recommended.
+# (`Myaaw-<version>-windows-amd64-setup.exe` on GitHub Releases) is recommended.
 #
 # Usage (PowerShell):
 #   irm https://raw.githubusercontent.com/Shiyinq/myaaw/main/webui-install.ps1 -OutFile webui-install.ps1
@@ -130,7 +130,7 @@ if ($MyaawExe) {
 } else {
     Write-Host ""
     Write-Host "myaaw.exe was not found on this machine." -ForegroundColor Yellow
-    Write-Host "For Windows, install the native Myaaw Desktop app (Myaaw-windows-amd64-setup.exe) from:"
+    Write-Host "For Windows, install the native Myaaw Desktop app (Myaaw-<version>-windows-amd64-setup.exe) from:"
     Write-Host "  https://github.com/$Repo/releases"
     Write-Host "Or serve the extracted static PWA folder ($Current\build) with any static web server."
 }
