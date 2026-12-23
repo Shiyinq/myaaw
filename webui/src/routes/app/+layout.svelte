@@ -3,6 +3,8 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
+		ArrowLeft,
+		ArrowRight,
 		Boxes,
 		Keyboard,
 		Languages,
@@ -67,6 +69,7 @@
 	import FocusRail from '$lib/components/focus/FocusRail.svelte';
 	import FocusTabBar from '$lib/components/focus/FocusTabBar.svelte';
 	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
+	import SidebarToggleIcon from '$lib/components/app/SidebarToggleIcon.svelte';
 	import MiniRail from '$lib/components/app/MiniRail.svelte';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
@@ -283,9 +286,77 @@
 		};
 	});
 
+	// Track in-app history depth so Titlebar back/forward buttons stay scoped
+	// to this session and accurately reflect whether back or forward is possible.
+	function readHistoryIndex(): number | null {
+		if (typeof window === 'undefined') return null;
+		const state = window.history.state as Record<string, unknown> | null;
+		const raw = state?.['sveltekit:history'];
+		return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
+	}
+
+	const initialHistoryIndex = readHistoryIndex() ?? 0;
+	let navHistoryMin = $state(initialHistoryIndex);
+	let navHistoryIndex = $state(initialHistoryIndex);
+	let navHistoryMax = $state(initialHistoryIndex);
+
+	const canGoBack = $derived(navHistoryIndex > navHistoryMin);
+	const canGoForward = $derived(navHistoryIndex < navHistoryMax);
+	const canToggleSidebar = $derived(!focusMode && !(wide && settingsRailOnly));
+	const titlebarSidebarOpen = $derived(
+		canToggleSidebar && (wide ? !sidebar.collapsed : drawerOpen)
+	);
+
+	function goBack() {
+		if (!canGoBack || typeof window === 'undefined') return;
+		window.history.back();
+	}
+
+	function goForward() {
+		if (!canGoForward || typeof window === 'undefined') return;
+		window.history.forward();
+	}
+
+	function toggleTitlebarSidebar() {
+		if (!canToggleSidebar) return;
+		if (wide) sidebar.toggle();
+		else drawerOpen = !drawerOpen;
+	}
+
 	// A drawer that stays open hides the page it just navigated to.
-	afterNavigate(() => {
+	afterNavigate((navigation) => {
 		drawerOpen = false;
+		const idx = readHistoryIndex();
+		if (navigation.type === 'enter') {
+			const enterIdx = idx ?? navHistoryIndex;
+			navHistoryMin = enterIdx;
+			navHistoryIndex = enterIdx;
+			navHistoryMax = enterIdx;
+			return;
+		}
+		if (idx !== null) {
+			if (navigation.type === 'popstate') {
+				navHistoryIndex = idx;
+				if (idx < navHistoryMin) navHistoryMin = idx;
+				if (idx > navHistoryMax) navHistoryMax = idx;
+			} else if (idx > navHistoryIndex) {
+				navHistoryIndex = idx;
+				navHistoryMax = idx;
+			} else if (idx < navHistoryIndex) {
+				navHistoryIndex = idx;
+				if (idx < navHistoryMin) navHistoryMin = idx;
+			}
+			return;
+		}
+		if (navigation.type === 'popstate' && typeof navigation.delta === 'number') {
+			navHistoryIndex = Math.max(
+				navHistoryMin,
+				Math.min(navHistoryMax, navHistoryIndex + navigation.delta)
+			);
+		} else if (navigation.from?.url.href !== navigation.to?.url.href) {
+			navHistoryIndex += 1;
+			navHistoryMax = navHistoryIndex;
+		}
 	});
 
 	$effect(() => {
@@ -988,9 +1059,67 @@
 	></div>
 	<div
 		data-desktop-titlebar
-		aria-hidden="true"
-		class="hidden h-8 shrink-0 items-center justify-center px-24 select-none"
+		class="relative hidden h-8 shrink-0 items-center justify-center select-none"
 	>
+		<div
+			data-desktop-titlebar-controls
+			data-no-drag
+			class="absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5"
+		>
+			<button
+				type="button"
+				data-titlebar-sidebar-toggle
+				data-sidebar-open={titlebarSidebarOpen ? 'true' : 'false'}
+				disabled={!canToggleSidebar}
+				aria-pressed={canToggleSidebar ? titlebarSidebarOpen : undefined}
+				aria-keyshortcuts="Control+\ Meta+\"
+				title={wide
+					? sidebar.collapsed
+						? t('myaaw.sidebar.expand')
+						: t('myaaw.sidebar.collapse')
+					: drawerOpen
+						? t('myaaw.sidebar.close')
+						: t('myaaw.sidebar.open')}
+				aria-label={wide
+					? sidebar.collapsed
+						? t('myaaw.sidebar.expand')
+						: t('myaaw.sidebar.collapse')
+					: drawerOpen
+						? t('myaaw.sidebar.close')
+						: t('myaaw.sidebar.open')}
+				onclick={toggleTitlebarSidebar}
+				class={[
+					'flex h-6 w-7 items-center justify-center rounded-md transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-35',
+					titlebarSidebarOpen
+						? 'text-foreground/85 hover:bg-muted/80 hover:text-foreground'
+						: 'text-muted-foreground hover:bg-muted/80 hover:text-foreground'
+				]}
+			>
+				<SidebarToggleIcon open={titlebarSidebarOpen} class="h-4 w-4" />
+			</button>
+			<button
+				type="button"
+				data-titlebar-nav-back
+				disabled={!canGoBack}
+				title={t('myaaw.nav.back')}
+				aria-label={t('myaaw.nav.back')}
+				onclick={goBack}
+				class="flex h-6 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-muted/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-35"
+			>
+				<ArrowLeft class="h-4 w-4" />
+			</button>
+			<button
+				type="button"
+				data-titlebar-nav-forward
+				disabled={!canGoForward}
+				title={t('myaaw.nav.forward')}
+				aria-label={t('myaaw.nav.forward')}
+				onclick={goForward}
+				class="flex h-6 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-muted/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 disabled:pointer-events-none disabled:opacity-35"
+			>
+				<ArrowRight class="h-4 w-4" />
+			</button>
+		</div>
 		<div
 			class="pointer-events-none flex min-w-0 items-center gap-1.5 text-[11px] font-medium tracking-tight text-muted-foreground/75"
 		>

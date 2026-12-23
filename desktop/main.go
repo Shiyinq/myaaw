@@ -315,8 +315,7 @@ func main() {
 		BackgroundType:     application.BackgroundTypeSolid,
 		BackgroundColour:   application.NewRGB(23, 29, 48),
 		Mac: application.MacWindow{
-			TitleBar:                application.MacTitleBarHidden,
-			InvisibleTitleBarHeight: 32,
+			TitleBar: application.MacTitleBarHidden,
 		},
 	})
 	mainWin.Store(mainWindow)

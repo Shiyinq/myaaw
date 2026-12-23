@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { PanelLeft, X } from 'lucide-svelte';
+	import { X } from 'lucide-svelte';
+	import SidebarToggleIcon from '$lib/components/app/SidebarToggleIcon.svelte';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import MyaawWordmark from '$lib/components/common/MyaawWordmark.svelte';
 	import { agentSelection, sidebar } from '$lib/stores';
@@ -65,6 +66,7 @@
 		</div>
 	</a>
 	<button
+		data-sidebar-collapse
 		class={[
 			'absolute inset-y-0 right-0 hidden w-10 items-center justify-end self-stretch rounded-l-md pr-1 text-muted-foreground hover:bg-muted hover:text-foreground md:flex',
 			compact
@@ -77,7 +79,7 @@
 		aria-keyshortcuts="Control+\\ Meta+\\"
 	>
 		<span class="grid size-6 place-items-center rounded-md bg-muted/70">
-			<PanelLeft class="h-4 w-4" />
+			<SidebarToggleIcon open={true} class="h-4 w-4" />
 		</span>
 	</button>
 	<button
@@ -105,5 +107,5 @@
 	aria-label={t('myaaw.sidebar.expand')}
 	aria-keyshortcuts="Control+\\ Meta+\\"
 >
-	<PanelLeft class="h-4 w-4" />
+	<SidebarToggleIcon open={false} class="h-4 w-4" />
 </button>
