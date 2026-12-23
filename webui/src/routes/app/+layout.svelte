@@ -1023,8 +1023,9 @@
 			(!(isChat || isGroupChat) || floatingChatHeader)
 	);
 
-	// iOS-style mobile back button appears on pushed/detail routes (active chat
-	// rooms, group chats, Kanban project detail, and Bots utility sub-pages).
+	// Mobile back button appears on pushed/detail routes (active chat rooms,
+	// group chats, Settings, Kanban project detail, and Bots utility sub-pages).
+	let isSettings = $derived(isActive('/app/settings'));
 	let isKanbanProjectDetail = $derived(
 		page.url.pathname.startsWith('/app/cockpit/kanban/') &&
 			page.url.pathname !== '/app/cockpit/kanban/'
@@ -1033,8 +1034,10 @@
 		botsMode && (isActive('/app/artifacts') || isActive('/app/schedule'))
 	);
 	let showMobileBack = $derived(
-		!focusMode &&
-			(isChat || isGroupChat || (isBotsUtility && !isBotsTopTab) || isKanbanProjectDetail)
+		Boolean(topBarTitle.mobileBack) ||
+			isSettings ||
+			(!focusMode &&
+				(isChat || isGroupChat || (isBotsUtility && !isBotsTopTab) || isKanbanProjectDetail))
 	);
 	let mobileBackHref = $derived.by(() => {
 		if (isKanbanProjectDetail) return '/app/cockpit/kanban';
@@ -1043,14 +1046,18 @@
 		return '/app';
 	});
 
-	// Hide the mobile bottom tab bar inside active chat rooms (outside Focus
-	// mode) and while drawers/sheets are open, mirroring iOS hidesBottomBarWhenPushed.
+	// Hide the mobile bottom tab bar inside dedicated pushed views (Settings,
+	// active chat rooms outside Focus mode) and while drawers/sheets are open.
 	let mobileTabBarHidden = $derived(
-		drawerOpen || mobileMoreOpen || (!focusMode && (isChat || isGroupChat))
+		drawerOpen || mobileMoreOpen || isSettings || (!focusMode && (isChat || isGroupChat))
 	);
 	let mobileTabBarReservesSpace = $derived(!mobileTabBarHidden && !mobileKeyboardOpen);
 
 	function handleMobileBack() {
+		if (topBarTitle.mobileBack) {
+			topBarTitle.mobileBack();
+			return;
+		}
 		if (isBotsUtility || isKanbanProjectDetail) {
 			void goto(mobileBackHref);
 			return;
@@ -1472,18 +1479,10 @@
 									: 'lg:px-6'
 						]}
 					>
-						<!-- iOS 26 Liquid Glass floating left circle: Back chevron on pushed
-				     chat/detail views, or Mascot drawer button on top-level views.
-				     Hidden from md up where the desktop sidebar stays on screen. -->
-						{#if focusMode}
-							{#if !isChat}
-								<div
-									class="mobile-glass-control pointer-events-auto grid size-10 shrink-0 place-items-center rounded-full md:hidden"
-								>
-									<Myaaw mood="attentif" size={26} eager color={agentSelection.color} />
-								</div>
-							{/if}
-						{:else if showMobileBack}
+						<!-- Mobile floating left circle: uniform Back chevron on pushed/detail
+				     views (Chat, Settings, Kanban detail), or Mascot drawer button on
+				     top-level views. Hidden from md up where the desktop sidebar stays on screen. -->
+						{#if showMobileBack}
 							<button
 								type="button"
 								data-mobile-back
@@ -1494,6 +1493,14 @@
 							>
 								<ChevronLeft class="size-5 -translate-x-px" strokeWidth={2.25} />
 							</button>
+						{:else if focusMode}
+							{#if !isChat}
+								<div
+									class="mobile-glass-control pointer-events-auto grid size-10 shrink-0 place-items-center rounded-full md:hidden"
+								>
+									<Myaaw mood="attentif" size={26} eager color={agentSelection.color} />
+								</div>
+							{/if}
 						{:else}
 							<button
 								type="button"
@@ -1547,21 +1554,23 @@
 								>
 									<span class="truncate">{title}</span>
 								</h1>
-							{:else if topBarTitle.value}
-								<!-- A page can name itself: centered floating iOS title on mobile,
-						     signature rounded pill on desktop. -->
-								<h1
-									class="pointer-events-auto inline-flex max-w-[min(100%,14rem)] items-center text-[length:var(--mobile-nav-title)] font-semibold tracking-[-0.015em] text-foreground md:h-11 md:max-w-full md:rounded-full md:border md:border-border/75 md:bg-card/85 md:px-4 md:text-sm md:tracking-tight md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
-									title={topBarTitle.description || topBarTitle.value}
-								>
-									<span class="truncate">{topBarTitle.value}</span>
-								</h1>
 							{:else}
+								{@const desktopLabel = topBarTitle.value || t(current.label)}
+								{@const mobileLabel = topBarTitle.mobileValue || desktopLabel}
+								<!-- Centered floating title on mobile (with optional mobile-only
+								     detail override), signature rounded pill on desktop. -->
 								<h1
 									class="pointer-events-auto inline-flex max-w-[min(100%,14rem)] items-center text-[length:var(--mobile-nav-title)] font-semibold tracking-[-0.015em] text-foreground md:h-11 md:max-w-full md:rounded-full md:border md:border-border/75 md:bg-card/85 md:px-4 md:text-sm md:tracking-tight md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
-									title={t(current.description)}
+									title={topBarTitle.value
+										? topBarTitle.description || topBarTitle.value
+										: t(current.description)}
 								>
-									<span class="truncate">{t(current.label)}</span>
+									{#if topBarTitle.mobileValue}
+										<span class="truncate md:hidden">{mobileLabel}</span>
+										<span class="hidden truncate md:inline">{desktopLabel}</span>
+									{:else}
+										<span class="truncate">{desktopLabel}</span>
+									{/if}
 								</h1>
 							{/if}
 						</div>
@@ -1625,7 +1634,7 @@
 			<main
 				class={[
 					isFullHeight ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1 overflow-y-auto',
-					isFullHeight && !isChat && !isGroupChat && !isCockpitFullBleed
+					isFullHeight && !isChat && !isGroupChat && !isCockpitFullBleed && !isSettings
 						? 'pt-[calc(var(--mobile-header-h)+var(--safe-top))] md:pt-0'
 						: '',
 					isFullHeight && mobileTabBarReservesSpace

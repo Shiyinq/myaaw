@@ -2251,6 +2251,11 @@ a:hover .myaaw-wordmark {
 		overscroll-behavior-y: none;
 	}
 
+	/* Mobile inset-list views reuse desktop <aside> wrappers; drop theme aside gradients on < md. */
+	[data-mobile-plain-aside] {
+		background-image: none !important;
+	}
+
 	/*
 	 * Prevent iOS Safari automatic page-zoom when focusing text inputs/textareas
 	 * whose computed font-size is smaller than 16px. Native <select> opens a
@@ -2283,29 +2288,47 @@ a:hover .myaaw-wordmark {
 		content: '';
 		position: absolute;
 		inset: 0 0 auto 0;
-		height: calc(var(--mobile-header-h) + var(--safe-top) + 1.25rem);
+		height: calc(var(--mobile-header-h) + var(--safe-top) + 1rem);
 		pointer-events: none;
 		z-index: -1;
 		background: linear-gradient(
 			to bottom,
-			color-mix(in oklab, var(--background) 88%, transparent) 0%,
-			color-mix(in oklab, var(--background) 62%, transparent) 52%,
+			color-mix(in oklab, var(--background) 42%, transparent) 0%,
 			transparent 100%
 		);
-		-webkit-backdrop-filter: saturate(160%) blur(16px);
-		backdrop-filter: saturate(160%) blur(16px);
-		-webkit-mask-image: linear-gradient(to bottom, black 0%, black 56%, transparent 100%);
-		mask-image: linear-gradient(to bottom, black 0%, black 56%, transparent 100%);
+		-webkit-backdrop-filter: saturate(150%) blur(14px);
+		backdrop-filter: saturate(150%) blur(14px);
+		-webkit-mask-image: linear-gradient(to bottom, black 0%, black 48%, transparent 100%);
+		mask-image: linear-gradient(to bottom, black 0%, black 48%, transparent 100%);
 	}
 
-	:is([data-theme='glass'], [data-theme='mist']) .mobile-top-chrome::before {
-		background: linear-gradient(
-			to bottom,
-			color-mix(in oklab, var(--background) var(--frost-chrome-alpha), transparent) 0%,
-			transparent 100%
-		);
-		-webkit-backdrop-filter: saturate(180%) blur(var(--frost-blur-sheet));
-		backdrop-filter: saturate(180%) blur(var(--frost-blur-sheet));
+	/* Themes with full-viewport body gradients/artwork keep the top edge
+	 * transparent (blur-only) so the header never cuts a dark stripe across
+	 * the page's top glow. */
+	:is(
+			[data-theme='myaaw'],
+			[data-theme='brumek'],
+			[data-theme='ruzai'],
+			[data-theme='jingko'],
+			[data-theme='ambril'],
+			[data-theme='lumutri'],
+			[data-theme='toskir'],
+			[data-theme='nilaru'],
+			[data-theme='ulvio'],
+			[data-theme='rosumi'],
+			[data-theme='kelun'],
+			[data-theme='kremilu'],
+			[data-theme='glass'],
+			[data-theme='mist'],
+			[data-theme='blueprint'],
+			[data-theme='noir']
+		)
+		.mobile-top-chrome::before {
+		background: transparent;
+		-webkit-backdrop-filter: saturate(145%) blur(12px);
+		backdrop-filter: saturate(145%) blur(12px);
+		-webkit-mask-image: linear-gradient(to bottom, black 0%, black 44%, transparent 100%);
+		mask-image: linear-gradient(to bottom, black 0%, black 44%, transparent 100%);
 	}
 
 	:is(

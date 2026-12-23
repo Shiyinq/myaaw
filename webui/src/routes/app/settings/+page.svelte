@@ -18,7 +18,6 @@
 		Accessibility,
 		Bell,
 		Check,
-		ChevronLeft,
 		ChevronRight,
 		Cpu,
 		MessageSquare,
@@ -44,7 +43,7 @@
 		ShellMode,
 		SpeechLanguage
 	} from '$lib/stores/preferences.svelte';
-	import { agentSelection, apiBase, connections } from '$lib/stores';
+	import { agentSelection, apiBase, connections, topBarTitle } from '$lib/stores';
 	import { tts } from '$lib/speech/tts.svelte';
 	import { notificationSounds, playNotification } from '$lib/sound/notify.svelte';
 	import {
@@ -82,6 +81,7 @@
 
 	let activeGroup = $state<SettingsGroupId>('appearance');
 	let mobileDetailOpen = $state(false);
+	let scroller = $state<HTMLElement | null>(null);
 	let detail = $state<HTMLElement | null>(null);
 	const isMacDesktop = $derived(
 		isMacDesktopApp() || (browser && document.documentElement.dataset.desktopMacos === '1')
@@ -170,7 +170,9 @@
 			window.history.replaceState(window.history.state, '', nextUrl);
 		}
 		await tick();
-		if (detail) {
+		if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+			if (scroller) scroller.scrollTop = 0;
+		} else if (detail) {
 			detail.scrollTop = 0;
 			revealPane(detail);
 		}
@@ -178,6 +180,7 @@
 
 	function backToSettingsList() {
 		mobileDetailOpen = false;
+		if (scroller) scroller.scrollTop = 0;
 		if (typeof window !== 'undefined' && window.location.hash) {
 			window.history.replaceState(
 				window.history.state,
@@ -186,6 +189,20 @@
 			);
 		}
 	}
+
+	// Sync mobile top navbar title & uniform circular back button with the active
+	// Settings detail pane so mobile renders a single unified header (desktop md+
+	// stays untouched and continues showing "Settings").
+	$effect(() => {
+		if (mobileDetailOpen) {
+			topBarTitle.setMobileOverride(currentGroupMeta.label, backToSettingsList);
+		} else {
+			topBarTitle.clearMobileOverride();
+		}
+		return () => {
+			topBarTitle.clearMobileOverride();
+		};
+	});
 
 	function changeLanguage(event: Event) {
 		changeLocale((event.currentTarget as HTMLSelectElement).value as Locale);
@@ -596,11 +613,16 @@
 	</label>
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-	<!-- Setting groups: on mobile (< md) styled as an iOS Settings inset grouped list
-	     that pushes into the detail pane; from md up it stays a split sidebar. -->
+<div
+	bind:this={scroller}
+	class="flex h-full min-h-0 flex-col overflow-y-auto pt-[calc(var(--mobile-header-h)+var(--safe-top)+0.25rem)] pb-[max(1.25rem,var(--safe-bottom))] md:pt-0 md:pb-0 lg:flex-row lg:overflow-hidden"
+>
+	<!-- Setting groups: on mobile (< md) styled as a clean inset grouped list
+	     that pushes into the detail pane behind the unified top header; from md
+	     up it stays a split sidebar. -->
 	<aside
 		data-header-pad="aside"
+		data-mobile-plain-aside
 		class={[
 			'shrink-0 flex-col bg-transparent md:flex md:border-b md:bg-card md:frost-aside lg:h-full lg:w-64 lg:border-r lg:border-b-0 lg:pt-16 xl:w-72',
 			mobileDetailOpen ? 'hidden' : 'flex'
@@ -608,11 +630,6 @@
 	>
 		<div class="hidden shrink-0 px-4 py-2.5 md:block lg:pt-1">
 			<SidebarHeader label={t('myaaw.settings.groups')} count={groups.length} />
-		</div>
-		<div class="px-4 pt-3 pb-1 md:hidden">
-			<p class="text-[length:var(--mobile-subhead)] text-muted-foreground">
-				{t('myaaw.settings.subtitle')}
-			</p>
 		</div>
 		<nav
 			aria-label={t('myaaw.settings.title')}
@@ -632,16 +649,14 @@
 						class={[
 							'mobile-press flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors list-row outline-none focus-visible:ring-2 focus-visible:ring-ring/60 md:min-h-0 md:items-start md:gap-2.5 md:rounded-lg md:px-2.5 md:py-2',
 							active
-								? 'bg-accent/55 font-medium text-accent-foreground md:bg-accent'
+								? 'text-foreground/95 active:bg-muted/60 md:bg-accent md:font-medium md:text-accent-foreground'
 								: 'text-foreground/90 active:bg-muted/60 md:text-foreground/85 md:hover:bg-muted'
 						]}
 					>
 						<span
 							class={[
-								'grid size-8 shrink-0 place-items-center rounded-lg md:mt-0.5 md:size-auto md:bg-transparent md:p-0',
-								active
-									? 'bg-primary/15 text-primary md:text-accent-foreground'
-									: 'bg-muted text-foreground md:text-muted-foreground'
+								'grid size-8 shrink-0 place-items-center rounded-lg bg-muted/85 text-foreground md:mt-0.5 md:size-auto md:bg-transparent md:p-0',
+								active ? 'md:text-accent-foreground' : 'md:text-muted-foreground'
 							]}
 						>
 							<Icon class="size-4" />
@@ -671,22 +686,7 @@
 			mobileDetailOpen ? 'block' : 'hidden'
 		]}
 	>
-		<!-- Mobile iOS Master -> Detail back strip -->
-		<div class="sticky top-0 z-20 flex items-center gap-2 px-3.5 py-2 md:hidden">
-			<button
-				type="button"
-				data-settings-mobile-back
-				onclick={backToSettingsList}
-				class="mobile-glass-control mobile-press inline-flex h-9 items-center gap-0.5 rounded-full pr-3 pl-1.5 text-[14px] font-medium text-primary"
-			>
-				<ChevronLeft class="size-4.5 shrink-0" strokeWidth={2.25} />
-				<span>{t('myaaw.settings.title')}</span>
-			</button>
-			<span class="min-w-0 flex-1 truncate text-right text-[14px] font-semibold text-foreground">
-				{currentGroupMeta.label}
-			</span>
-		</div>
-		<div class="mx-auto w-full max-w-3xl p-3.5 sm:p-4 lg:p-0">
+		<div class="mx-auto w-full max-w-3xl px-3.5 pt-2 pb-4 sm:px-4 md:p-4 lg:p-0">
 			{#if activeGroup === 'appearance'}
 				<Card>
 					<CardHeader>
