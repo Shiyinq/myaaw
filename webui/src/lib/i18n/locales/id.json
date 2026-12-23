@@ -159,7 +159,11 @@
 			"settings": "Pengaturan",
 			"profile": "Profil",
 			"back": "Kembali",
-			"forward": "Maju"
+			"forward": "Maju",
+			"mobile_tabbar": "Navigasi utama",
+			"menu": "Menu",
+			"home": "Beranda",
+			"quick_actions": "Aksi cepat"
 		},
 		"rail": {
 			"label": "Navigasi cepat",
@@ -201,6 +205,7 @@
 			"coming_soon": "Segera hadir",
 			"back_home": "Kembali ke beranda Myaaw",
 			"open_app": "Keluar Cockpit",
+			"exit_short": "Keluar",
 			"hero_title": "Ringkasan Cockpit",
 			"open_teams": "Peta Tim",
 			"open_kanban": "Buka Kanban",
@@ -219,6 +224,7 @@
 			"no_active_work": "Belum ada kartu yang sedang dikerjakan atau terblokir.",
 			"delegation_section": "Pimpinan tim langsung",
 			"main_agents": "Agen utama",
+			"main_agents_subtitle": "Agen pimpinan utama yang terhubung langsung dengan Anda di Tim. Ketuk untuk membuka chat Cockpit.",
 			"open_map": "Ubah peta",
 			"no_root_leads": "Hubungkan agen dari Anda di menu Tim untuk menentukan pimpinan utama.",
 			"agents_section": "Daftar agen"

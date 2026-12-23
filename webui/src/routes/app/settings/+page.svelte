@@ -18,6 +18,8 @@
 		Accessibility,
 		Bell,
 		Check,
+		ChevronLeft,
+		ChevronRight,
 		Cpu,
 		MessageSquare,
 		Palette,
@@ -79,6 +81,7 @@
 	];
 
 	let activeGroup = $state<SettingsGroupId>('appearance');
+	let mobileDetailOpen = $state(false);
 	let detail = $state<HTMLElement | null>(null);
 	const isMacDesktop = $derived(
 		isMacDesktopApp() || (browser && document.documentElement.dataset.desktopMacos === '1')
@@ -153,12 +156,15 @@
 		}
 	]);
 
+	const currentGroupMeta = $derived(groups.find((g) => g.id === activeGroup) ?? groups[0]);
+
 	function isGroupId(value: string): value is SettingsGroupId {
 		return (VALID_GROUPS as readonly string[]).includes(value);
 	}
 
 	async function pickGroup(id: SettingsGroupId) {
 		activeGroup = id;
+		mobileDetailOpen = true;
 		if (typeof window !== 'undefined') {
 			const nextUrl = `${window.location.pathname}${window.location.search}#${id}`;
 			window.history.replaceState(window.history.state, '', nextUrl);
@@ -167,6 +173,17 @@
 		if (detail) {
 			detail.scrollTop = 0;
 			revealPane(detail);
+		}
+	}
+
+	function backToSettingsList() {
+		mobileDetailOpen = false;
+		if (typeof window !== 'undefined' && window.location.hash) {
+			window.history.replaceState(
+				window.history.state,
+				'',
+				`${window.location.pathname}${window.location.search}`
+			);
 		}
 	}
 
@@ -247,6 +264,7 @@
 		const hash = window.location.hash.replace(/^#/, '');
 		if (isGroupId(hash)) {
 			activeGroup = hash;
+			mobileDetailOpen = true;
 		}
 	});
 
@@ -579,55 +597,96 @@
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-	<!-- Setting groups: a second sidebar nested inside the main shell sidebar. -->
+	<!-- Setting groups: on mobile (< md) styled as an iOS Settings inset grouped list
+	     that pushes into the detail pane; from md up it stays a split sidebar. -->
 	<aside
 		data-header-pad="aside"
-		class="flex shrink-0 flex-col border-b bg-card frost-aside lg:h-full lg:w-64 lg:border-r lg:border-b-0 lg:pt-16 xl:w-72"
+		class={[
+			'shrink-0 flex-col bg-transparent md:flex md:border-b md:bg-card md:frost-aside lg:h-full lg:w-64 lg:border-r lg:border-b-0 lg:pt-16 xl:w-72',
+			mobileDetailOpen ? 'hidden' : 'flex'
+		]}
 	>
-		<div class="shrink-0 px-4 py-2.5 lg:pt-1">
+		<div class="hidden shrink-0 px-4 py-2.5 md:block lg:pt-1">
 			<SidebarHeader label={t('myaaw.settings.groups')} count={groups.length} />
+		</div>
+		<div class="px-4 pt-3 pb-1 md:hidden">
+			<p class="text-[length:var(--mobile-subhead)] text-muted-foreground">
+				{t('myaaw.settings.subtitle')}
+			</p>
 		</div>
 		<nav
 			aria-label={t('myaaw.settings.title')}
-			class="space-y-0.5 p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+			class="px-3.5 py-2 md:space-y-0.5 md:p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
 		>
-			{#each groups as group (group.id)}
-				{@const Icon = group.icon}
-				{@const active = activeGroup === group.id}
-				<button
-					type="button"
-					data-settings-group={group.id}
-					aria-current={active ? 'page' : undefined}
-					onclick={() => void pickGroup(group.id)}
-					class={[
-						'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors list-row outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-						active
-							? 'bg-accent font-medium text-accent-foreground'
-							: 'text-foreground/85 hover:bg-muted'
-					]}
-				>
-					<Icon
-						class={`mt-0.5 h-4 w-4 shrink-0 ${
-							active ? 'text-accent-foreground' : 'text-muted-foreground'
-						}`}
-					/>
-					<span class="min-w-0 flex-1">
-						<span class="block truncate text-sm leading-tight">{group.label}</span>
-						<span class="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
-							{group.description}
+			<div
+				class="mobile-grouped-list divide-y divide-border/65 md:space-y-0.5 md:divide-y-0 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent"
+			>
+				{#each groups as group (group.id)}
+					{@const Icon = group.icon}
+					{@const active = activeGroup === group.id}
+					<button
+						type="button"
+						data-settings-group={group.id}
+						aria-current={active ? 'page' : undefined}
+						onclick={() => void pickGroup(group.id)}
+						class={[
+							'mobile-press flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors list-row outline-none focus-visible:ring-2 focus-visible:ring-ring/60 md:min-h-0 md:items-start md:gap-2.5 md:rounded-lg md:px-2.5 md:py-2',
+							active
+								? 'bg-accent/55 font-medium text-accent-foreground md:bg-accent'
+								: 'text-foreground/90 active:bg-muted/60 md:text-foreground/85 md:hover:bg-muted'
+						]}
+					>
+						<span
+							class={[
+								'grid size-8 shrink-0 place-items-center rounded-lg md:mt-0.5 md:size-auto md:bg-transparent md:p-0',
+								active
+									? 'bg-primary/15 text-primary md:text-accent-foreground'
+									: 'bg-muted text-foreground md:text-muted-foreground'
+							]}
+						>
+							<Icon class="size-4" />
 						</span>
-					</span>
-				</button>
-			{/each}
+						<span class="min-w-0 flex-1">
+							<span class="block truncate text-[15px] leading-tight font-medium md:text-sm">
+								{group.label}
+							</span>
+							<span
+								class="mt-0.5 block truncate text-[12px] font-normal text-muted-foreground md:text-[11px]"
+							>
+								{group.description}
+							</span>
+						</span>
+						<ChevronRight class="size-4 shrink-0 text-muted-foreground/65 md:hidden" />
+					</button>
+				{/each}
+			</div>
 		</nav>
 	</aside>
 
 	<section
 		bind:this={detail}
 		data-header-pad="detail"
-		class="min-w-0 flex-1 p-4 lg:mt-16 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:pt-2 lg:pb-8"
+		class={[
+			'min-w-0 flex-1 md:block lg:mt-16 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:pt-2 lg:pb-8',
+			mobileDetailOpen ? 'block' : 'hidden'
+		]}
 	>
-		<div class="mx-auto w-full max-w-3xl">
+		<!-- Mobile iOS Master -> Detail back strip -->
+		<div class="sticky top-0 z-20 flex items-center gap-2 px-3.5 py-2 md:hidden">
+			<button
+				type="button"
+				data-settings-mobile-back
+				onclick={backToSettingsList}
+				class="mobile-glass-control mobile-press inline-flex h-9 items-center gap-0.5 rounded-full pr-3 pl-1.5 text-[14px] font-medium text-primary"
+			>
+				<ChevronLeft class="size-4.5 shrink-0" strokeWidth={2.25} />
+				<span>{t('myaaw.settings.title')}</span>
+			</button>
+			<span class="min-w-0 flex-1 truncate text-right text-[14px] font-semibold text-foreground">
+				{currentGroupMeta.label}
+			</span>
+		</div>
+		<div class="mx-auto w-full max-w-3xl p-3.5 sm:p-4 lg:p-0">
 			{#if activeGroup === 'appearance'}
 				<Card>
 					<CardHeader>

@@ -622,15 +622,17 @@
 	data-kanban-table-view
 	class="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pt-1 pb-3 sm:px-4 lg:px-6"
 >
-	<!-- Compact Table controls bar (Group by + Status filter + mobile Sort by) -->
-	<div class="mb-2.5 flex shrink-0 flex-wrap items-center gap-2">
-		<div class="flex flex-wrap items-center gap-1.5 text-xs">
-			<span class="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+	<!-- Compact Table controls bar: iOS segmented Group-by + single-row scrollable filter pills on mobile -->
+	<div class="mb-2.5 flex shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+		<div class="flex w-full items-center gap-1.5 text-xs sm:w-auto">
+			<span
+				class="hidden items-center gap-1 text-[11px] font-medium text-muted-foreground sm:inline-flex"
+			>
 				<Layers class="size-3.5 shrink-0" />
 				<span>{t('myaaw.kanban.group_by_label')}</span>
 			</span>
 			<div
-				class="inline-flex items-center rounded-lg border bg-muted/40 p-0.5"
+				class="grid w-full grid-cols-4 items-center rounded-xl border bg-muted/45 p-0.5 sm:inline-flex sm:w-auto sm:rounded-lg"
 				role="group"
 				aria-label={t('myaaw.kanban.group_by_label')}
 			>
@@ -640,7 +642,7 @@
 						data-kanban-group-option={mode}
 						aria-pressed={groupBy === mode}
 						class={[
-							'rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+							'mobile-press truncate rounded-[0.625rem] px-2 py-1.5 text-xs font-medium transition-colors sm:rounded-md sm:py-1 sm:text-[11px]',
 							groupBy === mode
 								? 'bg-background text-foreground shadow-xs'
 								: 'text-muted-foreground hover:text-foreground'
@@ -655,8 +657,10 @@
 
 		<span class="hidden h-4 w-px bg-border sm:block" aria-hidden="true"></span>
 
-		<div class="flex flex-wrap items-center gap-1.5">
-			<div class="inline-flex items-center gap-1.5">
+		<div
+			class="flex w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden"
+		>
+			<div class="inline-flex shrink-0 items-center gap-1.5">
 				{#if activeStatusFilter}
 					<span class={['size-2 shrink-0 rounded-full', statusDotClass(activeStatusFilter)]}></span>
 				{/if}
@@ -664,10 +668,10 @@
 					aria-label={t('myaaw.kanban.field_status')}
 					data-kanban-table-status-filter
 					class={[
-						'h-7 rounded-md border px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30',
+						'h-8 rounded-full border px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary/30 sm:h-7 sm:rounded-md sm:px-2',
 						activeStatusFilter
 							? 'border-primary/40 bg-primary/5 font-medium text-foreground'
-							: 'bg-background text-foreground'
+							: 'bg-card text-foreground sm:bg-background'
 					]}
 					value={activeStatusFilter ?? ''}
 					onchange={(event) => {
@@ -684,7 +688,7 @@
 				</select>
 			</div>
 
-			<div class="inline-flex items-center gap-1.5">
+			<div class="inline-flex shrink-0 items-center gap-1.5">
 				{#if activePriorityFilter === 'urgent'}
 					<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
 				{:else if activePriorityFilter === 'high'}
@@ -698,10 +702,10 @@
 					aria-label={t('myaaw.kanban.field_priority')}
 					data-kanban-table-priority-filter
 					class={[
-						'h-7 rounded-md border px-2 text-xs outline-none focus:ring-2 focus:ring-primary/30',
+						'h-8 rounded-full border px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary/30 sm:h-7 sm:rounded-md sm:px-2',
 						activePriorityFilter
 							? 'border-primary/40 bg-primary/5 font-medium text-foreground'
-							: 'bg-background text-foreground'
+							: 'bg-card text-foreground sm:bg-background'
 					]}
 					value={activePriorityFilter ?? ''}
 					onchange={(event) => {
@@ -719,10 +723,10 @@
 			</div>
 
 			<!-- Mobile & tablet sort selector (desktop lg+ users sort by clicking column headers) -->
-			<div class="flex items-center gap-1.5 lg:hidden">
+			<div class="flex shrink-0 items-center gap-1 lg:hidden">
 				<select
 					aria-label={t('myaaw.kanban.sort_by_label')}
-					class="h-7 rounded-md border bg-background px-2 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+					class="h-8 rounded-full border bg-card px-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/30 sm:h-7 sm:rounded-md sm:bg-background sm:px-2 sm:text-[11px]"
 					value={sortKey}
 					onchange={(event) => {
 						const next = event.currentTarget.value as SortKey;
@@ -741,7 +745,7 @@
 				<button
 					type="button"
 					aria-label={t('myaaw.kanban.sort_by_label')}
-					class="grid size-7 place-items-center rounded-md border bg-background text-muted-foreground hover:text-foreground"
+					class="mobile-press grid size-8 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground hover:text-foreground sm:size-7 sm:rounded-md sm:bg-background"
 					onclick={() => kanbanStore.setTableSort(sortKey, sortDir === 'asc' ? 'desc' : 'asc')}
 				>
 					{#if sortDir === 'asc'}
@@ -752,7 +756,7 @@
 				</button>
 			</div>
 			{#if queryLoading}
-				<Loader2 class="size-3.5 animate-spin text-muted-foreground" aria-hidden="true" />
+				<Loader2 class="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
 			{/if}
 		</div>
 	</div>
@@ -1009,7 +1013,7 @@
 									<li
 										data-kanban-table-mobile-row={card.id}
 										class={[
-											'space-y-2 px-3 py-2.5 [content-visibility:auto] [contain-intrinsic-size:auto_76px]',
+											'space-y-2 px-3.5 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_84px]',
 											selected && 'bg-primary/5'
 										]}
 									>
@@ -1021,7 +1025,9 @@
 											<span class="mt-0.5 shrink-0 font-mono text-[11px] text-muted-foreground">
 												{card.id}
 											</span>
-											<span class="min-w-0 flex-1 text-xs leading-snug font-medium text-foreground">
+											<span
+												class="min-w-0 flex-1 text-[14px] leading-snug font-medium text-foreground"
+											>
 												{card.title}
 											</span>
 										</button>
@@ -1080,7 +1086,7 @@
 						<select
 							aria-label={t('myaaw.kanban.pagination_per_page')}
 							data-kanban-table-page-size
-							class="h-7 rounded-md border bg-background px-1.5 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+							class="h-8 rounded-full border bg-card px-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/30 sm:h-7 sm:rounded-md sm:bg-background sm:px-1.5 sm:text-[11px]"
 							value={String(pageSize)}
 							onchange={(event) => {
 								const next = Number.parseInt(event.currentTarget.value, 10);
@@ -1099,7 +1105,7 @@
 							data-kanban-table-prev
 							aria-label={t('myaaw.kanban.pagination_prev')}
 							disabled={currentPage <= 0}
-							class="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-40"
+							class="mobile-press inline-flex h-8 items-center gap-1 rounded-full border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-40 sm:h-7 sm:rounded-md sm:bg-background sm:px-2 sm:text-[11px]"
 							onclick={() => kanbanStore.setTablePage(currentPage - 1)}
 						>
 							<ChevronLeft class="size-3.5" />
@@ -1113,7 +1119,7 @@
 							data-kanban-table-next
 							aria-label={t('myaaw.kanban.pagination_next')}
 							disabled={currentPage + 1 >= totalPages}
-							class="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-40"
+							class="mobile-press inline-flex h-8 items-center gap-1 rounded-full border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-40 sm:h-7 sm:rounded-md sm:bg-background sm:px-2 sm:text-[11px]"
 							onclick={() => kanbanStore.setTablePage(currentPage + 1)}
 						>
 							<span class="hidden sm:inline">{t('myaaw.kanban.pagination_next')}</span>

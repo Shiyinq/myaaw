@@ -112,7 +112,10 @@
 	aria-label={name}
 	use:portal={embedded ? null : 'body'}
 >
-	<header class="flex shrink-0 items-center gap-2.5 border-b px-3 py-2" data-desktop-overlay-header>
+	<header
+		class="flex shrink-0 items-center gap-2.5 border-b px-3 pt-[max(0.5rem,var(--safe-top))] pb-2"
+		data-desktop-overlay-header
+	>
 		<span class="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
 			<FolderOpen class="h-4 w-4" />
 		</span>
@@ -164,7 +167,14 @@
 		{/if}
 	</header>
 
-	<div class="min-h-0 flex-1 overflow-auto bg-muted/20">
+	<div
+		class={[
+			'min-h-0 flex-1 bg-muted/20',
+			status?.state === 'ready' && status.url
+				? 'overflow-hidden pb-[var(--safe-bottom)]'
+				: 'overflow-auto pb-[var(--safe-bottom)]'
+		]}
+	>
 		{#if loading}
 			<div
 				class="flex h-full min-h-48 flex-col items-center justify-center gap-2 text-muted-foreground"
@@ -186,7 +196,7 @@
 				src={absoluteUrl(status.url)}
 				title={name}
 				sandbox="allow-scripts allow-forms allow-modals allow-popups"
-				class="h-full min-h-96 w-full border-0 bg-white"
+				class="block h-full w-full border-0 bg-background"
 			></iframe>
 		{:else if status?.state === 'building'}
 			<div

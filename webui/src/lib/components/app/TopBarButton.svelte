@@ -53,15 +53,20 @@
 <Button
 	{variant}
 	size="icon-sm"
-	class={['size-11 shrink-0 rounded-full sm:hidden', tone]}
+	class={[
+		'mobile-press size-10 shrink-0 rounded-full sm:hidden',
+		variant === 'ghost' || variant === 'outline'
+			? 'mobile-glass-control text-foreground hover:text-foreground'
+			: tone
+	]}
 	{onclick}
 	disabled={disabled || loading}
 	aria-label={label}
 	title={label}
 >
 	{#if loading}
-		<Loader2 class="h-4 w-4 animate-spin" />
+		<Loader2 class="size-[18px] animate-spin" />
 	{:else}
-		<Icon class="h-4 w-4" />
+		<Icon class="size-[18px]" />
 	{/if}
 </Button>

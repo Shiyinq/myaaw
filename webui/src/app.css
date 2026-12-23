@@ -2174,3 +2174,329 @@ a:hover .myaaw-wordmark {
 	color: var(--foreground);
 	text-shadow: none;
 }
+
+/* ============================================================================
+ * Native iOS-style Mobile Foundation (< 768px)
+ * ----------------------------------------------------------------------------
+ * Strictly token-driven (ZERO hardcoded iOS colors): every surface, highlight,
+ * border, and text color reads from the active Settings theme tokens
+ * (`--background`, `--card`, `--popover`, `--primary`, `--accent`, `--border`,
+ * `--surface-ring`, `--frost-*`, `--radius`, `--font-sans`).
+ * ============================================================================ */
+:root {
+	--safe-top: env(safe-area-inset-top, 0px);
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--safe-left: env(safe-area-inset-left, 0px);
+	--safe-right: env(safe-area-inset-right, 0px);
+	--mobile-header-h: 3.75rem;
+	--mobile-tabbar-h: 3.5rem;
+	--mobile-tabbar-float-gap: 0.625rem;
+	--mobile-tabbar-clearance: calc(
+		var(--mobile-tabbar-h) + var(--mobile-tabbar-float-gap) + max(var(--safe-bottom), 0.5rem) +
+			0.5rem
+	);
+	/* Fluid iOS HIG mobile typography tokens (respects html textScale %) */
+	--mobile-nav-title: 1.0625rem;
+	--mobile-large-title: 1.625rem;
+	--mobile-body: 0.96875rem;
+	--mobile-subhead: 0.84375rem;
+	--mobile-caption: 0.75rem;
+	--mobile-tab-label: 0.6875rem;
+}
+
+@media (max-width: 359px) {
+	:root {
+		--mobile-header-h: 3.375rem;
+		--mobile-tabbar-h: 3.25rem;
+		--mobile-tabbar-float-gap: 0.5rem;
+		--mobile-nav-title: 1rem;
+		--mobile-large-title: 1.5rem;
+		--mobile-body: 0.9375rem;
+		--mobile-subhead: 0.8125rem;
+		--mobile-tab-label: 0.65625rem;
+	}
+}
+
+@media (min-width: 414px) and (max-width: 767px) {
+	:root {
+		--mobile-large-title: 1.75rem;
+		--mobile-body: 1rem;
+		--mobile-tab-label: 0.71875rem;
+	}
+}
+
+@layer base {
+	html {
+		-webkit-text-size-adjust: 100%;
+		text-size-adjust: 100%;
+	}
+
+	/* Remove default grey tap flash & double-tap zoom delay on touch devices. */
+	button,
+	a,
+	label,
+	select,
+	summary,
+	[role='button'],
+	[role='tab'],
+	[role='menuitem'] {
+		-webkit-tap-highlight-color: transparent;
+		touch-action: manipulation;
+	}
+}
+
+@media (max-width: 767px) {
+	/* Prevent rubber-band bounce from detaching fixed mobile headers & tab bars. */
+	[data-desktop-shell] {
+		overscroll-behavior-y: none;
+	}
+
+	/*
+	 * Prevent iOS Safari automatic page-zoom when focusing text inputs/textareas
+	 * whose computed font-size is smaller than 16px. Native <select> opens a
+	 * system picker sheet without zooming, so compact filter selects keep their
+	 * designed font size.
+	 */
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not(
+			[type='color']
+		),
+	textarea {
+		font-size: max(1rem, 16px);
+	}
+
+	/* Comfortable iOS reading scale inside chat bubbles & markdown prose. */
+	.prose {
+		font-size: var(--mobile-body);
+		line-height: 1.55;
+	}
+}
+
+/* iOS 26 Liquid Glass floating top chrome + progressive scroll-edge fade (< 768px only;
+ * inherits active Settings theme colors with zero hardcoded iOS hues). */
+@media (max-width: 767px) {
+	.mobile-top-chrome {
+		background: transparent;
+		border-bottom: 0;
+	}
+
+	.mobile-top-chrome::before {
+		content: '';
+		position: absolute;
+		inset: 0 0 auto 0;
+		height: calc(var(--mobile-header-h) + var(--safe-top) + 1.25rem);
+		pointer-events: none;
+		z-index: -1;
+		background: linear-gradient(
+			to bottom,
+			color-mix(in oklab, var(--background) 88%, transparent) 0%,
+			color-mix(in oklab, var(--background) 62%, transparent) 52%,
+			transparent 100%
+		);
+		-webkit-backdrop-filter: saturate(160%) blur(16px);
+		backdrop-filter: saturate(160%) blur(16px);
+		-webkit-mask-image: linear-gradient(to bottom, black 0%, black 56%, transparent 100%);
+		mask-image: linear-gradient(to bottom, black 0%, black 56%, transparent 100%);
+	}
+
+	:is([data-theme='glass'], [data-theme='mist']) .mobile-top-chrome::before {
+		background: linear-gradient(
+			to bottom,
+			color-mix(in oklab, var(--background) var(--frost-chrome-alpha), transparent) 0%,
+			transparent 100%
+		);
+		-webkit-backdrop-filter: saturate(180%) blur(var(--frost-blur-sheet));
+		backdrop-filter: saturate(180%) blur(var(--frost-blur-sheet));
+	}
+
+	:is(
+			[data-theme='terminal'],
+			[data-theme='phosphor'],
+			[data-theme='radar'],
+			[data-theme='dot-matrix'],
+			[data-theme='typewriter'],
+			[data-theme='kontras'],
+			[data-theme='kontras-light']
+		)
+		.mobile-top-chrome::before {
+		background: linear-gradient(
+			to bottom,
+			var(--background) 0%,
+			var(--background) 70%,
+			transparent 100%
+		);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		-webkit-mask-image: none;
+		mask-image: none;
+	}
+
+	/* Floating iOS 26 Liquid Glass circular button & grouped action pill (top chrome). */
+	.mobile-glass-control {
+		background-color: color-mix(in oklab, var(--card) 78%, transparent);
+		-webkit-backdrop-filter: saturate(190%) blur(24px);
+		backdrop-filter: saturate(190%) blur(24px);
+		border: 1px solid color-mix(in oklab, var(--border) 76%, transparent);
+		box-shadow:
+			0 8px 22px -6px rgb(0 0 0 / 0.22),
+			0 2px 6px -2px rgb(0 0 0 / 0.1),
+			inset 0 1px 0 color-mix(in oklab, var(--foreground) 10%, transparent);
+	}
+
+	.dark .mobile-glass-control {
+		background-color: color-mix(in oklab, var(--card) 76%, transparent);
+		border-color: color-mix(in oklab, var(--foreground) 14%, var(--border));
+		box-shadow:
+			0 10px 26px -6px rgb(0 0 0 / 0.5),
+			0 2px 8px -2px rgb(0 0 0 / 0.3),
+			inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent);
+	}
+
+	:is([data-theme='glass'], [data-theme='mist']) .mobile-glass-control {
+		background-color: color-mix(in oklab, var(--card) var(--frost-card-alpha), transparent);
+		-webkit-backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+		backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+	}
+
+	:is(
+			[data-theme='terminal'],
+			[data-theme='phosphor'],
+			[data-theme='radar'],
+			[data-theme='dot-matrix'],
+			[data-theme='typewriter']
+		)
+		.mobile-glass-control {
+		border-radius: var(--radius);
+		background-color: var(--card);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		box-shadow: 0 3px 12px rgb(0 0 0 / 0.3);
+	}
+
+	:is([data-theme='kontras'], [data-theme='kontras-light']) .mobile-glass-control {
+		border-radius: var(--radius);
+		background-color: var(--card);
+		border-color: var(--border);
+		border-width: 1.5px;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+
+/* iOS 26 Liquid Glass floating capsule tab bar (100% theme-token driven). */
+.mobile-tabbar-pill {
+	background-color: color-mix(in oklab, var(--card) 82%, transparent);
+	-webkit-backdrop-filter: saturate(190%) blur(28px);
+	backdrop-filter: saturate(190%) blur(28px);
+	border: 1px solid color-mix(in oklab, var(--border) 78%, transparent);
+	box-shadow:
+		0 10px 30px -8px rgb(0 0 0 / 0.24),
+		0 2px 8px -2px rgb(0 0 0 / 0.12),
+		inset 0 1px 0 color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+.dark .mobile-tabbar-pill {
+	background-color: color-mix(in oklab, var(--card) 80%, transparent);
+	border-color: color-mix(in oklab, var(--foreground) 14%, var(--border));
+	box-shadow:
+		0 14px 36px -8px rgb(0 0 0 / 0.55),
+		0 2px 10px -2px rgb(0 0 0 / 0.35),
+		inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+
+:is([data-theme='glass'], [data-theme='mist']) .mobile-tabbar-pill {
+	background-color: color-mix(in oklab, var(--card) var(--frost-card-alpha), transparent);
+	-webkit-backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+	backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter']
+	)
+	.mobile-tabbar-pill {
+	border-radius: var(--radius);
+	background-color: var(--card);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+}
+
+:is([data-theme='kontras'], [data-theme='kontras-light']) .mobile-tabbar-pill {
+	border-radius: var(--radius);
+	background-color: var(--card);
+	border-color: var(--border);
+	border-width: 1.5px;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter'],
+		[data-theme='kontras'],
+		[data-theme='kontras-light']
+	)
+	.mobile-tabbar-active-pill {
+	border-radius: var(--radius);
+}
+
+/* iOS Bottom Sheet surface for mobile modals & More menu. */
+.mobile-sheet-surface {
+	background-color: color-mix(in oklab, var(--popover) 96%, transparent);
+	-webkit-backdrop-filter: saturate(180%) blur(28px);
+	backdrop-filter: saturate(180%) blur(28px);
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter']
+	)
+	.mobile-sheet-surface {
+	border-radius: var(--radius) var(--radius) 0 0;
+	background-color: var(--popover);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+/* iOS Inset Grouped List styling helper for mobile views (layered so responsive utilities override cleanly). */
+@layer components {
+	.mobile-grouped-list {
+		border-radius: max(1rem, var(--radius));
+		border: 1px solid color-mix(in oklab, var(--border) 78%, transparent);
+		background-color: var(--card);
+		overflow: hidden;
+	}
+
+	:is(
+			[data-theme='terminal'],
+			[data-theme='phosphor'],
+			[data-theme='radar'],
+			[data-theme='dot-matrix'],
+			[data-theme='typewriter']
+		)
+		.mobile-grouped-list {
+		border-radius: var(--radius);
+	}
+}
+
+/* Active tap press feedback matching iOS tactile feel. */
+.mobile-press {
+	transition:
+		transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+		background-color 140ms ease,
+		color 140ms ease,
+		opacity 140ms ease;
+}
+
+.mobile-press:active {
+	transform: scale(0.95);
+}

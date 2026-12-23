@@ -44,17 +44,23 @@
 		<TeamsCanvas />
 		<div
 			data-desktop-header
-			class="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-16 items-center justify-between gap-2 px-3 pl-16 sm:px-4 sm:pl-16 md:pl-4 lg:px-6"
+			class="mobile-top-chrome pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[calc(var(--mobile-header-h)+var(--safe-top))] items-center gap-2 px-3 pt-[var(--safe-top)] sm:px-4 md:h-16 md:justify-between md:pt-0 md:pl-4 lg:px-6"
 		>
-			<h1
-				class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+			<!-- Reserves symmetric space for the floating left mascot Liquid Glass circle on mobile -->
+			<span class="size-10 shrink-0 md:hidden" aria-hidden="true"></span>
+			<div class="flex min-w-0 flex-1 justify-center md:flex-none md:justify-start">
+				<h1
+					class="pointer-events-auto inline-flex max-w-[min(100%,14rem)] items-center text-[length:var(--mobile-nav-title)] font-semibold tracking-[-0.015em] text-foreground md:h-11 md:max-w-full md:rounded-full md:border md:border-border/75 md:bg-card/85 md:px-4 md:text-sm md:tracking-tight md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
+				>
+					<span class="truncate">{t('myaaw.nav.teams')}</span>
+				</h1>
+			</div>
+			<div
+				class="pointer-events-auto flex shrink-0 items-center justify-end gap-1.5 sm:gap-2 md:ml-auto"
 			>
-				<span class="truncate">{t('myaaw.nav.teams')}</span>
-			</h1>
-			<div class="pointer-events-auto ml-auto flex items-center gap-1.5 sm:gap-2">
 				{#if teamLiveSummary.approval > 0}
 					<span
-						class="inline-flex h-11 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-50/90 px-3.5 text-xs font-medium text-amber-800 shadow-sm backdrop-blur-md terminal:rounded-none dark:bg-amber-950/85 dark:text-amber-300"
+						class="hidden h-10 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-50/90 px-3 text-xs font-medium text-amber-800 shadow-sm backdrop-blur-md terminal:rounded-none sm:inline-flex md:h-11 md:px-3.5 dark:bg-amber-950/85 dark:text-amber-300"
 					>
 						<ShieldAlert class="size-3.5 shrink-0" />
 						<span>{teamLiveSummary.approval} {t('myaaw.teams.status_approval')}</span>
@@ -62,7 +68,7 @@
 				{/if}
 				{#if teamLiveSummary.working > 0}
 					<span
-						class="inline-flex h-11 items-center gap-2 rounded-full border border-blue-500/40 bg-blue-50/90 px-3.5 text-xs font-medium text-blue-700 shadow-sm backdrop-blur-md terminal:rounded-none dark:bg-blue-950/85 dark:text-blue-300"
+						class="hidden h-10 items-center gap-2 rounded-full border border-blue-500/40 bg-blue-50/90 px-3 text-xs font-medium text-blue-700 shadow-sm backdrop-blur-md terminal:rounded-none sm:inline-flex md:h-11 md:px-3.5 dark:bg-blue-950/85 dark:text-blue-300"
 					>
 						<span class="relative flex size-2 shrink-0">
 							<span
@@ -82,12 +88,12 @@
 				{/if}
 				<button
 					type="button"
-					class="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full border border-border/75 bg-card/85 text-[13px] font-medium text-muted-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:w-auto sm:px-4 frost-card"
+					class="mobile-glass-control mobile-press inline-flex size-10 shrink-0 items-center justify-center gap-2 rounded-full text-[13px] font-medium text-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:h-10 sm:w-auto sm:px-3.5 md:h-11 md:border md:border-border/75 md:bg-card/85 md:px-4 md:text-muted-foreground md:shadow-sm md:backdrop-blur-md md:hover:bg-card/95 md:hover:text-foreground md:frost-card"
 					onclick={() => teamsStore.autoLayout()}
 					aria-label={t('myaaw.teams.auto_layout')}
 					title={t('myaaw.teams.auto_layout')}
 				>
-					<LayoutGrid class="size-4 shrink-0 sm:size-3.5" />
+					<LayoutGrid class="size-[18px] shrink-0 sm:size-3.5" />
 					<span class="hidden sm:inline">{t('myaaw.teams.auto_layout')}</span>
 				</button>
 			</div>

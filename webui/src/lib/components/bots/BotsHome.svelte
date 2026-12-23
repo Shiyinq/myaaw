@@ -519,7 +519,7 @@
 		<BotsOverviewSkeleton />
 	{:else}
 		<section
-			class="relative overflow-hidden rounded-3xl border bg-linear-to-br from-card via-card to-muted/35 p-5 sm:p-6"
+			class="relative overflow-hidden rounded-[1.5rem] border bg-linear-to-br from-card via-card to-muted/35 p-4 sm:rounded-3xl sm:p-6"
 		>
 			<div
 				aria-hidden="true"
@@ -574,19 +574,21 @@
 
 					<div class="min-w-0 space-y-1">
 						<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-							<span class="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+							<span
+								class="inline-flex items-center gap-1.5 text-[15px] font-semibold text-foreground sm:text-sm"
+							>
 								<span class="h-2 w-2 rounded-full bg-emerald-500"></span>
 								<span class="tabular-nums">{runningCount}</span>
 								{t('myaaw.bots.filter_running')}
 							</span>
 							{#if stoppedCount > 0}
-								<span class="text-xs text-muted-foreground">
+								<span class="text-[13px] text-muted-foreground sm:text-xs">
 									· <span class="font-medium text-foreground/80 tabular-nums">{stoppedCount}</span>
 									{t('myaaw.bots.filter_stopped')}
 								</span>
 							{/if}
 							{#if groupsStore.groups.length > 0}
-								<span class="text-xs text-muted-foreground">
+								<span class="text-[13px] text-muted-foreground sm:text-xs">
 									· <span class="font-medium text-foreground/80 tabular-nums">
 										{groupsStore.groups.length}
 									</span>
@@ -594,14 +596,18 @@
 								</span>
 							{/if}
 						</div>
-						<p class="text-xs text-muted-foreground sm:text-sm">
+						<p class="text-[length:var(--mobile-subhead)] text-muted-foreground sm:text-sm">
 							{t('myaaw.home.bots_subtitle')}
 						</p>
 					</div>
 				</div>
 
 				<div class="flex shrink-0 flex-wrap items-center gap-2">
-					<Button size="sm" onclick={openNewAgentModal} class="gap-1.5 rounded-xl">
+					<Button
+						size="sm"
+						onclick={openNewAgentModal}
+						class="mobile-press h-9 gap-1.5 rounded-xl px-3.5 text-[13px] sm:h-8 sm:px-3"
+					>
 						<Bot class="h-3.5 w-3.5" />
 						{t('myaaw.groups.new_agent')}
 					</Button>
@@ -609,7 +615,7 @@
 						size="sm"
 						variant="outline"
 						onclick={() => groupsStore.openCreateDialog()}
-						class="gap-1.5 rounded-xl bg-background/70"
+						class="mobile-press h-9 gap-1.5 rounded-xl bg-background/70 px-3.5 text-[13px] sm:h-8 sm:px-3"
 					>
 						<Users class="h-3.5 w-3.5" />
 						{t('myaaw.groups.create_group')}

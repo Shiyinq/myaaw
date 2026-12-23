@@ -8,9 +8,12 @@
 		<link rel="manifest" href="/manifest.webmanifest" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
 		<meta name="apple-mobile-web-app-title" content="Myaaw" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 		<meta name="application-name" content="Myaaw" />
 		<meta name="theme-color" content="#171d30" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<link
 			rel="preload"
 			href="/fonts/fraunces-brand.woff2"
@@ -123,6 +126,8 @@
 					(isDark ? ['#09090b', '#fafafa'] : ['#ffffff', '#09090b']);
 				document.documentElement.style.setProperty('--boot-bg', pair[0]);
 				document.documentElement.style.setProperty('--boot-fg', pair[1]);
+				const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+				if (themeColorMeta) themeColorMeta.setAttribute('content', pair[0]);
 			} catch {
 				// Storage can be refused (private mode); the app still works on defaults.
 			}

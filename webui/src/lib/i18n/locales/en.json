@@ -159,7 +159,11 @@
 			"settings": "Settings",
 			"profile": "Profile",
 			"back": "Back",
-			"forward": "Forward"
+			"forward": "Forward",
+			"mobile_tabbar": "Primary navigation",
+			"menu": "Menu",
+			"home": "Home",
+			"quick_actions": "Quick actions"
 		},
 		"rail": {
 			"label": "Quick navigation",
@@ -201,6 +205,7 @@
 			"coming_soon": "Coming soon",
 			"back_home": "Go to Myaaw home",
 			"open_app": "Exit Cockpit",
+			"exit_short": "Exit",
 			"hero_title": "Cockpit Overview",
 			"open_teams": "Teams Map",
 			"open_kanban": "Open Kanban",
@@ -219,6 +224,7 @@
 			"no_active_work": "No in-progress or blocked cards right now.",
 			"delegation_section": "Direct team leads",
 			"main_agents": "Main agents",
+			"main_agents_subtitle": "Direct lead agents connected to you in Teams. Tap one to open its Cockpit chat.",
 			"open_map": "Edit map",
 			"no_root_leads": "Connect agents from You in Teams to define entry leads.",
 			"agents_section": "Agent roster"

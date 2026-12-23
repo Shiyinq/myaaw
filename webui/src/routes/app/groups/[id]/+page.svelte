@@ -2575,13 +2575,13 @@
 
 <TopBarActions id="group-chat">
 	{#if group}
-		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) moves them to the top bar. -->
+		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) groups them in an iOS 26 Liquid Glass capsule. -->
 		<div
 			class={cn(
 				'flex items-center md:hidden',
 				!(previewAttachment || project.hasTabBar)
-					? 'gap-0.5 rounded-full border border-border/75 bg-card/85 p-1 shadow-sm backdrop-blur-md terminal:rounded-none frost-card'
-					: 'gap-1'
+					? 'mobile-glass-control h-10 gap-0.5 rounded-full px-1'
+					: 'gap-0.5'
 			)}
 		>
 			<Button
@@ -2863,11 +2863,11 @@
 						data-total-messages={totalMessages}
 						data-has-more={hasMore}
 						class={cn(
-							'relative mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6',
+							'relative mx-auto flex w-full max-w-4xl flex-col gap-5 px-3.5 py-4 sm:px-4 md:py-6',
 							!previewAttachment &&
 								!project.hasTabBar &&
 								(loading || messages.length > 0 || activeTurn) &&
-								'pt-20',
+								'pt-[calc(var(--mobile-header-h)+var(--safe-top)+0.5rem)] md:pt-20',
 							!loading && messages.length === 0 && !activeTurn && 'min-h-full justify-center'
 						)}
 					>
@@ -3489,7 +3489,7 @@
 				<!-- Composer footer (no border-t divider, exact max-w-4xl & padding matching regular 1-on-1 chat) -->
 				<div
 					class={cn(
-						'px-2 pt-2 pb-2 sm:px-4 sm:pt-3 sm:pb-2',
+						'px-2.5 pt-2 pb-[max(0.5rem,var(--safe-bottom))] sm:px-4 sm:pt-3 md:pb-2',
 						composerMaximized ? 'flex min-h-0 flex-1 flex-col pt-3 sm:pt-4' : 'shrink-0'
 					)}
 				>

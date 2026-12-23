@@ -387,7 +387,7 @@
 						{...props}
 						type="button"
 						class={cn(
-							'grid size-11 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none sm:size-12 frost-card',
+							'mobile-press grid size-10 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none min-[360px]:size-11 sm:size-12 frost-card',
 							attachMenuOpen && 'bg-muted text-foreground',
 							dragOver && 'border-ring ring-2 ring-ring/30'
 						)}
@@ -541,7 +541,7 @@
 						onclick={onClick}
 						rows={1}
 						{placeholder}
-						class="block max-h-40 min-h-9 w-full flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-5 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] sm:min-h-10 [&::-webkit-scrollbar]:hidden"
+						class="block max-h-40 min-h-9 w-full flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] sm:min-h-10 md:text-sm md:leading-5 [&::-webkit-scrollbar]:hidden"
 					></textarea>
 					{#if controls}
 						<div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -561,7 +561,7 @@
 					rows={1}
 					{placeholder}
 					class={cn(
-						'block w-full resize-none overflow-y-auto bg-transparent px-1 py-2.5 text-sm leading-5 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
+						'block w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] md:py-2.5 md:text-sm md:leading-5 [&::-webkit-scrollbar]:hidden',
 						maximized
 							? 'min-h-0 flex-1'
 							: expanded
@@ -588,7 +588,7 @@
 			<Button
 				size="icon"
 				variant="destructive"
-				class="size-11 shrink-0 rounded-full sm:size-12"
+				class="mobile-press size-10 shrink-0 rounded-full min-[360px]:size-11 sm:size-12"
 				onclick={onStop}
 				aria-label={t('myaaw.chat.stop')}
 				title={t('myaaw.chat.stop')}
@@ -598,7 +598,7 @@
 		{:else if canSend || sending}
 			<Button
 				size="icon"
-				class="size-11 shrink-0 rounded-full shadow-md sm:size-12"
+				class="mobile-press size-10 shrink-0 rounded-full shadow-md min-[360px]:size-11 sm:size-12"
 				disabled={!canSend || sending}
 				onclick={onSend}
 				aria-label={t('myaaw.chat.send')}
@@ -614,7 +614,7 @@
 			<button
 				type="button"
 				class={cn(
-					'grid size-11 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none sm:size-12 frost-card',
+					'mobile-press grid size-10 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none min-[360px]:size-11 sm:size-12 frost-card',
 					listening && 'text-destructive'
 				)}
 				onclick={onToggleSpeech}
@@ -628,7 +628,7 @@
 		{:else}
 			<Button
 				size="icon"
-				class="size-11 shrink-0 rounded-full shadow-md sm:size-12"
+				class="mobile-press size-10 shrink-0 rounded-full shadow-md min-[360px]:size-11 sm:size-12"
 				disabled
 				onclick={onSend}
 				aria-label={t('myaaw.chat.send')}

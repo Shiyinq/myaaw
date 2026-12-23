@@ -342,32 +342,34 @@
 
 <div class="relative flex h-full min-h-0 flex-col overflow-hidden">
 	{#if activeProject}
-		<!-- Active Project Board Toolbar (frosted pill bar matching Myaaw's top header) -->
-		<div class="flex min-h-16 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
-			<div class="flex min-w-0 items-center pl-13 md:pl-0">
+		<!-- Active Project Board Toolbar (iOS 26 Liquid Glass row on mobile, frosted pill bar on desktop) -->
+		<div
+			class="flex min-h-14 shrink-0 flex-wrap items-center gap-2 px-3 pt-[calc(var(--safe-top)+(var(--mobile-header-h)-2.5rem)/2)] pb-2 sm:px-4 md:min-h-16 md:py-2.5 lg:px-6"
+		>
+			<div class="flex min-w-0 items-center pl-12 md:pl-0">
 				<div
-					class="inline-flex h-11 max-w-full items-center gap-1.5 rounded-full border border-border/75 bg-card/85 pr-3.5 pl-1.5 shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+					class="mobile-glass-control inline-flex h-10 max-w-full items-center gap-1.5 rounded-full px-3 md:h-11 md:border md:border-border/75 md:bg-card/85 md:pr-3.5 md:pl-1.5 md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
 				>
 					<a
 						href="/app/cockpit/kanban"
 						aria-label={t('myaaw.kanban.back_to_projects')}
 						title={t('myaaw.kanban.back_to_projects')}
-						class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
+						class="hidden h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground md:inline-flex"
 					>
 						<ArrowLeft class="size-3.5 shrink-0" />
-						<span class="hidden sm:inline">{t('myaaw.kanban.projects_heading')}</span>
+						<span>{t('myaaw.kanban.projects_heading')}</span>
 					</a>
-					<span class="text-border" aria-hidden="true">/</span>
+					<span class="hidden text-border md:inline" aria-hidden="true">/</span>
 					<span
 						class={['size-2 shrink-0 rounded-full', colorDots[activeProject.color] ?? 'bg-primary']}
 					></span>
 					<h1
-						class="max-w-32 truncate text-sm font-semibold tracking-tight text-foreground sm:max-w-60"
+						class="max-w-28 truncate text-sm font-semibold tracking-tight text-foreground min-[390px]:max-w-36 sm:max-w-60"
 					>
 						{activeProject.name}
 					</h1>
 					<span
-						class="shrink-0 rounded-full bg-muted/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
+						class="shrink-0 rounded-full bg-muted/80 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums md:px-2"
 					>
 						{headerTotalCount}
 					</span>
@@ -416,16 +418,16 @@
 				/>
 				<input
 					type="search"
-					class="h-11 w-full rounded-full border border-border/75 bg-card/85 pr-4 pl-9 text-[13px] shadow-sm backdrop-blur-md outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 terminal:rounded-none frost-card"
+					class="h-10 w-full rounded-full border border-border/75 bg-card/85 pr-4 pl-9 text-base shadow-sm backdrop-blur-md outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 terminal:rounded-none md:h-11 md:text-[13px] frost-card"
 					placeholder={t('myaaw.kanban.search_placeholder')}
 					value={searchInput}
 					oninput={(event) => handleSearchInput(event.currentTarget.value)}
 				/>
 			</div>
 
-			<div class="ml-auto flex items-center gap-1.5 sm:ml-0 sm:gap-2">
+			<div class="ml-auto flex shrink-0 items-center gap-1.5 sm:ml-0 sm:gap-2">
 				<div
-					class="inline-flex h-11 items-center rounded-full border border-border/75 bg-card/85 p-1 shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+					class="mobile-glass-control inline-flex h-10 items-center rounded-full p-1 md:h-11 md:border md:border-border/75 md:bg-card/85 md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
 					role="group"
 					aria-label={t('myaaw.kanban.view_mode_label')}
 				>
@@ -436,7 +438,7 @@
 						aria-label={t('myaaw.kanban.view_board')}
 						title={t('myaaw.kanban.view_board')}
 						class={[
-							'inline-flex h-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors terminal:rounded-none',
+							'inline-flex h-full items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors terminal:rounded-none md:px-2.5',
 							viewMode === 'board'
 								? 'bg-muted text-foreground shadow-xs'
 								: 'text-muted-foreground hover:text-foreground'
@@ -453,7 +455,7 @@
 						aria-label={t('myaaw.kanban.view_table')}
 						title={t('myaaw.kanban.view_table')}
 						class={[
-							'inline-flex h-full items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors terminal:rounded-none',
+							'inline-flex h-full items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors terminal:rounded-none md:px-2.5',
 							viewMode === 'table'
 								? 'bg-muted text-foreground shadow-xs'
 								: 'text-muted-foreground hover:text-foreground'
@@ -468,10 +470,10 @@
 				<button
 					type="button"
 					class={[
-						'inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-xs font-medium shadow-sm backdrop-blur-md transition-colors terminal:rounded-none sm:px-3.5',
+						'mobile-press inline-flex h-10 items-center gap-1 rounded-full border px-2.5 text-xs font-medium shadow-sm backdrop-blur-md transition-colors terminal:rounded-none md:h-11 md:gap-1.5 md:px-3.5',
 						kanbanStore.showOutcomes
 							? 'border-primary/40 bg-primary/15 text-primary'
-							: 'border-border/75 bg-card/85 text-muted-foreground hover:bg-card/95 hover:text-foreground frost-card'
+							: 'mobile-glass-control text-muted-foreground hover:text-foreground md:border-border/75 md:bg-card/85 md:hover:bg-card/95 md:frost-card'
 					]}
 					onclick={() => kanbanStore.toggleOutcomes()}
 				>
@@ -482,7 +484,7 @@
 
 				<button
 					type="button"
-					class="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary text-[13px] font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:w-auto sm:px-4"
+					class="mobile-press inline-flex size-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary text-[13px] font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:w-auto sm:px-4 md:h-11"
 					onclick={() => openCreateCard('todo')}
 					aria-label={t('myaaw.kanban.new_card')}
 					title={t('myaaw.kanban.new_card')}

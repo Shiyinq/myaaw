@@ -64,10 +64,43 @@
 	});
 
 	let mounted = $state(false);
+	let isMobileViewport = $state(false);
 	let bootRetrying = $state(false);
 	let connectionStatus = $state<'offline' | 'restored' | null>(null);
 	let desktopAboutOpen = $state(false);
 	let desktopAboutAutoCheck = $state(false);
+
+	// Keep iOS Safari / Android PWA status-bar theme-color synchronized with the
+	// active theme's computed background color (all 30+ themes & light/dark modes).
+	$effect(() => {
+		if (!mounted) return;
+		void theme.current;
+		void userPrefersMode.current;
+		const frame = window.requestAnimationFrame(() => {
+			const meta = document.querySelector('meta[name="theme-color"]');
+			if (!meta) return;
+			const bg =
+				getComputedStyle(document.body).backgroundColor ||
+				getComputedStyle(document.documentElement).backgroundColor;
+			if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+				meta.setAttribute('content', bg);
+			}
+		});
+		return () => window.cancelAnimationFrame(frame);
+	});
+
+	// Track mobile viewport for iOS-native toast placement (top-center on phones
+	// so notifications never collide with the bottom tab bar or chat composer).
+	$effect(() => {
+		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+		const mq = window.matchMedia('(max-width: 767px)');
+		const sync = () => {
+			isMobileViewport = mq.matches;
+		};
+		sync();
+		mq.addEventListener('change', sync);
+		return () => mq.removeEventListener('change', sync);
+	});
 
 	let badgeTimer: number | undefined;
 	let bootRetryTimer: number | undefined;
@@ -302,7 +335,7 @@
 		{#if connectionStatus && page.url.pathname !== '/offline'}
 			<div
 				role="status"
-				class="pointer-events-none fixed top-2 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs shadow-sm"
+				class="pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+0.5rem)] left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background/95 px-2.5 py-1 text-xs shadow-sm backdrop-blur-md"
 				class:text-muted-foreground={connectionStatus === 'offline'}
 				class:text-emerald-700={connectionStatus === 'restored'}
 				class:dark:text-emerald-400={connectionStatus === 'restored'}
@@ -316,7 +349,11 @@
 				{/if}
 			</div>
 		{/if}
-		<Toaster position="bottom-right" richColors />
+		<Toaster
+			position={isMobileViewport ? 'top-center' : 'bottom-right'}
+			offset={isMobileViewport ? 'calc(env(safe-area-inset-top, 0px) + 12px)' : undefined}
+			richColors
+		/>
 		<OverlayScrollbar />
 	{/if}
 </div>
