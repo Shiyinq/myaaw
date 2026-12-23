@@ -541,7 +541,7 @@
 						onclick={onClick}
 						rows={1}
 						{placeholder}
-						class="block max-h-40 min-h-9 w-full flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] sm:min-h-10 md:text-sm md:leading-5 [&::-webkit-scrollbar]:hidden"
+						class="block max-h-40 min-h-9 w-full flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 outline-none [scrollbar-width:none] placeholder:truncate placeholder:text-muted-foreground [-ms-overflow-style:none] sm:min-h-10 md:text-sm md:leading-5 [&::-webkit-scrollbar]:hidden"
 					></textarea>
 					{#if controls}
 						<div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -561,7 +561,7 @@
 					rows={1}
 					{placeholder}
 					class={cn(
-						'block w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] md:py-2.5 md:text-sm md:leading-5 [&::-webkit-scrollbar]:hidden',
+						'block w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 outline-none [scrollbar-width:none] placeholder:truncate placeholder:text-muted-foreground [-ms-overflow-style:none] md:py-2.5 md:text-sm md:leading-5 [&::-webkit-scrollbar]:hidden',
 						maximized
 							? 'min-h-0 flex-1'
 							: expanded

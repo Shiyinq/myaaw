@@ -8,6 +8,7 @@
 		FolderInput,
 		FolderPlus,
 		Loader2,
+		MoreHorizontal,
 		PanelsTopLeft,
 		Pencil,
 		Pin,
@@ -730,9 +731,10 @@
 						</span>
 					</span>
 				</button>
+				<!-- Desktop hover: quick inline actions; hidden on mobile/touch. -->
 				<div
 					data-row-action
-					class="absolute top-1 right-1 flex items-center gap-0.5 rounded-md bg-muted pl-0.5 opacity-0 transition-opacity pointer-events-none group-hover/entry:opacity-100 group-hover/entry:pointer-events-auto group-focus-within/entry:opacity-100 group-focus-within/entry:pointer-events-auto [&:has([aria-expanded=true])]:opacity-100 [&:has([aria-expanded=true])]:pointer-events-auto [@media(hover:none)]:static [@media(hover:none)]:translate-y-0 [@media(hover:none)]:gap-0 [@media(hover:none)]:bg-transparent [@media(hover:none)]:pl-0 [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto"
+					class="pointer-events-none absolute top-1 right-1 hidden items-center gap-0.5 rounded-md bg-muted pl-0.5 opacity-0 transition-opacity group-focus-within/entry:pointer-events-auto group-focus-within/entry:opacity-100 group-hover/entry:pointer-events-auto group-hover/entry:opacity-100 md:flex [&:has([aria-expanded=true])]:pointer-events-auto [&:has([aria-expanded=true])]:opacity-100 [@media(hover:none)]:hidden"
 				>
 					<Button
 						variant="ghost"
@@ -798,6 +800,81 @@
 					>
 						<Trash2 class="h-3 w-3 text-destructive" />
 					</Button>
+				</div>
+
+				<!-- Mobile / touch: single compact overflow menu so long titles stay
+				     readable and scrolling/selecting never triggers Pin/Move/Delete. -->
+				<div
+					data-row-action
+					data-mobile-row-menu
+					class="flex shrink-0 items-center self-center md:hidden [@media(hover:none)]:flex"
+				>
+					<DropdownMenu.Root>
+						<DropdownMenu.Trigger>
+							{#snippet child({ props })}
+								<Button
+									{...props}
+									variant="ghost"
+									size="icon-xs"
+									class="size-7 text-muted-foreground/70 hover:text-foreground"
+									aria-label={t('common.more')}
+									title={t('common.more')}
+								>
+									<MoreHorizontal class="size-3.5" />
+								</Button>
+							{/snippet}
+						</DropdownMenu.Trigger>
+						<DropdownMenu.Content align="end" class="w-48">
+							<DropdownMenu.Item
+								onclick={() => void conversationHistory.pin(entry.id, !entry.pinned)}
+							>
+								{#if entry.pinned}
+									<PinOff class="size-3.5" />
+									{t('myaaw.chat.unpin')}
+								{:else}
+									<Pin class="size-3.5" />
+									{t('myaaw.chat.pin')}
+								{/if}
+							</DropdownMenu.Item>
+							{#if conversationHistory.folders.length > 0 || folderId}
+								<DropdownMenu.Sub>
+									<DropdownMenu.SubTrigger class="gap-2">
+										<FolderInput class="size-3.5" />
+										<span class="truncate">{t('myaaw.chat.move_to_folder')}</span>
+									</DropdownMenu.SubTrigger>
+									<DropdownMenu.SubContent class="w-44">
+										{#each conversationHistory.folders as folder (folder.id)}
+											<DropdownMenu.Item
+												disabled={folderId === folder.id}
+												onclick={() => void conversationHistory.move(entry.id, folder.id)}
+											>
+												<span class="truncate">{folder.name}</span>
+											</DropdownMenu.Item>
+										{/each}
+										{#if folderId !== null}
+											{#if conversationHistory.folders.length > 0}
+												<DropdownMenu.Separator />
+											{/if}
+											<DropdownMenu.Item
+												onclick={() => void conversationHistory.move(entry.id, null)}
+											>
+												{t('myaaw.chat.no_folder')}
+											</DropdownMenu.Item>
+										{/if}
+									</DropdownMenu.SubContent>
+								</DropdownMenu.Sub>
+							{/if}
+							<DropdownMenu.Item onclick={() => startRename(entry)}>
+								<Pencil class="size-3.5" />
+								{t('myaaw.chat.rename')}
+							</DropdownMenu.Item>
+							<DropdownMenu.Separator />
+							<DropdownMenu.Item variant="destructive" onclick={() => remove(entry)}>
+								<Trash2 class="size-3.5" />
+								{t('common.delete')}
+							</DropdownMenu.Item>
+						</DropdownMenu.Content>
+					</DropdownMenu.Root>
 				</div>
 			</div>
 		{/if}

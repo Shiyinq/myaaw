@@ -174,7 +174,7 @@
 	{/snippet}
 </TopBarActions>
 
-<div class="mx-auto flex w-full max-w-4xl flex-col gap-5">
+<div class="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-5">
 	{#if initialLoading}
 		<ClassicHomeSkeleton />
 	{:else}
@@ -240,35 +240,35 @@
 			</CardContent>
 		</Card>
 
-		<div class="grid gap-3 sm:grid-cols-3">
+		<div class="grid min-w-0 gap-3 sm:grid-cols-3">
 			<a
 				href="/app/plugins"
-				class="group flex items-center justify-between rounded-xl border bg-card p-4 transition-colors hover:bg-muted/50"
+				class="group flex min-w-0 items-center justify-between gap-2 rounded-xl border bg-card p-4 transition-colors hover:bg-muted/50"
 			>
-				<div class="space-y-1">
+				<div class="min-w-0 space-y-1">
 					<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-						<Sparkles class="h-3.5 w-3.5" />
-						{t('myaaw.home.total_skills')}
+						<Sparkles class="h-3.5 w-3.5 shrink-0" />
+						<span class="truncate">{t('myaaw.home.total_skills')}</span>
 					</span>
-					<p class="text-lg font-bold tabular-nums">
+					<p class="truncate text-lg font-bold tabular-nums">
 						{t('myaaw.home.skills_hint', { enabled: skillsActive, total: skillsTotal })}
 					</p>
 				</div>
 				<ArrowRight
-					class="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+					class="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
 				/>
 			</a>
 
 			<a
 				href="/app/plugins"
-				class="group flex items-center justify-between rounded-xl border bg-card p-4 transition-colors hover:bg-muted/50"
+				class="group flex min-w-0 items-center justify-between gap-2 rounded-xl border bg-card p-4 transition-colors hover:bg-muted/50"
 			>
-				<div class="space-y-1">
+				<div class="min-w-0 space-y-1">
 					<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-						<Wrench class="h-3.5 w-3.5" />
-						{t('myaaw.home.total_tools')}
+						<Wrench class="h-3.5 w-3.5 shrink-0" />
+						<span class="truncate">{t('myaaw.home.total_tools')}</span>
 					</span>
-					<p class="text-lg font-bold tabular-nums">
+					<p class="truncate text-lg font-bold tabular-nums">
 						{toolsActive}
 						{#if mcpCount > 0}
 							<span class="text-xs font-normal text-muted-foreground">· {mcpCount} MCP</span>
@@ -276,39 +276,39 @@
 					</p>
 				</div>
 				<ArrowRight
-					class="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+					class="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
 				/>
 			</a>
 
 			<a
 				href={agent ? `/app/new?agent=${encodeURIComponent(agent)}` : '/app/new'}
-				class="group flex items-center justify-between rounded-xl border bg-card p-4 transition-colors hover:bg-muted/50"
+				class="group flex min-w-0 items-center justify-between gap-2 rounded-xl border bg-card p-4 transition-colors hover:bg-muted/50"
 			>
-				<div class="space-y-1">
+				<div class="min-w-0 space-y-1">
 					<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-						<SlidersHorizontal class="h-3.5 w-3.5" />
-						{t('myaaw.onboard.reconfigure')}
+						<SlidersHorizontal class="h-3.5 w-3.5 shrink-0" />
+						<span class="truncate">{t('myaaw.onboard.reconfigure')}</span>
 					</span>
 					<p class="truncate text-sm font-semibold">{agent || '—'}</p>
 				</div>
 				<ArrowRight
-					class="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+					class="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
 				/>
 			</a>
 		</div>
 
-		<Card>
-			<CardHeader class="flex flex-row items-center justify-between pb-3">
-				<div>
+		<Card class="min-w-0 overflow-hidden">
+			<CardHeader class="flex flex-row items-center justify-between gap-2 pb-3">
+				<div class="min-w-0">
 					<CardTitle class="text-base">{t('myaaw.home.recent_chats')}</CardTitle>
 					<CardDescription>{t('myaaw.home.recent_chats_desc')}</CardDescription>
 				</div>
-				<Button variant="ghost" size="sm" onclick={() => void goto('/app/chat')}>
+				<Button variant="ghost" size="sm" class="shrink-0" onclick={() => void goto('/app/chat')}>
 					{t('myaaw.home.open_chat')}
 					<ArrowRight class="ml-1.5 h-3.5 w-3.5" />
 				</Button>
 			</CardHeader>
-			<CardContent>
+			<CardContent class="min-w-0">
 				{#if recentChats.length === 0}
 					<div
 						class="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-8 text-center"
@@ -321,12 +321,12 @@
 						</Button>
 					</div>
 				{:else}
-					<div class="grid gap-2 sm:grid-cols-2">
+					<div class="grid min-w-0 gap-2 sm:grid-cols-2">
 						{#each recentChats as chat (chat.id)}
 							<button
 								type="button"
 								onclick={() => openConversation(chat.id)}
-								class="group flex items-start gap-3 rounded-xl border p-3 text-left transition-colors hover:bg-muted/60"
+								class="group flex w-full min-w-0 items-start gap-3 overflow-hidden rounded-xl border p-3 text-left transition-colors hover:bg-muted/60"
 							>
 								<span
 									class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"
