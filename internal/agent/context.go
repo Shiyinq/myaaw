@@ -141,7 +141,7 @@ func (b *SystemPromptBuilder) BuildForRuntime(isExternal bool, runtimeLabel, wor
 		if strings.TrimSpace(workingDir) != "" {
 			fmt.Fprintf(&sb, "Working directory: %s\n", strings.TrimSpace(workingDir))
 		}
-		sb.WriteString("You are running as an external agent runtime hosted on top of Myaaw. Use your own built-in file, search, and shell tools for coding and filesystem operations. Myaaw ecosystem capabilities (such as kanban, teams, cron, a2a_contact, extra_messages, and custom tools) are exposed via the attached Myaaw MCP server when enabled.\n")
+		sb.WriteString("You are running as an external agent runtime hosted on top of Myaaw. Use your own built-in file, search, and shell tools for coding and filesystem operations. Myaaw ecosystem capabilities (such as kanban, teams, cron, a2a_contact, extra_messages, myaaw_docs, and custom tools) are exposed via the attached Myaaw MCP server when enabled.\n")
 	}
 	sb.WriteString("\n")
 

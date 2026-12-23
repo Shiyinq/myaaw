@@ -176,6 +176,8 @@ var defaultApprovalsAllow = []string{
 	"mcp:myaaw:kanban",
 	"teams",
 	"mcp:myaaw:teams",
+	"myaaw_docs",
+	"mcp:myaaw:myaaw_docs",
 }
 
 // DefaultApprovals returns the shipped approval policy. A zero timeout means a
@@ -192,10 +194,11 @@ func DefaultApprovals() ApprovalsConfig {
 	}
 }
 
-// legacyShippedApprovalsAllows are the exact pre-teams shipped allow lists from
-// earlier Myaaw releases. An existing agent whose config.json still holds one of
-// these untouched defaults gets "teams" and "mcp:myaaw:teams" seeded automatically
-// (unless denied), while any explicit user edit or empty list is left untouched.
+// legacyShippedApprovalsAllows are the exact earlier shipped allow lists from
+// previous Myaaw releases. An existing agent whose config.json still holds one of
+// these untouched defaults gets newly shipped safe tools ("teams", "mcp:myaaw:teams",
+// "myaaw_docs", "mcp:myaaw:myaaw_docs") seeded automatically (unless denied),
+// while any explicit user edit or empty list is left untouched.
 var legacyShippedApprovalsAllows = [][]string{
 	{
 		"filesystem:list_directory",
@@ -239,6 +242,23 @@ var legacyShippedApprovalsAllows = [][]string{
 		"kanban",
 		"mcp:myaaw:kanban",
 	},
+	{
+		"filesystem:list_directory",
+		"filesystem:list_allowed_directories",
+		"filesystem:read_file",
+		"filesystem:read_multiple_files",
+		"filesystem:directory_tree",
+		"filesystem:search_files",
+		"filesystem:grep_search",
+		"filesystem:get_file_info",
+		"computer:screenshot",
+		"computer:wait",
+		"computer:list_windows",
+		"kanban",
+		"mcp:myaaw:kanban",
+		"teams",
+		"mcp:myaaw:teams",
+	},
 }
 
 func matchesApprovalKeySet(actual, expected []string) bool {
@@ -258,7 +278,7 @@ func matchesApprovalKeySet(actual, expected []string) bool {
 	return true
 }
 
-func seedLegacyTeamsApprovals(allow, deny []string) []string {
+func seedLegacyDefaultApprovals(allow, deny []string) []string {
 	out := append([]string(nil), allow...)
 	if len(out) == 0 {
 		return out
@@ -273,11 +293,18 @@ func seedLegacyTeamsApprovals(allow, deny []string) []string {
 	if !isLegacy {
 		return out
 	}
+	existingSet := make(map[string]struct{}, len(out))
+	for _, k := range normalizeApprovalKeys(out) {
+		existingSet[k] = struct{}{}
+	}
 	denySet := make(map[string]struct{}, len(deny))
 	for _, k := range normalizeApprovalKeys(deny) {
 		denySet[k] = struct{}{}
 	}
-	for _, key := range []string{"teams", "mcp:myaaw:teams"} {
+	for _, key := range []string{"teams", "mcp:myaaw:teams", "myaaw_docs", "mcp:myaaw:myaaw_docs"} {
+		if _, exists := existingSet[key]; exists {
+			continue
+		}
 		if _, denied := denySet[key]; denied {
 			continue
 		}
@@ -305,7 +332,7 @@ func MergeApprovals(raw *ApprovalsConfig) ApprovalsConfig {
 		merged.Deny = append([]string{}, raw.Deny...)
 	}
 	if raw.Allow != nil {
-		merged.Allow = seedLegacyTeamsApprovals(raw.Allow, merged.Deny)
+		merged.Allow = seedLegacyDefaultApprovals(raw.Allow, merged.Deny)
 	}
 	if strings.TrimSpace(raw.Unattended) != "" {
 		merged.Unattended = raw.Unattended
@@ -923,7 +950,7 @@ func LoadBaseConfig() {
 				ApprovalsDeny = append([]string(nil), a.Deny...)
 			}
 			if a.Allow != nil {
-				ApprovalsAllow = seedLegacyTeamsApprovals(a.Allow, ApprovalsDeny)
+				ApprovalsAllow = seedLegacyDefaultApprovals(a.Allow, ApprovalsDeny)
 			}
 			if a.Unattended != "" {
 				ApprovalsUnattended = strings.ToLower(a.Unattended)

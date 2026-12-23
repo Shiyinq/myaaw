@@ -17,7 +17,7 @@ An external-runtime agent remains a first-class Myaaw agent:
 | :--- | :--- | :--- |
 | **Agent Loop & LLM Calls** | Myaaw v2 ReAct engine + `providers` in `config.json` | Unmodified external CLI binary over structured `stdio` protocol |
 | **Core Coding Tools** (`filesystem`, `bash`, `python`, `subagent`) | Myaaw built-in Go tools | **External CLI's own native tools** (AST/LSP edit, search, sandbox, shell) |
-| **Myaaw Ecosystem Tools** (`cron`, `a2a_contact`, `extra_messages`, `kanban`, `teams` *(Root-direct only)*, `computer`, custom tools) | Direct Go registry | Automatically attached via **`myaaw mcp-bridge`** (local MCP server) |
+| **Myaaw Ecosystem Tools** (`cron`, `a2a_contact`, `extra_messages`, `kanban`, `myaaw_docs`, `teams` *(Root-direct only)*, `computer`, custom tools) | Direct Go registry | Automatically attached via **`myaaw mcp-bridge`** (local MCP server) |
 | **Identity & Context (`home/`)** (`IDENTITY.md`, `AGENTS.md`, `SOUL.md`, `SECURITY.md`, `USER.md`) | Built by `SystemPromptBuilder` | Built by `SystemPromptBuilder.BuildForRuntime(true, ...)` (omits native `TOOLS.md` schemas) |
 | **Skills (`skills/*/SKILL.md`)** | Compact index in system prompt (`skills.json` filter) | Same index with runtime-neutral tool wording, absolute `.venv/bin/python` path, and `skills/` directory access |
 | **Surfaces & Transcripts** | WebUI `/app/chat`, TUI, Telegram, Discord, Groups, A2A, SQLite `myaaw.db` | **Identical** — events map onto `AgentEvent` and Transcript v2 |
@@ -307,7 +307,7 @@ flowchart LR
 
     subgraph BridgeGroup["Myaaw Local MCP Bridge (myaaw --agent NAME mcp-bridge)"]
         MCPServer["JSON-RPC 2.0 MCP Server (stdio)\ntools/list & tools/call"]
-        EcoTools["Exposed Myaaw Tools:\n- cron\n- a2a_contact / a2a_auth / a2a_input\n- extra_messages\n- kanban\n- teams (dynamic: Root-direct only)\n- computer (if enabled)\n- custom CLI tools (tools/tools.json)"]
+        EcoTools["Exposed Myaaw Tools:\n- cron\n- a2a_contact / a2a_auth / a2a_input\n- extra_messages\n- kanban\n- myaaw_docs\n- teams (dynamic: Root-direct only)\n- computer (if enabled)\n- custom CLI tools (tools/tools.json)"]
     end
 
     subgraph UserMCPGroup["User MCP Servers (tools/tools.json -> mcp_servers)"]
@@ -335,7 +335,7 @@ flowchart LR
 
 1. **Tool Filtering (`CoreCodingTools` & dynamic `teams` exposure):**
    - `internal/agent/mcpbridge/bridge.go` calls `tools.GetFactories(CoreCodingTools...)`, intentionally **excluding 5 core coding tools** (`filesystem`, `bash`, `python`, `subagent`, and `provider`) because external CLIs already provide native shell, file editing, subagents, and their own model/provider management.
-   - As a result, the `myaaw` MCP server exposes Myaaw ecosystem tools—`cron`, `extra_messages`, `kanban`, `a2a_contact`, `a2a_input`, and `a2a_auth_request`—plus `computer` (when Computer Use is enabled), **`teams` (`mcp:myaaw:teams`, dynamically exposed only for eligible Root-direct orchestrators)**, and every enabled **Custom CLI tool** from `tools/tools.json`.
+   - As a result, the `myaaw` MCP server exposes Myaaw ecosystem tools—`cron`, `extra_messages`, `kanban`, `myaaw_docs` (`mcp:myaaw:myaaw_docs`), `a2a_contact`, `a2a_input`, and `a2a_auth_request`—plus `computer` (when Computer Use is enabled), **`teams` (`mcp:myaaw:teams`, dynamically exposed only for eligible Root-direct orchestrators)**, and every enabled **Custom CLI tool** from `tools/tools.json`.
    - **Dynamic `mcp:myaaw:teams` gating:** `mcp-bridge` checks `teams.CanManageTeamForAgent(activeAgent)` against `~/.myaaw/controlplane/controlplane.db` (requiring both an active `user -> agent` edge and `team_nodes.can_manage_team = 1` in Cockpit Teams — `teams` is hidden from `/app/tools` and ignores `tools.json`). If disabled or not Root-direct, `mcp:myaaw:teams` is omitted from `tools/list`; every `tools/call` also re-verifies eligibility at execution time. Approval rules written for `"teams"` (such as default allow or a `teams:delete_agent` deny rule) automatically apply to `mcp:myaaw:teams`. See [Team & Agent Management](team-management.md).
    - User-configured stdio MCP servers from `tools/tools.json` (`mcp_servers`) are attached directly to the external CLI instead of double-proxying through `mcp_*` wrappers.
    - To avoid confusing no-op switches, the WebUI (**New Agent `/app/new`**, **Plugins `/app/plugins`**, and **Tools `/app/tools`**) automatically hides those 5 delegated `CoreCodingTools` whenever an external runtime is selected, showing only the Myaaw ecosystem tools that toggling actually controls.

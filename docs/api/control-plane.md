@@ -832,7 +832,7 @@ List response:
 
 Rules:
 
-- Built-in tools (`a2a_auth_request`, `a2a_contact` with alias `contact`, `a2a_input`, `bash`, `computer`, `cron`, `extra_messages`, `filesystem`, `kanban`, `provider`, `python` with alias `execute_python`, `subagent`) can only be enabled or disabled.
+- Built-in tools (`a2a_auth_request`, `a2a_contact` with alias `contact`, `a2a_input`, `bash`, `computer`, `cron`, `extra_messages`, `filesystem`, `kanban`, `myaaw_docs`, `provider`, `python` with alias `execute_python`, `subagent`) can only be enabled or disabled.
 - The built-in `teams` tool is always omitted from `GET /agents/:name/tools`, and `PATCH /agents/:name/tools/builtin/teams` returns `400` because `teams` is managed exclusively via `can_manage_team` on `PUT /cockpit/teams/nodes/:nodeId` (Cockpit Teams Root Manager Permissions; see [Team & Agent Management](../agents/team-management.md)).
 - Custom tool `name` and MCP server `name` must be unique; duplicates return `409`.
 - `schema` is optional for custom tools; omit it to let the loader discover it via `--schema`. Sending `"schema": null` on `PATCH` removes an inline schema. A present inline schema is returned in list/create/patch responses.

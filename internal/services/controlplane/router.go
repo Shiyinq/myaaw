@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	_ "myaaw/docs/controlplane"
+	_ "myaaw/internal/swagger/controlplane"
 	"myaaw/internal/agentdir"
 	"myaaw/internal/config"
 	"myaaw/internal/services/controlplane/handler"

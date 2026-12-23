@@ -672,3 +672,37 @@ func TestGateTeamsAllowDenyAndGranularDeleteRule(t *testing.T) {
 		t.Fatalf("expected 1 approval prompt after removing teams from allow, got %d", len(requester.requests))
 	}
 }
+
+func TestGateMyaawDocsAllowAndDenyInheritance(t *testing.T) {
+	gate, _ := newGate(t)
+	gate.Policy.Allow = []string{"myaaw_docs", "mcp:myaaw:myaaw_docs"}
+	requester := &fakeRequester{decision: Deny}
+	gate.Requester = requester
+
+	if out := gate.Check(context.Background(), "myaaw_docs", json.RawMessage(`{"action":"search","query":"webhook"}`)); !out.Allowed || out.Key != "myaaw_docs:search" {
+		t.Fatalf("myaaw_docs:search should be allowed, got %+v", out)
+	}
+	if out := gate.Check(context.Background(), "mcp:myaaw:myaaw_docs", json.RawMessage(`{"action":"read","path":"cli/webhook.md"}`)); !out.Allowed || out.Key != "mcp:myaaw:myaaw_docs:read" {
+		t.Fatalf("mcp:myaaw:myaaw_docs:read should be allowed, got %+v", out)
+	}
+	if len(requester.requests) != 0 {
+		t.Fatalf("allowed myaaw_docs calls must not prompt, got %d requests", len(requester.requests))
+	}
+
+	// Third-party MCP server must NOT inherit bare myaaw_docs allow rule.
+	if out := gate.Check(context.Background(), "mcp:other:myaaw_docs", json.RawMessage(`{"action":"list"}`)); out.Allowed {
+		t.Fatalf("mcp:other:myaaw_docs must not inherit myaaw_docs allow rule, got %+v", out)
+	}
+	if len(requester.requests) != 1 {
+		t.Fatalf("expected 1 prompt for third-party mcp server, got %d", len(requester.requests))
+	}
+
+	// Bare deny rule blocks both native and mcp:myaaw:myaaw_docs.
+	gate.Policy.Deny = []string{"myaaw_docs"}
+	if out := gate.Check(context.Background(), "myaaw_docs", json.RawMessage(`{"action":"list"}`)); out.Allowed || out.Decision != Deny {
+		t.Fatalf("myaaw_docs should be denied, got %+v", out)
+	}
+	if out := gate.Check(context.Background(), "mcp:myaaw:myaaw_docs", json.RawMessage(`{"action":"list"}`)); out.Allowed || out.Decision != Deny {
+		t.Fatalf("mcp:myaaw:myaaw_docs should inherit bare deny rule, got %+v", out)
+	}
+}

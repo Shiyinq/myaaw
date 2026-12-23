@@ -53,15 +53,16 @@ A key is either a whole tool or one action of a tool:
 
 Rules are matched against the **resolved key** and the bare tool name, so
 `allow: ["filesystem"]` exempts every filesystem action. Calls routed through
-Myaaw's own internal MCP bridge (`mcp:myaaw:<tool>`, such as `mcp:myaaw:kanban`
-or `mcp:myaaw:teams` from Codex or Claude Code) also inherit allow/deny rules
-written for `<tool>` (third-party MCP servers like `mcp:other:<tool>` remain
-isolated).
+Myaaw's own internal MCP bridge (`mcp:myaaw:<tool>`, such as `mcp:myaaw:kanban`,
+`mcp:myaaw:teams`, or `mcp:myaaw:myaaw_docs` from Codex or Claude Code) also
+inherit allow/deny rules written for `<tool>` (third-party MCP servers like
+`mcp:other:<tool>` remain isolated).
 
-Both `"kanban"` / `"mcp:myaaw:kanban"` and `"teams"` / `"mcp:myaaw:teams"` are
-included in `defaultApprovalsAllow` (and `.myaaw/config/config.json`) so
-eligible agents can coordinate Kanban cards and — for Root-direct orchestrators
-with `can_manage_team = 1` — manage their team without manual whitelist edits.
+`"kanban"` / `"mcp:myaaw:kanban"`, `"teams"` / `"mcp:myaaw:teams"`, and
+`"myaaw_docs"` / `"mcp:myaaw:myaaw_docs"` are included in `defaultApprovalsAllow`
+(and `.myaaw/config/config.json`) so eligible agents can coordinate Kanban cards,
+read embedded Myaaw documentation, and — for Root-direct orchestrators with
+`can_manage_team = 1` — manage their team without manual whitelist edits.
 Because `approvals.Key` automatically extracts the `"action"` argument into
 `teams:<action>` (and `mcp:myaaw:teams:<action>`), you can tighten any
 orchestrator's policy granularly:

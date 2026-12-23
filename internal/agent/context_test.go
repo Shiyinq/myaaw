@@ -275,6 +275,7 @@ func TestSystemPromptRuntimeIdentity(t *testing.T) {
 		"Platform: Myaaw",
 		"Engine: Codex (external runtime running on top of Myaaw)",
 		"You are running as an external agent runtime hosted on top of Myaaw.",
+		"myaaw_docs",
 		"Working directory: /tmp/proj",
 	} {
 		if !strings.Contains(extPrompt, want) {

@@ -83,6 +83,7 @@ Start with the [main README](../README.md) for installation and a feature overvi
 | [Remote Connection](ui/remote-connection.md) | Same-origin `/api` proxy, Server URL, Tailscale/Cloudflare/ngrok/SSH, CORS, and desktop proxy isolation. |
 | [Auth Reverse Proxy & nginx Guide](ui/auth-proxy-nginx.md) | Configuring nginx (Cloudflare, ngrok, Tailscale) and `MYAAW_TRUSTED_PROXIES` for spoof-resistant login IPs, `Secure` refresh cookies, and SSE streaming. |
 | [Myaaw Mascot Design Brief](mascot/mascot-brief.md) | The twelve cats, their seated and waving profile pictures, and the full-body and head-only movement library. |
+| [Myaaw Mascot Image Catalog](mascot/image.md) | Direct public GitHub URLs for all 49 official mascot PNG files (family sheet, painted concepts, circular-crop profiles, and sitting paintings). |
 | [Myaaw Mascot History](mascot/history.md) | The original portrait, the raised-paw logo, and the evolution of the current mascot family. |
 
 ## Channels
@@ -95,5 +96,5 @@ Start with the [main README](../README.md) for installation and a feature overvi
 
 ## Generated references
 
-- [Control plane Swagger](controlplane/)
-- [Server Swagger](swagger/)
+- [Control plane Swagger](../internal/swagger/controlplane/)
+- [Server Swagger](../internal/swagger/agent/)
