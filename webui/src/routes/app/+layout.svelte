@@ -48,6 +48,7 @@
 		groupsStore,
 		shortcutHelp,
 		sidebar,
+		titlebarSlot,
 		toastStore,
 		topBarLeadSlot,
 		topBarSlot,
@@ -306,6 +307,18 @@
 	const titlebarSidebarOpen = $derived(
 		canToggleSidebar && (wide ? !sidebar.collapsed : drawerOpen)
 	);
+	// Exact expanded sidebar-frame width (in rem) so Titlebar tabs start flush
+	// with the sidebar's right edge while expanded, and slide back next to the
+	// titlebar controls when collapsed.
+	const titlebarSidebarAligned = $derived(
+		wide && !compactSidebar && !focusMode && !settingsRailOnly
+	);
+	const titlebarSidebarWidth = $derived.by(() => {
+		if (!titlebarSidebarAligned) return '0px';
+		const railRem = showAppNavRail ? 3 : 0;
+		const asideRem = (isCockpit && shellMode !== 'studio') || botsMode || classicMode ? 18 : 15;
+		return `${railRem + asideRem}rem`;
+	});
 
 	function goBack() {
 		if (!canGoBack || typeof window === 'undefined') return;
@@ -1057,14 +1070,11 @@
 		aria-hidden="true"
 		class="pointer-events-none fixed top-0 left-0 z-[45] hidden h-7 w-[68px] rounded-br-xl border-r border-b border-border/70 bg-card/95 shadow-[0_1px_2px_rgba(0,0,0,0.12)] backdrop-blur-md terminal:rounded-none"
 	></div>
-	<div
-		data-desktop-titlebar
-		class="relative hidden h-8 shrink-0 items-center justify-center select-none"
-	>
+	{#snippet titlebarControls(pinned: boolean)}
 		<div
 			data-desktop-titlebar-controls
 			data-no-drag
-			class="absolute top-1/2 flex -translate-y-1/2 items-center gap-0.5"
+			class={['flex shrink-0 items-center gap-0.5', pinned && 'absolute top-1/2 -translate-y-1/2']}
 		>
 			<button
 				type="button"
@@ -1120,15 +1130,42 @@
 				<ArrowRight class="h-4 w-4" />
 			</button>
 		</div>
-		<div
-			class="pointer-events-none flex min-w-0 items-center gap-1.5 text-[11px] font-medium tracking-tight text-muted-foreground/75"
-		>
-			<span class="shrink-0 font-semibold text-foreground/75">Myaaw</span>
-			{#if desktopTitlebarContext}
-				<span class="shrink-0 text-muted-foreground/45" aria-hidden="true">·</span>
-				<span class="truncate">{desktopTitlebarContext}</span>
-			{/if}
-		</div>
+	{/snippet}
+	<div
+		data-desktop-titlebar
+		data-has-tabs={titlebarSlot.current ? 'true' : undefined}
+		data-sidebar-aligned={titlebarSlot.current && titlebarSidebarAligned ? 'true' : undefined}
+		style:--titlebar-sidebar-w={titlebarSlot.current ? titlebarSidebarWidth : undefined}
+		class={[
+			'relative hidden h-8 shrink-0 items-center select-none',
+			titlebarSlot.current ? 'justify-start' : 'justify-center'
+		]}
+	>
+		{#if titlebarSlot.current}
+			<div
+				data-desktop-titlebar-lead
+				class="flex h-full shrink-0 items-center transition-[width] duration-200"
+			>
+				{@render titlebarControls(false)}
+				{#if !titlebarSidebarAligned}
+					<span class="ml-1.5 h-3.5 w-px shrink-0 bg-border/60" aria-hidden="true"></span>
+				{/if}
+			</div>
+			<div data-desktop-titlebar-tabs class="flex h-full min-w-0 flex-1 items-center">
+				{@render titlebarSlot.current.content()}
+			</div>
+		{:else}
+			{@render titlebarControls(true)}
+			<div
+				class="pointer-events-none flex min-w-0 items-center gap-1.5 text-[11px] font-medium tracking-tight text-muted-foreground/75"
+			>
+				<span class="shrink-0 font-semibold text-foreground/75">Myaaw</span>
+				{#if desktopTitlebarContext}
+					<span class="shrink-0 text-muted-foreground/45" aria-hidden="true">·</span>
+					<span class="truncate">{desktopTitlebarContext}</span>
+				{/if}
+			</div>
+		{/if}
 	</div>
 	<div data-desktop-workspace class="relative flex min-h-0 min-w-0 flex-1">
 		{#if focusMode}

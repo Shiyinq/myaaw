@@ -1759,8 +1759,32 @@ html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-
 	--wails-draggable: drag;
 }
 
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar][data-has-tabs='true'] {
+	padding-left: 0;
+	padding-right: 0.5rem;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar-lead] {
+	padding-left: calc(var(--mac-tl-dock-w, 68px) + 4px);
+	width: max(var(--titlebar-sidebar-w, 0px), calc(var(--mac-tl-dock-w, 68px) + 6.5rem));
+}
+
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar-controls] {
 	left: calc(var(--mac-tl-dock-w, 68px) + 4px);
+	-webkit-app-region: no-drag;
+	--wails-draggable: no-drag;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar][data-has-tabs='true']
+	[data-desktop-titlebar-controls] {
+	left: auto;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar-tabs]
+	[data-no-drag] {
 	-webkit-app-region: no-drag;
 	--wails-draggable: no-drag;
 }
