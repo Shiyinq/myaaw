@@ -13,7 +13,10 @@
 </script>
 
 <div aria-busy="true" aria-label={t('common.loading')}>
-	<div class="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-4 pb-3 lg:pt-16">
+	<div
+		data-header-pad="drawer"
+		class="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-4 pb-3 lg:pt-16"
+	>
 		<span
 			class="grid size-10 place-items-center rounded-full bg-muted/80 text-muted-foreground ring-2 ring-card"
 		>

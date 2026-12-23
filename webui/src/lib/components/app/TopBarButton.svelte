@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Loader2 } from 'lucide-svelte';
+	import { Loader2, RefreshCw } from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
 
 	interface Props {
@@ -34,16 +34,21 @@
 <Button
 	{variant}
 	size="sm"
+	data-topbar-button
+	data-topbar-variant={variant}
+	data-topbar-refresh={Icon === RefreshCw ? 'true' : undefined}
 	class={['hidden h-11 shrink-0 gap-2 rounded-full px-4 text-[13px] sm:inline-flex', tone]}
 	{onclick}
 	disabled={disabled || loading}
+	title={label}
+	aria-label={label}
 >
 	{#if loading}
 		<Loader2 class="h-3.5 w-3.5 animate-spin" />
 	{:else}
 		<Icon class="h-3.5 w-3.5" />
 	{/if}
-	{label}
+	<span data-topbar-label>{label}</span>
 </Button>
 <Button
 	{variant}

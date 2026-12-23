@@ -419,7 +419,10 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col">
-	<div class="relative flex shrink-0 flex-col items-center gap-1.5 px-4 pt-4 pb-3 lg:pt-16">
+	<div
+		data-header-pad="drawer"
+		class="relative flex shrink-0 flex-col items-center gap-1.5 px-4 pt-4 pb-3 lg:pt-16"
+	>
 		<Button
 			variant="ghost"
 			size="icon-sm"

@@ -2859,6 +2859,7 @@
 				>
 					<div
 						bind:this={transcript}
+						data-header-pad="chat"
 						data-total-messages={totalMessages}
 						data-has-more={hasMore}
 						class={cn(

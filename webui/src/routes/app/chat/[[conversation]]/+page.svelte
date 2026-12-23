@@ -5355,6 +5355,7 @@
 						>
 							<div
 								bind:this={transcript}
+								data-header-pad={!focusMode ? 'chat' : undefined}
 								class={cn(
 									'mx-auto relative w-full max-w-4xl space-y-5 px-4 py-6',
 									focusMode && items.length > 0 && 'pt-40',

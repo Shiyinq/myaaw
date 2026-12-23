@@ -88,6 +88,7 @@
 		]}
 	>
 		<div
+			data-header-pad="drawer-flush"
 			class={[
 				'flex h-full w-full flex-col lg:w-80 lg:min-w-80',
 				focusMode ? 'lg:pt-16' : 'lg:pt-14'

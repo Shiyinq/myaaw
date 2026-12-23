@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
+	import { browser } from '$app/environment';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -46,6 +47,7 @@
 		commandPalette,
 		conversationHistory,
 		groupsStore,
+		rightRailSlot,
 		shortcutHelp,
 		sidebar,
 		titlebarSlot,
@@ -82,7 +84,8 @@
 	import { Button } from '$lib/components/ui/button';
 	import { theme, userPrefersMode } from 'mode-watcher';
 	import { APPEARANCE, applyAppearance, isAppearanceActive } from '$lib/theme';
-	import { preferences } from '$lib/stores/preferences.svelte';
+	import { isMacDesktopApp } from '$lib/constants/api';
+	import { macWindowControlsStyle, preferences } from '$lib/stores/preferences.svelte';
 	import { botPreviews } from '$lib/stores/botPreviews.svelte';
 	import { unreadChats } from '$lib/stores/unreadChats.svelte';
 	import { chatUpdates } from '$lib/stores/conversationEvents.svelte';
@@ -130,7 +133,9 @@
 	let focusMode = $derived(shellMode === 'focus' && !isCockpit);
 	let botsMode = $derived(shellMode === 'bots');
 	let showAppNavRail = $derived(shellMode !== 'focus' && preferences.value.showAppNavRail);
-	let settingsRailOnly = $derived(showAppNavRail && isActive('/app/settings'));
+	let settingsRailOnly = $derived(
+		showAppNavRail && (isActive('/app/settings') || isActive('/app/profile'))
+	);
 	let compactSidebar = $derived(sidebar.collapsed && wide);
 	let activeConversation = $derived(page.params.conversation ?? '');
 	let classicSearchInput = $state<HTMLInputElement | null>(null);
@@ -304,6 +309,14 @@
 	const canGoBack = $derived(navHistoryIndex > navHistoryMin);
 	const canGoForward = $derived(navHistoryIndex < navHistoryMax);
 	const canToggleSidebar = $derived(!focusMode && !(wide && settingsRailOnly));
+	const isMacDesktop = $derived(
+		isMacDesktopApp() || (browser && document.documentElement.dataset.desktopMacos === '1')
+	);
+	// On macOS desktop with Titlebar mode active, the Titlebar replaces the
+	// floating desktop <header> pill title and hosts TopBarActions on the right.
+	const useUnifiedTitlebar = $derived(
+		isMacDesktop && wide && macWindowControlsStyle.value === 'titlebar'
+	);
 	const titlebarSidebarOpen = $derived(
 		canToggleSidebar && (wide ? !sidebar.collapsed : drawerOpen)
 	);
@@ -1043,22 +1056,28 @@
 		}
 	}
 
+	let desktopTitlebarLead = $derived.by(() => {
+		if (isGroupChat) {
+			return activeGroup?.name || 'Myaaw';
+		}
+		if (isChat) {
+			return agentSelection.current?.name || agentSelection.selected || 'Myaaw';
+		}
+		return 'Myaaw';
+	});
+
 	let desktopTitlebarContext = $derived.by(() => {
 		if (isGroupChat) {
-			return (
-				activeGroup?.name ||
-				(topBarTitle.chatTitle(`group:${page.params.id}`) !== undefined ? t(current.label) : '')
-			);
+			return activeGroup
+				? t('myaaw.groups.members_count', { count: activeGroup.members.length })
+				: '';
 		}
 		if (isChat) {
 			const dmTitle = activeConversation
 				? topBarTitle.chatTitle(`dm:${activeConversation}`)
 				: topBarTitle.value;
-			return (
-				dmTitle ||
-				((botsMode || isCockpit) && (agentSelection.current?.name || agentSelection.selected)) ||
-				t(current.label)
-			);
+			if (dmTitle && dmTitle !== desktopTitlebarLead) return dmTitle;
+			return '';
 		}
 		return topBarTitle.value || t(current.label);
 	});
@@ -1138,7 +1157,7 @@
 		style:--titlebar-sidebar-w={titlebarSlot.current ? titlebarSidebarWidth : undefined}
 		class={[
 			'relative hidden h-8 shrink-0 items-center select-none',
-			titlebarSlot.current ? 'justify-start' : 'justify-center'
+			titlebarSlot.current ? 'justify-start' : ''
 		]}
 	>
 		{#if titlebarSlot.current}
@@ -1155,14 +1174,49 @@
 				{@render titlebarSlot.current.content()}
 			</div>
 		{:else}
-			{@render titlebarControls(true)}
+			<div data-desktop-titlebar-left class="flex h-full items-center justify-self-start">
+				{@render titlebarControls(false)}
+			</div>
 			<div
-				class="pointer-events-none flex min-w-0 items-center gap-1.5 text-[11px] font-medium tracking-tight text-muted-foreground/75"
+				data-desktop-titlebar-center
+				class="pointer-events-none flex min-w-0 items-center justify-self-center gap-1.5 px-2 text-[11px] font-medium tracking-tight text-muted-foreground/75"
 			>
-				<span class="shrink-0 font-semibold text-foreground/75">Myaaw</span>
+				<span class="max-w-48 shrink-0 truncate font-semibold text-foreground/75"
+					>{desktopTitlebarLead}</span
+				>
 				{#if desktopTitlebarContext}
 					<span class="shrink-0 text-muted-foreground/45" aria-hidden="true">·</span>
 					<span class="truncate">{desktopTitlebarContext}</span>
+				{/if}
+			</div>
+			<div
+				data-desktop-titlebar-actions
+				data-no-drag
+				class="flex h-full shrink-0 items-center justify-self-end gap-1"
+			>
+				{#if useUnifiedTitlebar}
+					{#if showHostBadge}
+						<a
+							href="/app/settings"
+							class="inline-flex h-6 max-w-36 items-center gap-1 rounded-md bg-muted/50 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+							title={apiBase.isCustom
+								? t('myaaw.settings.connection_remote', { url: apiBase.value })
+								: t('myaaw.settings.connection_local')}
+							aria-label={apiBase.isCustom
+								? t('myaaw.settings.connection_remote', { url: apiBase.value })
+								: t('myaaw.settings.connection_local')}
+						>
+							{#if apiBase.isCustom}
+								<Globe class="size-3 shrink-0" />
+							{:else}
+								<Server class="size-3 shrink-0" />
+							{/if}
+							<span class="truncate">{connectionHost}</span>
+						</a>
+					{/if}
+					{#if topBarSlot.current}
+						{@render topBarSlot.current.content()}
+					{/if}
 				{/if}
 			</div>
 		{/if}
@@ -1250,7 +1304,11 @@
 			{/if}
 		</div>
 
-		<div data-desktop-main class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+		<div
+			data-desktop-main
+			data-unified-titlebar={useUnifiedTitlebar ? 'true' : undefined}
+			class="relative flex min-h-0 min-w-0 flex-1 flex-col"
+		>
 			{#if isCockpitFullBleed}
 				<button
 					type="button"
@@ -1263,162 +1321,164 @@
 					<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
 				</button>
 			{/if}
-			<header
-				data-desktop-header
-				class:hidden={isCockpitFullBleed}
-				class={focusMode && isChat
-					? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
-					: floatingChatHeader || floatingPageHeader
-						? 'pointer-events-none absolute inset-x-0 top-0 z-30 h-16'
-						: isChat || isGroupChat
-							? 'h-12 shrink-0 border-b border-border/40 bg-background/95 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30 md:h-14 md:border-b-0 md:bg-transparent'
-							: hasSplitSidebar
-								? 'h-16 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
-								: 'h-16 shrink-0'}
-			>
-				<div
-					class={[
-						'flex h-full items-center gap-2 px-3 sm:gap-2.5 sm:px-4',
-						isChat || isGroupChat
-							? 'md:pr-16 md:pl-4'
-							: hasSplitSidebar
-								? 'lg:pr-6 lg:pl-4'
-								: 'lg:px-6'
-					]}
+			{#if !useUnifiedTitlebar}
+				<header
+					data-desktop-header
+					class:hidden={isCockpitFullBleed}
+					class={focusMode && isChat
+						? 'pointer-events-none absolute inset-x-0 top-0 z-40 h-14 lg:z-60'
+						: floatingChatHeader || floatingPageHeader
+							? 'pointer-events-none absolute inset-x-0 top-0 z-30 h-16'
+							: isChat || isGroupChat
+								? 'h-12 shrink-0 border-b border-border/40 bg-background/95 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:z-30 md:h-14 md:border-b-0 md:bg-transparent'
+								: hasSplitSidebar
+									? 'h-16 shrink-0 lg:pointer-events-none lg:absolute lg:inset-x-0 lg:top-0 lg:z-30'
+									: 'h-16 shrink-0'}
 				>
-					<!-- Phones reach the whole navigation through the drawer; from md up the
+					<div
+						class={[
+							'flex h-full items-center gap-2 px-3 sm:gap-2.5 sm:px-4',
+							isChat || isGroupChat
+								? 'md:pr-16 md:pl-4'
+								: hasSplitSidebar
+									? 'lg:pr-6 lg:pl-4'
+									: 'lg:px-6'
+						]}
+					>
+						<!-- Phones reach the whole navigation through the drawer; from md up the
 				     sidebar is always on screen, so the control is not rendered there.
 				     Focus mode has no drawer: its mascot is a static brand mark, and the
 				     chat screen already floats its own mark. -->
-					{#if focusMode}
-						{#if !isChat}
-							<div
-								class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md terminal:rounded-none md:hidden frost-card"
+						{#if focusMode}
+							{#if !isChat}
+								<div
+									class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md terminal:rounded-none md:hidden frost-card"
+								>
+									<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
+								</div>
+							{/if}
+						{:else if pillHeader}
+							<button
+								type="button"
+								class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
+								onclick={() => (drawerOpen = true)}
+								title={t('myaaw.sidebar.open')}
+								aria-label={t('myaaw.sidebar.open')}
+								aria-keyshortcuts="Control+\\ Meta+\\"
 							>
 								<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
-							</div>
-						{/if}
-					{:else if pillHeader}
-						<button
-							type="button"
-							class="pointer-events-auto grid size-11 shrink-0 place-items-center rounded-full border border-border/75 bg-card/85 shadow-sm backdrop-blur-md transition-colors hover:bg-card/95 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none md:hidden frost-card"
-							onclick={() => (drawerOpen = true)}
-							title={t('myaaw.sidebar.open')}
-							aria-label={t('myaaw.sidebar.open')}
-							aria-keyshortcuts="Control+\\ Meta+\\"
-						>
-							<Myaaw mood="attentif" size={30} eager color={agentSelection.color} />
-						</button>
-					{:else}
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							class={[
-								'shrink-0 rounded-full border-0 md:hidden',
-								topBarLeadSlot.current ? '-mr-0.5' : '-mr-2'
-							]}
-							onclick={() => (drawerOpen = true)}
-							title={t('myaaw.sidebar.open')}
-							aria-label={t('myaaw.sidebar.open')}
-							aria-keyshortcuts="Control+\\ Meta+\\"
-						>
-							<Myaaw mood="attentif" size={32} eager color={agentSelection.color} />
-						</Button>
-					{/if}
-					<div
-						class={[
-							hasSplitSidebar ? 'min-w-0 flex-1 lg:max-w-64 xl:max-w-72' : 'min-w-0 flex-1',
-							topBarTitle.desktopHidden
-								? isChat || isGroupChat
-									? 'md:pointer-events-none md:invisible'
-									: 'lg:pointer-events-none lg:invisible'
-								: ''
-						]}
-					>
-						{#if focusMode && isChat}
-							<!-- The chat screen has no title; the agent mark floats over it. -->
-						{:else if topBarLeadSlot.current}
-							{@render topBarLeadSlot.current.content()}
-						{:else if isChat || isGroupChat}
-							{@const dmTitle = activeConversation
-								? topBarTitle.chatTitle(`dm:${activeConversation}`)
-								: topBarTitle.value}
-							{@const title = isGroupChat
-								? activeGroup?.name ||
-									(topBarTitle.chatTitle(`group:${page.params.id}`) !== undefined
-										? t(current.label)
-										: undefined)
-								: dmTitle === undefined
-									? undefined
-									: dmTitle ||
-										((botsMode || isCockpit) &&
-											(agentSelection.current?.name || agentSelection.selected)) ||
-										t(current.label)}
-							<h1
-								class="pointer-events-auto w-fit max-w-full truncate text-base font-medium tracking-tight text-foreground"
-								title={isGroupChat
-									? activeGroup?.description || title
-									: dmTitle || (botsMode || isCockpit ? title : t(current.description))}
-							>
-								{title}
-							</h1>
-						{:else if topBarTitle.value}
-							<!-- A page can name itself: the open conversation, or the agent being
-						     edited, instead of the route's static label. -->
-							<h1
-								class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
-								title={topBarTitle.description || topBarTitle.value}
-							>
-								<span class="truncate">{topBarTitle.value}</span>
-							</h1>
+							</button>
 						{:else}
-							<h1
-								class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
-								title={t(current.description)}
-							>
-								<span class="truncate">{t(current.label)}</span>
-							</h1>
-						{/if}
-					</div>
-
-					<div class="pointer-events-auto ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
-						{#if showHostBadge}
-							<a
-								href="/app/settings"
+							<Button
+								variant="ghost"
+								size="icon-sm"
 								class={[
-									'inline-flex max-w-none items-center gap-1.5 rounded-full font-medium text-muted-foreground transition-colors hover:text-foreground sm:max-w-40',
-									pillHeader
-										? 'h-11 border border-border/75 bg-card/85 px-3.5 text-xs shadow-sm backdrop-blur-md hover:bg-card/95 terminal:rounded-none frost-card'
-										: 'bg-muted/50 px-2.5 py-1 text-[11px] hover:bg-muted'
+									'shrink-0 rounded-full border-0 md:hidden',
+									topBarLeadSlot.current ? '-mr-0.5' : '-mr-2'
 								]}
-								title={apiBase.isCustom
-									? t('myaaw.settings.connection_remote', { url: apiBase.value })
-									: t('myaaw.settings.connection_local')}
-								aria-label={apiBase.isCustom
-									? t('myaaw.settings.connection_remote', { url: apiBase.value })
-									: t('myaaw.settings.connection_local')}
+								onclick={() => (drawerOpen = true)}
+								title={t('myaaw.sidebar.open')}
+								aria-label={t('myaaw.sidebar.open')}
+								aria-keyshortcuts="Control+\\ Meta+\\"
 							>
-								{#if apiBase.isCustom}
-									<Globe class="size-3 shrink-0" />
-								{:else}
-									<Server class="size-3 shrink-0" />
-								{/if}
-								<!-- Phones get the short word, desktop the host: a tunnel host is too
+								<Myaaw mood="attentif" size={32} eager color={agentSelection.color} />
+							</Button>
+						{/if}
+						<div
+							class={[
+								hasSplitSidebar ? 'min-w-0 flex-1 lg:max-w-64 xl:max-w-72' : 'min-w-0 flex-1',
+								topBarTitle.desktopHidden
+									? isChat || isGroupChat
+										? 'md:pointer-events-none md:invisible'
+										: 'lg:pointer-events-none lg:invisible'
+									: ''
+							]}
+						>
+							{#if focusMode && isChat}
+								<!-- The chat screen has no title; the agent mark floats over it. -->
+							{:else if topBarLeadSlot.current}
+								{@render topBarLeadSlot.current.content()}
+							{:else if isChat || isGroupChat}
+								{@const dmTitle = activeConversation
+									? topBarTitle.chatTitle(`dm:${activeConversation}`)
+									: topBarTitle.value}
+								{@const title = isGroupChat
+									? activeGroup?.name ||
+										(topBarTitle.chatTitle(`group:${page.params.id}`) !== undefined
+											? t(current.label)
+											: undefined)
+									: dmTitle === undefined
+										? undefined
+										: dmTitle ||
+											((botsMode || isCockpit) &&
+												(agentSelection.current?.name || agentSelection.selected)) ||
+											t(current.label)}
+								<h1
+									class="pointer-events-auto w-fit max-w-full truncate text-base font-medium tracking-tight text-foreground"
+									title={isGroupChat
+										? activeGroup?.description || title
+										: dmTitle || (botsMode || isCockpit ? title : t(current.description))}
+								>
+									{title}
+								</h1>
+							{:else if topBarTitle.value}
+								<!-- A page can name itself: the open conversation, or the agent being
+						     edited, instead of the route's static label. -->
+								<h1
+									class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+									title={topBarTitle.description || topBarTitle.value}
+								>
+									<span class="truncate">{topBarTitle.value}</span>
+								</h1>
+							{:else}
+								<h1
+									class="pointer-events-auto inline-flex h-11 max-w-full items-center rounded-full border border-border/75 bg-card/85 px-4 text-sm font-semibold tracking-tight text-foreground shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+									title={t(current.description)}
+								>
+									<span class="truncate">{t(current.label)}</span>
+								</h1>
+							{/if}
+						</div>
+
+						<div class="pointer-events-auto ml-auto flex min-w-0 shrink-0 items-center gap-1.5">
+							{#if showHostBadge}
+								<a
+									href="/app/settings"
+									class={[
+										'inline-flex max-w-none items-center gap-1.5 rounded-full font-medium text-muted-foreground transition-colors hover:text-foreground sm:max-w-40',
+										pillHeader
+											? 'h-11 border border-border/75 bg-card/85 px-3.5 text-xs shadow-sm backdrop-blur-md hover:bg-card/95 terminal:rounded-none frost-card'
+											: 'bg-muted/50 px-2.5 py-1 text-[11px] hover:bg-muted'
+									]}
+									title={apiBase.isCustom
+										? t('myaaw.settings.connection_remote', { url: apiBase.value })
+										: t('myaaw.settings.connection_local')}
+									aria-label={apiBase.isCustom
+										? t('myaaw.settings.connection_remote', { url: apiBase.value })
+										: t('myaaw.settings.connection_local')}
+								>
+									{#if apiBase.isCustom}
+										<Globe class="size-3 shrink-0" />
+									{:else}
+										<Server class="size-3 shrink-0" />
+									{/if}
+									<!-- Phones get the short word, desktop the host: a tunnel host is too
 							     long for a 375 px header and would squeeze the page title. -->
-								<span class="truncate sm:hidden">
-									{apiBase.isCustom
-										? t('myaaw.settings.host_badge_remote')
-										: t('myaaw.settings.host_badge_local')}
-								</span>
-								<span class="hidden truncate sm:inline">{connectionHost}</span>
-							</a>
-						{/if}
-						{#if topBarSlot.current}
-							{@render topBarSlot.current.content()}
-						{/if}
+									<span class="truncate sm:hidden">
+										{apiBase.isCustom
+											? t('myaaw.settings.host_badge_remote')
+											: t('myaaw.settings.host_badge_local')}
+									</span>
+									<span class="hidden truncate sm:inline">{connectionHost}</span>
+								</a>
+							{/if}
+							{#if topBarSlot.current}
+								{@render topBarSlot.current.content()}
+							{/if}
+						</div>
 					</div>
-				</div>
-			</header>
+				</header>
+			{/if}
 
 			<!-- Focus mode phones get a bottom tab bar instead of the rail, so the page
 		     content keeps clear of it, including the iOS home-indicator inset. -->
@@ -1431,12 +1491,21 @@
 				{#if isFullHeight}
 					<div class="h-full">{@render children()}</div>
 				{:else}
-					<div class="w-full px-4 pt-18 pb-4 lg:px-6 lg:pt-18 lg:pb-6">
+					<div
+						data-desktop-page-body
+						class={[
+							'w-full px-4 pb-4 lg:px-6 lg:pb-6',
+							useUnifiedTitlebar ? 'pt-4 lg:pt-6' : 'pt-18 lg:pt-18'
+						]}
+					>
 						{@render children()}
 					</div>
 				{/if}
 			</main>
 		</div>
+		{#if rightRailSlot.current}
+			{@render rightRailSlot.current.content()}
+		{/if}
 	</div>
 
 	<!-- One confirmation dialog for every page; askConfirm() drives it. -->

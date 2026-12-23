@@ -65,3 +65,24 @@ export const titlebarSlot = {
 		}
 	}
 };
+
+let rightRailSlotState = $state<TopBarSlot | null>(null);
+
+/**
+ * Optional right activity bar mounted directly beside `[data-desktop-main]`
+ * when macOS desktop `Titlebar` mode is active so it blends seamlessly with
+ * the titlebar just like the left MiniRail (DM & Group chats).
+ */
+export const rightRailSlot = {
+	get current() {
+		return rightRailSlotState;
+	},
+	set(next: TopBarSlot) {
+		rightRailSlotState = next;
+	},
+	clear(id?: string) {
+		if (!id || rightRailSlotState?.id === id) {
+			rightRailSlotState = null;
+		}
+	}
+};
