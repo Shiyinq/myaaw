@@ -8,6 +8,7 @@ export interface ApiTeamNode {
 	y: number;
 	instructions?: string;
 	max_concurrent_cards?: number;
+	can_manage_team?: boolean;
 	updated_at?: string;
 }
 
@@ -45,6 +46,7 @@ export interface ApiTeamNodePatch {
 	y?: number;
 	instructions?: string;
 	max_concurrent_cards?: number;
+	can_manage_team?: boolean;
 }
 
 export interface ApiTeamLayoutItem {

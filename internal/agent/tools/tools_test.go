@@ -58,3 +58,36 @@ func TestIsBuiltinEnabledPythonAlias(t *testing.T) {
 		t.Fatal("execute_python lookup should follow python=false")
 	}
 }
+
+type stubTeamsBuiltin struct{}
+
+func (s *stubTeamsBuiltin) CallTool(_ string, _ *ToolsContext) string { return "ok" }
+func (s *stubTeamsBuiltin) ToolDefinition() []byte {
+	return []byte(`{"type":"function","function":{"name":"teams","parameters":{"type":"object","properties":{}}}}`)
+}
+
+func TestTeamsToolIgnoresToolsJSONFilter(t *testing.T) {
+	if !isBuiltinEnabled("teams", map[string]bool{"teams": false}) {
+		t.Fatal("teams must ignore tools.json filter=false (controlled solely via team_nodes.can_manage_team)")
+	}
+
+	RegisterBuiltin("teams", &stubTeamsBuiltin{})
+	t.Cleanup(func() {
+		registryMu.Lock()
+		delete(builtinRegistry, "teams")
+		delete(registry, "teams")
+		registryMu.Unlock()
+	})
+
+	ApplyBuiltinToolsFilter(map[string]bool{"teams": false})
+	found := false
+	for _, nf := range GetFactories() {
+		if nf.Name == "teams" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("ApplyBuiltinToolsFilter({teams: false}) must keep teams registered")
+	}
+}

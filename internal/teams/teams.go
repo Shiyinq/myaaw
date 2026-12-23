@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -38,8 +39,13 @@ const (
 	MinConcurrentCards        = 1
 	MaxConcurrentCardsLimit   = 50
 
-	defaultUserX = 420.0
-	defaultUserY = 48.0
+	defaultUserX   = 420.0
+	defaultUserY   = 48.0
+	autoPlaceStepX = 240.0
+	autoPlaceStepY = 220.0
+	autoPlaceMinDX = 180.0
+	autoPlaceMinDY = 120.0
+	autoPlaceMinX  = 40.0
 )
 
 var (
@@ -86,6 +92,7 @@ type Node struct {
 	Y                  float64 `json:"y"`
 	Instructions       string  `json:"instructions,omitempty"`
 	MaxConcurrentCards int     `json:"max_concurrent_cards,omitempty"`
+	CanManageTeam      bool    `json:"can_manage_team"`
 	UpdatedAt          string  `json:"updated_at,omitempty"`
 }
 
@@ -120,7 +127,7 @@ type SettingsPatch struct {
 	DefaultMaxConcurrentCards *int `json:"default_max_concurrent_cards,omitempty"`
 }
 
-// NodePatch updates position, display metadata, concurrency limit, and/or instructions for a Team node.
+// NodePatch updates position, display metadata, concurrency limit, team management permission, and/or instructions for a Team node.
 type NodePatch struct {
 	DisplayName        *string  `json:"display_name,omitempty"`
 	Description        *string  `json:"description,omitempty"`
@@ -128,6 +135,7 @@ type NodePatch struct {
 	Y                  *float64 `json:"y,omitempty"`
 	Instructions       *string  `json:"instructions,omitempty"`
 	MaxConcurrentCards *int     `json:"max_concurrent_cards,omitempty"`
+	CanManageTeam      *bool    `json:"can_manage_team,omitempty"`
 }
 
 // LayoutItem updates one node's canvas coordinates in a batch layout save.
@@ -174,6 +182,7 @@ func SchemaStatements() []string {
 			y                    REAL    NOT NULL DEFAULT 0,
 			instructions         TEXT    NOT NULL DEFAULT '',
 			max_concurrent_cards INTEGER NOT NULL DEFAULT 0,
+			can_manage_team      INTEGER NOT NULL DEFAULT 0,
 			updated_at           TEXT    NOT NULL,
 			PRIMARY KEY (diagram_id, node_id)
 		)`,
@@ -320,6 +329,59 @@ func EnsureConcurrencyColumnsTx(tx *sql.Tx) error {
 	return nil
 }
 
+// EnsureNodeManageColumnTx idempotently adds can_manage_team to team_nodes
+// (controlplane.db schema v14) and backfills can_manage_team = 1 ONLY for
+// existing non-user nodes directly connected below the Root ('user') node.
+func EnsureNodeManageColumnTx(tx *sql.Tx) error {
+	rows, err := tx.Query(`PRAGMA table_info(team_nodes)`)
+	if err != nil {
+		return fmt.Errorf("inspect team_nodes columns: %w", err)
+	}
+	cols := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			colType   string
+			notNull   int
+			dfltValue sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan team_nodes column: %w", err)
+		}
+		cols[strings.ToLower(name)] = true
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
+
+	if len(cols) == 0 {
+		return nil
+	}
+	if !cols["can_manage_team"] {
+		if _, err := tx.Exec(`ALTER TABLE team_nodes ADD COLUMN can_manage_team INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("add team_nodes.can_manage_team: %w", err)
+		}
+		if _, err := tx.Exec(`
+			UPDATE team_nodes
+			SET can_manage_team = 1
+			WHERE node_id != ?
+			  AND EXISTS (
+				SELECT 1 FROM team_edges e
+				WHERE e.diagram_id = team_nodes.diagram_id
+				  AND e.parent = ?
+				  AND e.child = team_nodes.node_id
+			  )`, UserActorID, UserActorID); err != nil {
+			return fmt.Errorf("backfill team_nodes.can_manage_team: %w", err)
+		}
+	}
+	return nil
+}
+
 // EnsureSchema applies Team DDL statements and seeds defaults on db.
 func EnsureSchema(db *sql.DB) error {
 	tx, err := db.Begin()
@@ -337,6 +399,10 @@ func EnsureSchema(db *sql.DB) error {
 		return err
 	}
 	if err := EnsureConcurrencyColumnsTx(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := EnsureNodeManageColumnTx(tx); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
@@ -411,6 +477,28 @@ func OpenAt(path string) (*Store, error) {
 	}, nil
 }
 
+// OpenDefault opens ~/.myaaw/controlplane/controlplane.db for Team operations.
+func OpenDefault() (*Store, error) {
+	path, err := agentdir.ControlPlaneDBPath()
+	if err != nil {
+		return nil, err
+	}
+	return OpenAt(path)
+}
+
+// ActiveDiagramID returns the currently active team diagram ID.
+func ActiveDiagramID() string {
+	return DefaultDiagramID
+}
+
+func normalizeDiagramID(diagramID string) string {
+	diagramID = strings.TrimSpace(diagramID)
+	if diagramID == "" {
+		return DefaultDiagramID
+	}
+	return diagramID
+}
+
 // Close closes the underlying *sql.DB if owned by this Store.
 func (s *Store) Close() error {
 	if s != nil && s.ownsDB && s.db != nil {
@@ -450,7 +538,7 @@ func (s *Store) loadGraphLocked(q sqlQueryer) (Graph, error) {
 	}
 
 	nRows, err := q.Query(`
-		SELECT node_id, display_name, description, x, y, instructions, max_concurrent_cards, updated_at
+		SELECT node_id, display_name, description, x, y, instructions, max_concurrent_cards, can_manage_team, updated_at
 		FROM team_nodes
 		WHERE diagram_id = ?
 		ORDER BY CASE WHEN node_id = 'user' THEN 0 ELSE 1 END, node_id ASC`,
@@ -466,13 +554,18 @@ func (s *Store) loadGraphLocked(q sqlQueryer) (Graph, error) {
 
 	hasUser := false
 	for nRows.Next() {
-		var n Node
-		if err := nRows.Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.MaxConcurrentCards, &n.UpdatedAt); err != nil {
+		var (
+			n         Node
+			canManage int
+		)
+		if err := nRows.Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.MaxConcurrentCards, &canManage, &n.UpdatedAt); err != nil {
 			return Graph{}, err
 		}
+		n.CanManageTeam = canManage != 0
 		if n.ID == UserActorID {
 			hasUser = true
 			n.MaxConcurrentCards = 0
+			n.CanManageTeam = false
 		}
 		graph.Nodes = append(graph.Nodes, n)
 	}
@@ -541,7 +634,14 @@ func (s *Store) UpsertNode(nodeID string, patch NodePatch) (Node, error) {
 		return Node{}, err
 	}
 	if !found {
-		cur = Node{ID: nodeID, X: defaultUserX, Y: defaultUserY}
+		x, y := defaultUserX, defaultUserY
+		if nodeID != UserActorID && (patch.X == nil || patch.Y == nil) {
+			ax, ay, placeErr := autoPlaceChildTx(tx, DefaultDiagramID, "")
+			if placeErr == nil {
+				x, y = ax, ay
+			}
+		}
+		cur = Node{ID: nodeID, X: x, Y: y, CanManageTeam: false}
 	}
 	if patch.DisplayName != nil {
 		cur.DisplayName = sanitizeSingleLine(*patch.DisplayName, MaxDisplayNameRunes)
@@ -569,11 +669,21 @@ func (s *Store) UpsertNode(nodeID string, patch NodePatch) (Node, error) {
 			cur.MaxConcurrentCards = v
 		}
 	}
+	if patch.CanManageTeam != nil {
+		if nodeID == UserActorID {
+			cur.CanManageTeam = false
+		} else {
+			cur.CanManageTeam = *patch.CanManageTeam
+		}
+	}
+	if nodeID == UserActorID {
+		cur.CanManageTeam = false
+	}
 	cur.UpdatedAt = now
 
 	if _, err = tx.Exec(`
-		INSERT INTO team_nodes (diagram_id, node_id, display_name, description, x, y, instructions, max_concurrent_cards, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO team_nodes (diagram_id, node_id, display_name, description, x, y, instructions, max_concurrent_cards, can_manage_team, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(diagram_id, node_id) DO UPDATE SET
 			display_name = excluded.display_name,
 			description = excluded.description,
@@ -581,9 +691,13 @@ func (s *Store) UpsertNode(nodeID string, patch NodePatch) (Node, error) {
 			y = excluded.y,
 			instructions = excluded.instructions,
 			max_concurrent_cards = excluded.max_concurrent_cards,
+			can_manage_team = excluded.can_manage_team,
 			updated_at = excluded.updated_at`,
-		DefaultDiagramID, cur.ID, cur.DisplayName, cur.Description, cur.X, cur.Y, cur.Instructions, cur.MaxConcurrentCards, cur.UpdatedAt,
+		DefaultDiagramID, cur.ID, cur.DisplayName, cur.Description, cur.X, cur.Y, cur.Instructions, cur.MaxConcurrentCards, boolToInt(cur.CanManageTeam), cur.UpdatedAt,
 	); err != nil {
+		return Node{}, err
+	}
+	if err = recordTeamEventTx(tx, "team.updated", now); err != nil {
 		return Node{}, err
 	}
 
@@ -631,6 +745,9 @@ func (s *Store) UpdateSettings(patch SettingsPatch) (Settings, error) {
 		WHERE id = ?`,
 		nextDefault, now, DefaultDiagramID,
 	); err != nil {
+		return Settings{}, err
+	}
+	if err = recordTeamEventTx(tx, "team.updated", now); err != nil {
 		return Settings{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -712,6 +829,9 @@ func (s *Store) RemoveNode(nodeID string) error {
 	); err != nil {
 		return err
 	}
+	if err = recordTeamEventTx(tx, "team.updated", nowUTC()); err != nil {
+		return err
+	}
 
 	err = tx.Commit()
 	return err
@@ -757,6 +877,10 @@ func (s *Store) SaveLayout(items []LayoutItem) error {
 		}
 	}
 
+	if err = recordTeamEventTx(tx, "team.updated", now); err != nil {
+		return err
+	}
+
 	err = tx.Commit()
 	return err
 }
@@ -794,11 +918,11 @@ func (s *Store) CreateEdge(in CreateEdgeInput) (Edge, error) {
 		return Edge{}, err
 	}
 
-	// Auto-ensure both endpoints exist on the canvas.
-	if err = ensureNodeExistsTx(tx, parent, now); err != nil {
+	// Auto-ensure both endpoints exist on the canvas, auto-placing child below parent.
+	if err = ensureNodeExistsWithParentTx(tx, DefaultDiagramID, parent, "", now); err != nil {
 		return Edge{}, err
 	}
-	if err = ensureNodeExistsTx(tx, child, now); err != nil {
+	if err = ensureNodeExistsWithParentTx(tx, DefaultDiagramID, child, parent, now); err != nil {
 		return Edge{}, err
 	}
 
@@ -816,6 +940,21 @@ func (s *Store) CreateEdge(in CreateEdgeInput) (Edge, error) {
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		edge.ID, DefaultDiagramID, edge.Parent, edge.Child, edge.Label, edge.Hint, edge.CreatedAt, edge.UpdatedAt,
 	); err != nil {
+		return Edge{}, err
+	}
+
+	// Auto-enable team management when an agent is connected directly under Root ('user').
+	if parent == UserActorID {
+		if _, err = tx.Exec(`
+			UPDATE team_nodes
+			SET can_manage_team = 1, updated_at = ?
+			WHERE diagram_id = ? AND node_id = ?`,
+			now, DefaultDiagramID, child,
+		); err != nil {
+			return Edge{}, err
+		}
+	}
+	if err = recordTeamEventTx(tx, "team.updated", now); err != nil {
 		return Edge{}, err
 	}
 
@@ -857,6 +996,8 @@ func (s *Store) UpdateEdge(edgeID string, in UpdateEdgeInput) (Edge, error) {
 		return Edge{}, ErrEdgeNotFound
 	}
 
+	oldParent := current.Parent
+	oldChild := current.Child
 	nextParent := current.Parent
 	nextChild := current.Child
 	nextLabel := current.Label
@@ -882,10 +1023,10 @@ func (s *Store) UpdateEdge(edgeID string, in UpdateEdgeInput) (Edge, error) {
 	}
 
 	now := nowUTC()
-	if err = ensureNodeExistsTx(tx, nextParent, now); err != nil {
+	if err = ensureNodeExistsWithParentTx(tx, DefaultDiagramID, nextParent, "", now); err != nil {
 		return Edge{}, err
 	}
-	if err = ensureNodeExistsTx(tx, nextChild, now); err != nil {
+	if err = ensureNodeExistsWithParentTx(tx, DefaultDiagramID, nextChild, nextParent, now); err != nil {
 		return Edge{}, err
 	}
 
@@ -895,6 +1036,26 @@ func (s *Store) UpdateEdge(edgeID string, in UpdateEdgeInput) (Edge, error) {
 		WHERE diagram_id = ? AND id = ?`,
 		nextParent, nextChild, nextLabel, nextHint, now, DefaultDiagramID, edgeID,
 	); err != nil {
+		return Edge{}, err
+	}
+
+	// Sync can_manage_team only when the user -> child relationship changes.
+	if oldParent == UserActorID && (nextParent != UserActorID || nextChild != oldChild) {
+		if err = resetManageIfNoRootEdgeTx(tx, DefaultDiagramID, oldChild, now); err != nil {
+			return Edge{}, err
+		}
+	}
+	if nextParent == UserActorID && (oldParent != UserActorID || nextChild != oldChild) {
+		if _, err = tx.Exec(`
+			UPDATE team_nodes
+			SET can_manage_team = 1, updated_at = ?
+			WHERE diagram_id = ? AND node_id = ?`,
+			now, DefaultDiagramID, nextChild,
+		); err != nil {
+			return Edge{}, err
+		}
+	}
+	if err = recordTeamEventTx(tx, "team.updated", now); err != nil {
 		return Edge{}, err
 	}
 
@@ -919,18 +1080,42 @@ func (s *Store) DeleteEdge(edgeID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	res, err := s.db.Exec(`DELETE FROM team_edges WHERE diagram_id = ? AND id = ?`, DefaultDiagramID, edgeID)
+	tx, err := s.beginImmediate()
 	if err != nil {
 		return err
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
+	defer rollbackOnErr(tx, &err)
+
+	var parent, child string
+	err = tx.QueryRow(`
+		SELECT parent, child
+		FROM team_edges
+		WHERE diagram_id = ? AND id = ?`,
+		DefaultDiagramID, edgeID,
+	).Scan(&parent, &child)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrEdgeNotFound
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+
+	if _, err = tx.Exec(`DELETE FROM team_edges WHERE diagram_id = ? AND id = ?`, DefaultDiagramID, edgeID); err != nil {
+		return err
+	}
+
+	now := nowUTC()
+	if parent == UserActorID {
+		if err = resetManageIfNoRootEdgeTx(tx, DefaultDiagramID, child, now); err != nil {
+			return err
+		}
+	}
+	if err = recordTeamEventTx(tx, "team.updated", now); err != nil {
+		return err
+	}
+
+	err = tx.Commit()
+	return err
 }
 
 // RemoveAgent strips a deleted agent from all Team nodes and edges.
@@ -961,7 +1146,370 @@ func (s *Store) RemoveAgent(agentName string) error {
 		}
 		return err
 	}
+	if err = recordTeamEventTx(tx, "team.updated", nowUTC()); err != nil {
+		return err
+	}
 	err = tx.Commit()
+	return err
+}
+
+// IsRootDirect reports whether agentName is connected directly below Root ('user')
+// in the default team diagram.
+func (s *Store) IsRootDirect(agentName string) (bool, error) {
+	return s.IsRootDirectIn(DefaultDiagramID, agentName)
+}
+
+// IsRootDirectIn reports whether agentName is connected directly below Root ('user')
+// in diagramID (defaults to DefaultDiagramID when empty).
+func (s *Store) IsRootDirectIn(diagramID, agentName string) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, nil
+	}
+	agentName = strings.TrimSpace(agentName)
+	if agentName == "" || agentName == UserActorID {
+		return false, nil
+	}
+	diagramID = normalizeDiagramID(diagramID)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var exists int
+	err := s.db.QueryRow(`
+		SELECT EXISTS(
+			SELECT 1 FROM team_edges
+			WHERE diagram_id = ? AND parent = ? AND child = ?
+		)`,
+		diagramID, UserActorID, agentName,
+	).Scan(&exists)
+	if err != nil {
+		if isMissingTableErr(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return exists != 0, nil
+}
+
+// CanManageTeam reports whether agentName is allowed to manage agents and its
+// team subtree in the default diagram: true ONLY when BOTH can_manage_team != 0
+// AND an edge user -> agentName exists (defense in depth).
+func (s *Store) CanManageTeam(agentName string) (bool, error) {
+	return s.CanManageTeamIn(DefaultDiagramID, agentName)
+}
+
+// CanManageTeamIn reports whether agentName may manage agents and its team
+// subtree in diagramID (defaults to DefaultDiagramID when empty).
+func (s *Store) CanManageTeamIn(diagramID, agentName string) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, nil
+	}
+	agentName = strings.TrimSpace(agentName)
+	if agentName == "" || agentName == UserActorID {
+		return false, nil
+	}
+	diagramID = normalizeDiagramID(diagramID)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var allowed int
+	err := s.db.QueryRow(`
+		SELECT EXISTS(
+			SELECT 1
+			FROM team_nodes n
+			JOIN team_edges e
+			  ON e.diagram_id = n.diagram_id
+			 AND e.parent = ?
+			 AND e.child = n.node_id
+			WHERE n.diagram_id = ?
+			  AND n.node_id = ?
+			  AND n.can_manage_team != 0
+		)`,
+		UserActorID, diagramID, agentName,
+	).Scan(&allowed)
+	if err != nil {
+		if isMissingTableErr(err) || isMissingColumnErr(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return allowed != 0, nil
+}
+
+// CanManageTeamForAgent opens ~/.myaaw/controlplane/controlplane.db read-only
+// and checks whether agentName has active Root-direct team management permission.
+// Errors or a missing database quietly return false.
+func CanManageTeamForAgent(agentName string) bool {
+	agentName = strings.TrimSpace(agentName)
+	if agentName == "" || agentName == UserActorID {
+		return false
+	}
+	path, err := agentdir.ControlPlaneDBPath()
+	if err != nil || path == "" {
+		return false
+	}
+	return CanManageTeamFromDBPath(path, agentName)
+}
+
+// CanManageTeamFromDBPath opens path read-only and checks CanManageTeam(agentName).
+func CanManageTeamFromDBPath(path, agentName string) bool {
+	agentName = strings.TrimSpace(agentName)
+	if agentName == "" || agentName == UserActorID || strings.TrimSpace(path) == "" {
+		return false
+	}
+	if _, err := os.Stat(path); err != nil {
+		return false
+	}
+	dsn := "file:" + path + "?mode=ro&_busy_timeout=2000"
+	db, err := sql.Open("sqlite3", dsn)
+	if err != nil {
+		return false
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	st := NewStore(db)
+	ok, err := st.CanManageTeam(agentName)
+	if err != nil {
+		return false
+	}
+	return ok
+}
+
+// SubtreeOf returns a set containing agentName and all its descendants at any
+// depth in the default team diagram via BFS.
+func (s *Store) SubtreeOf(agentName string) (map[string]bool, error) {
+	return s.SubtreeOfIn(DefaultDiagramID, agentName)
+}
+
+// SubtreeOfIn returns a set containing agentName and all its descendants at any
+// depth in diagramID (defaults to DefaultDiagramID when empty) via BFS.
+func (s *Store) SubtreeOfIn(diagramID, agentName string) (map[string]bool, error) {
+	agentName = strings.TrimSpace(agentName)
+	if agentName == "" {
+		return map[string]bool{}, nil
+	}
+	if s == nil || s.db == nil {
+		return map[string]bool{agentName: true}, nil
+	}
+	diagramID = normalizeDiagramID(diagramID)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	edges, err := loadEdgesInTx(s.db, diagramID)
+	if err != nil {
+		if isMissingTableErr(err) {
+			return map[string]bool{agentName: true}, nil
+		}
+		return nil, err
+	}
+	return computeSubtree(edges, agentName), nil
+}
+
+// IsOwnedByOtherOrchestrator reports whether target is another Root-direct agent
+// (target != caller) or lies within the subtree of another Root-direct agent
+// O != caller in the default team diagram.
+func (s *Store) IsOwnedByOtherOrchestrator(caller, target string) (bool, error) {
+	return s.IsOwnedByOtherOrchestratorIn(DefaultDiagramID, caller, target)
+}
+
+// IsOwnedByOtherOrchestratorIn reports whether target is another Root-direct
+// agent (target != caller) or lies within the subtree of another Root-direct
+// agent O != caller in diagramID (defaults to DefaultDiagramID when empty).
+func (s *Store) IsOwnedByOtherOrchestratorIn(diagramID, caller, target string) (bool, error) {
+	caller = strings.TrimSpace(caller)
+	target = strings.TrimSpace(target)
+	if target == "" || target == caller {
+		return false, nil
+	}
+	if s == nil || s.db == nil {
+		return false, nil
+	}
+	diagramID = normalizeDiagramID(diagramID)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	edges, err := loadEdgesInTx(s.db, diagramID)
+	if err != nil {
+		if isMissingTableErr(err) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	adj := make(map[string][]string, len(edges))
+	var otherRoots []string
+	for _, e := range edges {
+		adj[e.Parent] = append(adj[e.Parent], e.Child)
+		if e.Parent == UserActorID && e.Child != caller {
+			otherRoots = append(otherRoots, e.Child)
+		}
+	}
+	if len(otherRoots) == 0 {
+		return false, nil
+	}
+
+	visited := make(map[string]bool, len(otherRoots))
+	queue := make([]string, 0, len(otherRoots))
+	for _, root := range otherRoots {
+		if root == target {
+			return true, nil
+		}
+		if !visited[root] {
+			visited[root] = true
+			queue = append(queue, root)
+		}
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, child := range adj[cur] {
+			if child == target {
+				return true, nil
+			}
+			if !visited[child] {
+				visited[child] = true
+				queue = append(queue, child)
+			}
+		}
+	}
+	return false, nil
+}
+
+// HasManagerOutsideSubtree reports whether target has any direct manager
+// (incoming edge parent -> target) whose parent is NOT inside SubtreeOf(caller).
+// Used to prevent remove_team_node from removing a shared specialist managed by
+// Root or another orchestrator's subtree.
+func (s *Store) HasManagerOutsideSubtree(caller, target string) (bool, error) {
+	return s.HasManagerOutsideSubtreeIn(DefaultDiagramID, caller, target)
+}
+
+// HasManagerOutsideSubtreeIn reports whether target has any direct manager
+// outside SubtreeOfIn(diagramID, caller).
+func (s *Store) HasManagerOutsideSubtreeIn(diagramID, caller, target string) (bool, error) {
+	caller = strings.TrimSpace(caller)
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return false, nil
+	}
+	if s == nil || s.db == nil {
+		return false, nil
+	}
+	diagramID = normalizeDiagramID(diagramID)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	edges, err := loadEdgesInTx(s.db, diagramID)
+	if err != nil {
+		if isMissingTableErr(err) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	subtree := computeSubtree(edges, caller)
+	for _, e := range edges {
+		if e.Child == target && !subtree[e.Parent] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// AutoPlaceChild computes tidy, non-overlapping canvas coordinates below parentID
+// in the default team diagram.
+func (s *Store) AutoPlaceChild(parentID string) (x, y float64, err error) {
+	return s.AutoPlaceChildIn(DefaultDiagramID, parentID)
+}
+
+// AutoPlaceChildIn computes tidy, non-overlapping canvas coordinates below parentID
+// in diagramID (defaults to DefaultDiagramID when empty).
+func (s *Store) AutoPlaceChildIn(diagramID, parentID string) (x, y float64, err error) {
+	if s == nil || s.db == nil {
+		return defaultUserX, defaultUserY + autoPlaceStepY, nil
+	}
+	diagramID = normalizeDiagramID(diagramID)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return autoPlaceChildTx(s.db, diagramID, strings.TrimSpace(parentID))
+}
+
+// EmitExternalEvent inserts a lightweight change-log row into kanban_events so
+// cross-process writes (e.g. from agent daemons or mcp-bridge) trigger Control
+// Plane SSE fan-out (teams.updated / agents.updated) within 500ms.
+func EmitExternalEvent(db *sql.DB, kind string) error {
+	if db == nil {
+		return ErrInvalidInput
+	}
+	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		return ErrInvalidInput
+	}
+	_, err := db.Exec(`
+		INSERT INTO kanban_events (kind, project_id, card_seq, payload_json, created_at)
+		VALUES (?, '', 0, '{}', ?)`,
+		kind, nowUTC(),
+	)
+	return err
+}
+
+// EmitExternalEvent records an external SSE event on this Store's database.
+func (s *Store) EmitExternalEvent(kind string) error {
+	if s == nil || s.db == nil {
+		return ErrInvalidInput
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return EmitExternalEvent(s.db, kind)
+}
+
+// EmitExternalEventDefault opens ~/.myaaw/controlplane/controlplane.db and
+// records a cross-process SSE event (e.g. "agent.updated" or "team.updated").
+func EmitExternalEventDefault(kind string) error {
+	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		return ErrInvalidInput
+	}
+	path, err := agentdir.ControlPlaneDBPath()
+	if err != nil {
+		return err
+	}
+	if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
+		return nil
+	}
+	dsn := "file:" + path + "?_busy_timeout=5000&_journal_mode=WAL&_foreign_keys=on&_synchronous=NORMAL"
+	db, err := sql.Open("sqlite3", dsn)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := EmitExternalEvent(db, kind); err != nil {
+		if isMissingTableErr(err) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// RecordEventTx inserts a change-log row into kanban_events inside tx.
+func RecordEventTx(tx *sql.Tx, kind string) error {
+	kind = strings.TrimSpace(kind)
+	if tx == nil || kind == "" {
+		return ErrInvalidInput
+	}
+	_, err := tx.Exec(`
+		INSERT INTO kanban_events (kind, project_id, card_seq, payload_json, created_at)
+		VALUES (?, '', 0, '{}', ?)`,
+		kind, nowUTC(),
+	)
 	return err
 }
 
@@ -1193,29 +1741,37 @@ type sqlQueryer interface {
 }
 
 func loadNodeTx(q sqlQueryer, nodeID string) (Node, bool, error) {
-	var n Node
+	var (
+		n         Node
+		canManage int
+	)
 	err := q.QueryRow(`
-		SELECT node_id, display_name, description, x, y, instructions, max_concurrent_cards, updated_at
+		SELECT node_id, display_name, description, x, y, instructions, max_concurrent_cards, can_manage_team, updated_at
 		FROM team_nodes
 		WHERE diagram_id = ? AND node_id = ?`,
 		DefaultDiagramID, nodeID,
-	).Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.MaxConcurrentCards, &n.UpdatedAt)
+	).Scan(&n.ID, &n.DisplayName, &n.Description, &n.X, &n.Y, &n.Instructions, &n.MaxConcurrentCards, &canManage, &n.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Node{}, false, nil
 	}
 	if err != nil {
 		return Node{}, false, err
 	}
+	n.CanManageTeam = canManage != 0 && n.ID != UserActorID
 	return n, true, nil
 }
 
 func loadEdgesTx(q sqlQueryer) ([]Edge, error) {
+	return loadEdgesInTx(q, DefaultDiagramID)
+}
+
+func loadEdgesInTx(q sqlQueryer, diagramID string) ([]Edge, error) {
 	rows, err := q.Query(`
 		SELECT id, parent, child, label, hint, created_at, updated_at
 		FROM team_edges
 		WHERE diagram_id = ?
 		ORDER BY created_at ASC, id ASC`,
-		DefaultDiagramID,
+		normalizeDiagramID(diagramID),
 	)
 	if err != nil {
 		return nil, err
@@ -1232,28 +1788,191 @@ func loadEdgesTx(q sqlQueryer) ([]Edge, error) {
 	return edges, rows.Err()
 }
 
-func ensureNodeExistsTx(tx *sql.Tx, nodeID, now string) error {
+func computeSubtree(edges []Edge, root string) map[string]bool {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return map[string]bool{}
+	}
+	adj := make(map[string][]string, len(edges))
+	for _, e := range edges {
+		adj[e.Parent] = append(adj[e.Parent], e.Child)
+	}
+	visited := map[string]bool{root: true}
+	queue := []string{root}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, child := range adj[cur] {
+			if !visited[child] {
+				visited[child] = true
+				queue = append(queue, child)
+			}
+		}
+	}
+	return visited
+}
+
+func resetManageIfNoRootEdgeTx(tx *sql.Tx, diagramID, nodeID, now string) error {
+	var remaining int
+	if err := tx.QueryRow(`
+		SELECT EXISTS(
+			SELECT 1 FROM team_edges
+			WHERE diagram_id = ? AND parent = ? AND child = ?
+		)`,
+		diagramID, UserActorID, nodeID,
+	).Scan(&remaining); err != nil {
+		return err
+	}
+	if remaining == 0 {
+		if _, err := tx.Exec(`
+			UPDATE team_nodes
+			SET can_manage_team = 0, updated_at = ?
+			WHERE diagram_id = ? AND node_id = ?`,
+			now, diagramID, nodeID,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type nodePos struct {
+	id string
+	x  float64
+	y  float64
+}
+
+func autoPlaceChildTx(q sqlQueryer, diagramID, parentID string) (float64, float64, error) {
+	diagramID = normalizeDiagramID(diagramID)
+	rows, err := q.Query(`
+		SELECT node_id, x, y
+		FROM team_nodes
+		WHERE diagram_id = ?`,
+		diagramID,
+	)
+	if err != nil {
+		if isMissingTableErr(err) {
+			return defaultUserX, defaultUserY + autoPlaceStepY, nil
+		}
+		return 0, 0, err
+	}
+	defer rows.Close()
+
+	var (
+		nodes      []nodePos
+		anchorX    = defaultUserX
+		anchorY    = defaultUserY
+		haveParent = false
+		haveUser   = false
+		userX      = defaultUserX
+		userY      = defaultUserY
+	)
+	for rows.Next() {
+		var p nodePos
+		if err := rows.Scan(&p.id, &p.x, &p.y); err != nil {
+			return 0, 0, err
+		}
+		nodes = append(nodes, p)
+		if parentID != "" && p.id == parentID {
+			anchorX, anchorY = p.x, p.y
+			haveParent = true
+		}
+		if p.id == UserActorID {
+			userX, userY = p.x, p.y
+			haveUser = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return 0, 0, err
+	}
+	if !haveParent && haveUser {
+		anchorX, anchorY = userX, userY
+	}
+
+	overlaps := func(cx, cy float64) bool {
+		for _, n := range nodes {
+			if math.Abs(n.x-cx) < autoPlaceMinDX && math.Abs(n.y-cy) < autoPlaceMinDY {
+				return true
+			}
+		}
+		return false
+	}
+
+	targetY := anchorY + autoPlaceStepY
+	// Search symmetrical slots around anchorX: 0, +1, -1, +2, -2, ...
+	for step := 0; step < 64; step++ {
+		var offsets []int
+		if step == 0 {
+			offsets = []int{0}
+		} else {
+			offsets = []int{step, -step}
+		}
+		for _, off := range offsets {
+			cx := anchorX + float64(off)*autoPlaceStepX
+			if cx < autoPlaceMinX {
+				continue
+			}
+			if !overlaps(cx, targetY) {
+				return cx, targetY, nil
+			}
+		}
+	}
+
+	// Fallback: shift down one row if the entire band was saturated.
+	return anchorX, targetY + autoPlaceStepY, nil
+}
+
+func ensureNodeExistsWithParentTx(tx *sql.Tx, diagramID, nodeID, parentID, now string) error {
+	diagramID = normalizeDiagramID(diagramID)
 	var exists int
-	err := tx.QueryRow(`SELECT 1 FROM team_nodes WHERE diagram_id = ? AND node_id = ?`, DefaultDiagramID, nodeID).Scan(&exists)
+	err := tx.QueryRow(`SELECT 1 FROM team_nodes WHERE diagram_id = ? AND node_id = ?`, diagramID, nodeID).Scan(&exists)
 	if err == nil {
 		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	var count int
-	_ = tx.QueryRow(`SELECT COUNT(*) FROM team_nodes WHERE diagram_id = ?`, DefaultDiagramID).Scan(&count)
-	x := 160.0 + float64((count%4)*240)
-	y := 220.0 + float64((count/4)*180)
-	if nodeID == UserActorID {
-		x, y = defaultUserX, defaultUserY
+	x, y := defaultUserX, defaultUserY
+	if nodeID != UserActorID {
+		x, y, err = autoPlaceChildTx(tx, diagramID, parentID)
+		if err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(`
-		INSERT OR IGNORE INTO team_nodes (diagram_id, node_id, x, y, instructions, updated_at)
-		VALUES (?, ?, ?, ?, '', ?)`,
-		DefaultDiagramID, nodeID, x, y, now,
+		INSERT OR IGNORE INTO team_nodes (diagram_id, node_id, x, y, instructions, can_manage_team, updated_at)
+		VALUES (?, ?, ?, ?, '', 0, ?)`,
+		diagramID, nodeID, x, y, now,
 	)
 	return err
+}
+
+func recordTeamEventTx(tx *sql.Tx, kind, now string) error {
+	if _, err := tx.Exec(`
+		INSERT INTO kanban_events (kind, project_id, card_seq, payload_json, created_at)
+		VALUES (?, '', 0, '{}', ?)`,
+		kind, now,
+	); err != nil {
+		if isMissingTableErr(err) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+func boolToInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func isMissingColumnErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "no such column")
 }
 
 func (s *Store) beginImmediate() (*sql.Tx, error) {

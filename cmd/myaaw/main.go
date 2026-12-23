@@ -25,9 +25,11 @@ import (
 	_ "myaaw/internal/agent/tools/cron"
 	_ "myaaw/internal/agent/tools/extramessages"
 	_ "myaaw/internal/agent/tools/kanban"
+	_ "myaaw/internal/agent/tools/myaawdocs"
 	_ "myaaw/internal/agent/tools/provider"
 	_ "myaaw/internal/agent/tools/python"
 	_ "myaaw/internal/agent/tools/subagent"
+	_ "myaaw/internal/agent/tools/teams"
 
 	"github.com/spf13/cobra"
 )

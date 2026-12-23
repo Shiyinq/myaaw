@@ -19,7 +19,7 @@ Myaaw offers four multi-agent collaboration mechanisms. Pick the one that matche
 
 ## 2. Architecture
 
-Teams & Kanban preserves Myaaw's core isolation invariant (**one process = one isolated agent**, see [Multi-Agent Guide](multi-agent.md)). Agents never read another agent's private database or `~/.myaaw/agents/<other>/` directory. All Team topology, Kanban cards (including priorities and status transition history), dependencies, comments, trigger queues, and SSE event logs live in the Control Plane's SQLite database (`~/.myaaw/controlplane/controlplane.db`, schema v12 with composite Kanban indexes), which is automatically included in `myaaw backup`.
+Teams & Kanban preserves Myaaw's core isolation invariant (**one process = one isolated agent**, see [Multi-Agent Guide](multi-agent.md)). Agents never read another agent's private database or `~/.myaaw/agents/<other>/` directory directly. All Team topology (including per-node `can_manage_team` permissions), Kanban cards (including priorities and status transition history), dependencies, comments, trigger queues, and SSE event logs live in the Control Plane's SQLite database (`~/.myaaw/controlplane/controlplane.db`, schema v14 with composite Kanban indexes), which is automatically included in `myaaw backup`.
 
 ```mermaid
 flowchart LR
@@ -31,7 +31,7 @@ flowchart LR
     WorkerA["Worker A Daemon (e.g. Native)"]
     WorkerB["Worker B Daemon (e.g. Codex via mcp-bridge)"]
 
-    UI <-->|"REST + /api/events SSE (teams.updated, kanban.updated)"| CP
+    UI <-->|"REST + /api/events SSE (teams.updated, agents.updated, kanban.updated)"| CP
     CP <-->|"0ms Wake() + 500ms PRAGMA data_version"| DB
     Lead -->|"built-in kanban tool (direct SQLite WAL)"| DB
     WorkerA -->|"built-in kanban tool (direct SQLite WAL)"| DB
@@ -80,6 +80,7 @@ flowchart TD
   - **Edge `hint` (Delegation hint)**: Optional routing note shown to the parent agent so it knows *when* to delegate to that child (applies to `agent → agent` edges; max `280` chars).
   - **Node `instructions`**: Optional role-specific guidance layered on top of the agent's own `SOUL.md` and `AGENTS.md` (max `2000` chars).
   - **Parallel card limits**: Team-wide `default_max_concurrent_cards` (stored on `team_diagrams`, default **`8`**, range `1–50`, editable on the Root node in Teams Inspector) plus optional per-agent `max_concurrent_cards` overrides on `team_nodes` (`0` = follow team default, `1–50` = custom cap, e.g. `1` for `computer_use` or strict rate-limit agents). Changes take effect immediately without restarting the Control Plane or agent daemons.
+  - **Root Manager Permissions (`can_manage_team`)**: `team_nodes.can_manage_team` is the **sole switch** for the built-in `teams` tool (it is hidden from `/app/tools`, rejected by `ToggleBuiltin`, and ignores `tools.json` so state never desyncs). It defaults to `0` for non-Root agents and is automatically set to `1` when an agent is connected directly under `user` (and reset to `0` if disconnected or moved beneath another agent). When enabled, the Root-direct orchestrator can use `teams` to inspect/create/update/delete agents, edit safe `.md` context files (blocking `SECURITY.md` and `BOOTSTRAP.md`), and manage its own delegation subtree. You can toggle this off per Root-direct node in the **Teams Inspector** without removing the `user -> agent` edge. See [Team & Agent Management](team-management.md).
 
 ### 1-Hop `<team>` Context Injection
 
@@ -89,6 +90,7 @@ To preserve provider prompt caching and avoid bloating context with irrelevant b
 - Its direct `Managers` (with the agent's role label).
 - Its `Direct reports` (agents it may assign cards to via `kanban`, with role labels and delegation hints).
 - Its sibling `Peers` grouped by shared manager (agents it may coordinate with on shared cards via comments/questions, but **cannot** assign new cards to).
+- When `IsRootDirect(agentName) && node.CanManageTeam` is true, a concise note describing its `teams` tool permissions for agent/context/subtree management (adds zero tokens for all other agents).
 
 ### Server-Side Permission Matrix
 
@@ -100,6 +102,7 @@ Delegation and review boundaries are enforced by the `kanban` store regardless o
 | `update_card` / `move_status` / `submit_result` | `user`, card `assignee`, card `creator`, or a direct manager of the assignee |
 | `review_card` (`approve` / `request_changes`) | `user`, card `creator`, or a direct manager of the assignee (never the assignee self-approving a delegated card) |
 | `comment` (`kind: "question"`) | `user` or 1-hop related teammates (`teams.CanCoordinate`: direct manager, direct report, or sibling peer) |
+| `teams` tool mutations (`create_agent`, `update_agent`, `delete_agent`, `write_agent_context`, `*_team_*`) | Eligible Root-direct orchestrators (`IsRootDirect(caller) && CanManageTeam(caller)`) scoped strictly to `SubtreeOf(caller)` + unattached agents; never `user`, `user -> *` edges, or other orchestrators' subtrees (see [Team & Agent Management](team-management.md)) |
 
 ---
 
@@ -251,9 +254,9 @@ Agents connected directly under Root (`You`) in the Team graph appear automatica
 
 | Endpoint | Description |
 | :--- | :--- |
-| `GET /cockpit/teams` | Read the active Team diagram (`default-team`), including `default_max_concurrent_cards` |
+| `GET /cockpit/teams` | Read the active Team diagram (`default-team`), including `default_max_concurrent_cards` and per-node `can_manage_team` |
 | `PATCH /cockpit/teams/settings` | Update team-wide settings (`default_max_concurrent_cards`, `1–50`, default `8`) |
-| `PUT /cockpit/teams/nodes/:nodeId`, `DELETE /cockpit/teams/nodes/:nodeId` | Upsert node profile/position/instructions/`max_concurrent_cards` (`0` = inherit team default) or remove an agent from the Team |
+| `PUT /cockpit/teams/nodes/:nodeId`, `DELETE /cockpit/teams/nodes/:nodeId` | Upsert node profile/position/instructions/`max_concurrent_cards` (`0` = inherit team default)/`can_manage_team` (Root-direct agents only) or remove an agent from the Team |
 | `PATCH /cockpit/teams/layout` | Bulk-save canvas coordinates for Team nodes |
 | `POST /cockpit/teams/edges`, `PATCH /cockpit/teams/edges/:edgeId`, `DELETE /cockpit/teams/edges/:edgeId` | Create, edit (`label`, `hint`), or delete delegation links |
 | `GET /cockpit/kanban/overview` | Lightweight global KPI counts (`total_projects`, `active_cards`, `attention_cards`, `status_counts`), top compact `spotlight_cards` (`?spotlight_limit=`), and active `run_states` |
@@ -264,7 +267,7 @@ Agents connected directly under Root (`You`) in the Team graph appear automatica
 | `POST /cockpit/kanban/cards/:cardId/review` | Approve or request changes on a card in `review` |
 | `POST /cockpit/kanban/cards/:cardId/comments` | Add a note, question, or answer comment |
 | `POST /cockpit/kanban/cards/:cardId/dispatch`, `POST .../stop` | Manually trigger/re-run or cancel an active card run |
-| `GET /events` (SSE) | Emits `teams.updated` and `kanban.updated` alongside chat, group, and approval events |
+| `GET /events` (SSE) | Emits `teams.updated`, `agents.updated`, and `kanban.updated` alongside chat, group, and approval events |
 
 ---
 
@@ -272,11 +275,11 @@ Agents connected directly under Root (`You`) in the Team graph appear automatica
 
 Keep the following boundaries in mind for the current release:
 
-1. **Single team only**: The schema uses `team_diagrams` (seeded with `default-team`), but the API and WebUI currently manage one team rather than multiple switchable teams.
+1. **Single team only**: The schema uses `team_diagrams` (seeded with `default-team`) and keys `team_nodes` by `(diagram_id, node_id)` for future multi-team compatibility, but the API, `teams` tool, and WebUI currently manage one active team rather than multiple switchable teams.
 2. **Local single-host Control Plane only**: Every agent on the Team graph must be a local agent managed by the same Control Plane. Remote A2A peers cannot yet be assigned Kanban cards directly (use `a2a_contact` for cross-host calls).
 3. **WebUI-only interactive tool approvals**: Isolated Kanban card runs execute over `/api/chat/stream` (`channel: "api"`). Tool approval prompts surface in the WebUI (Cockpit Overview, Kanban board/inspector, and Chat History), **not** as inline buttons in Telegram or Discord. If you trigger multi-agent Kanban workflows from Telegram/Discord without the WebUI open, configure worker agents with `approvals.mode: "off"`, `runtime.permission_mode: "auto"`, or explicit `approvals.allow` entries.
 4. **No silent auto-start for stopped agents**: If an assignee daemon is offline, its trigger enters backoff (`WaitingOffline`) rather than spawning the daemon automatically; start the agent manually from the Kanban Inspector or Bots roster.
 5. **Review round cap (`MaxReviewRounds = 3`)**: After 3 `request_changes` cycles on the same card, the card escalates to `blocked` for human intervention instead of looping indefinitely.
-6. **Existing agents need updated `SECURITY.md`**: Newly onboarded agents inherit the updated `.myaaw/home/SECURITY.md` automatically, but agents created before this feature must update/reset their `home/SECURITY.md` so strict runtimes (such as Codex) recognize `<team>`, `<trigger kind="kanban">`, `<reverted_changes>`, and `~/.myaaw/shared/`.
+6. **Existing agents need updated `SECURITY.md`**: Newly onboarded agents inherit the updated `.myaaw/home/SECURITY.md` automatically, but agents created before this feature must update/reset their `home/SECURITY.md` so strict runtimes (such as Codex) recognize `<team>`, `<trigger kind="kanban">`, `<reverted_changes>`, `~/.myaaw/shared/`, and the narrow `teams` tool exception for Root-direct orchestrators.
 7. **Up to 500 ms cross-process wake latency**: Mutations triggered by the WebUI wake the dispatcher immediately (`0 ms`), while direct SQLite writes from agent tools or `myaaw mcp-bridge` are picked up by the `PRAGMA data_version` watcher within `500 ms`.
 8. **No inline file/diff preview inside the Kanban modal**: Card artifacts are listed as paths; to browse files, view git diffs, or run commands in the card's working directory, open the card's `Kanban #<seq>` session in Chat History to use the Project Sidebar.

@@ -269,6 +269,10 @@ Use `--yes` to skip the confirmation prompt when a name is provided:
 myaaw agent delete myfriend --yes
 ```
 
+### Provisioning via Root-Direct Orchestrators (`teams` tool)
+
+In Cockpit Teams, an eligible **Root-direct orchestrator** (an agent connected directly under `user` with `can_manage_team = 1`) can also create, update, start/stop/restart, and delete specialist agents through the built-in `teams` tool. Under the hood, `teams` calls the exact same `service.AgentService.Onboard` (`onboard.Initialize` + `onboard.Apply`) and `service.AgentService.Delete` core as the CLI and WebUI — preserving **one process = one isolated agent**, allocating a free `PORT`, generating a unique `A2A_TOKEN`, and keeping bidirectional `contacts.json` synchronized across all agents automatically (without ever exposing raw secrets or copying Telegram/Discord channels). See [Team & Agent Management](team-management.md).
+
 ### Onboard a specific agent
 
 ```bash

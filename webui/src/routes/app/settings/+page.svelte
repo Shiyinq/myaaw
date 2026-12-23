@@ -87,14 +87,9 @@
 		Array<{ value: MacWindowControlsStyle; label: string; description: string }>
 	>([
 		{
-			value: 'dock',
-			label: t('myaaw.settings.mac_controls_dock'),
-			description: t('myaaw.settings.mac_controls_dock_desc')
-		},
-		{
-			value: 'pill',
-			label: t('myaaw.settings.mac_controls_pill'),
-			description: t('myaaw.settings.mac_controls_pill_desc')
+			value: 'original',
+			label: t('myaaw.settings.mac_controls_original'),
+			description: t('myaaw.settings.mac_controls_original_desc')
 		},
 		{
 			value: 'titlebar',
@@ -102,9 +97,14 @@
 			description: t('myaaw.settings.mac_controls_titlebar_desc')
 		},
 		{
-			value: 'original',
-			label: t('myaaw.settings.mac_controls_original'),
-			description: t('myaaw.settings.mac_controls_original_desc')
+			value: 'pill',
+			label: t('myaaw.settings.mac_controls_pill'),
+			description: t('myaaw.settings.mac_controls_pill_desc')
+		},
+		{
+			value: 'dock',
+			label: t('myaaw.settings.mac_controls_dock'),
+			description: t('myaaw.settings.mac_controls_dock_desc')
 		}
 	]);
 
@@ -581,6 +581,7 @@
 <div class="flex h-full min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
 	<!-- Setting groups: a second sidebar nested inside the main shell sidebar. -->
 	<aside
+		data-header-pad="aside"
 		class="flex shrink-0 flex-col border-b bg-card frost-aside lg:h-full lg:w-64 lg:border-r lg:border-b-0 lg:pt-16 xl:w-72"
 	>
 		<div class="shrink-0 px-4 py-2.5 lg:pt-1">
@@ -623,6 +624,7 @@
 
 	<section
 		bind:this={detail}
+		data-header-pad="detail"
 		class="min-w-0 flex-1 p-4 lg:mt-16 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:pt-2 lg:pb-8"
 	>
 		<div class="mx-auto w-full max-w-3xl">
@@ -721,14 +723,20 @@
 												]}
 											>
 												{#if option.value === 'titlebar'}
-													<!-- Unified L-frame custom titlebar preview -->
+													<!-- Unified L-frame titlebar preview -->
 													<div class="relative flex h-4.5 w-full shrink-0 items-center px-1.5">
 														<div class="flex items-center gap-1">
 															<span class="h-1.5 w-1.5 rounded-full bg-[#ff5f57]"></span>
 															<span class="h-1.5 w-1.5 rounded-full bg-[#febc2e]"></span>
 															<span class="h-1.5 w-1.5 rounded-full bg-[#28c840]"></span>
 														</div>
-														<span class="mx-auto h-1.5 w-12 rounded-full bg-muted-foreground/30"
+														<div class="ml-1.5 flex items-center gap-0.5">
+															<span class="h-1.5 w-2 rounded-[2px] bg-foreground/45"></span>
+															<span class="h-1 w-1 rounded-full bg-muted-foreground/40"></span>
+															<span class="h-1 w-1 rounded-full bg-muted-foreground/30"></span>
+														</div>
+														<span
+															class="pointer-events-none absolute left-1/2 h-1.5 w-10 -translate-x-1/2 rounded-full bg-muted-foreground/30"
 														></span>
 													</div>
 													<div class="flex min-h-0 flex-1">

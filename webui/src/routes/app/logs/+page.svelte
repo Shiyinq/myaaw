@@ -153,7 +153,7 @@
 
 <div class="flex h-full min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
 	{#if !agent}
-		<div class="w-full p-4 lg:p-6 lg:pt-16">
+		<div data-header-pad="page" class="w-full p-4 lg:p-6 lg:pt-16">
 			<Card>
 				<CardContent class="py-10 text-center text-sm text-muted-foreground">
 					{t('myaaw.agent.none')}
@@ -163,6 +163,7 @@
 	{:else}
 		<!-- Log files: a second sidebar nested inside the main one. -->
 		<aside
+			data-header-pad="aside"
 			class="flex shrink-0 flex-col border-b bg-card frost-aside lg:h-full lg:w-72 lg:border-r lg:border-b-0 lg:pt-16 xl:w-80"
 		>
 			<div class="shrink-0 space-y-2 px-4 py-2.5 lg:pt-1">
@@ -212,6 +213,7 @@
 
 		<section
 			bind:this={detail}
+			data-header-pad="detail"
 			class="flex flex-col p-4 lg:mt-16 lg:min-h-0 lg:flex-1 lg:px-6 lg:pt-1 lg:pb-6"
 		>
 			{#if error}

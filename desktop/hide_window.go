@@ -75,6 +75,26 @@ func desktopBootstrapJS(goos string) string {
 				`}).catch(function(){});`+
 				`}`+
 				`sync(8);`+
+				`})();`+
+				`(function(){`+
+				`if(window.__MYAAW_MAC_DRAG__)return;`+
+				`window.__MYAAW_MAC_DRAG__=true;`+
+				`var armed=false;`+
+				`var noDrag='button,a,input,textarea,select,option,[role="button"],[contenteditable="true"],[data-no-drag]';`+
+				`function post(msg){try{if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.external){window.webkit.messageHandlers.external.postMessage(msg);}}catch(_){}}`+
+				`function isDragHit(e){`+
+				`if(e.clientX<5||e.clientX>window.innerWidth-5||e.clientY<5)return false;`+
+				`var el=e.target&&e.target.nodeType===1?e.target:(e.target&&e.target.parentElement);`+
+				`if(!el)return false;`+
+				`if(el.closest(noDrag))return false;`+
+				`if(el.closest('[data-desktop-titlebar]'))return true;`+
+				`return e.clientY<=32;`+
+				`}`+
+				`window.addEventListener('mousedown',function(e){armed=e.button===0&&e.detail===1&&isDragHit(e);},true);`+
+				`window.addEventListener('mousemove',function(e){if(!armed)return;armed=false;if((e.buttons&1)===0)return;post('wails:drag');},true);`+
+				`window.addEventListener('mouseup',function(){armed=false;},true);`+
+				`window.addEventListener('blur',function(){armed=false;});`+
+				`window.addEventListener('dblclick',function(e){if(e.button!==0||!isDragHit(e))return;post('wails:drag:doubleclick');},true);`+
 				`})();`,
 			macChromePath,
 		)

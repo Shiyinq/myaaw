@@ -1,4 +1,4 @@
-.PHONY: all build build-all install uninstall clean check run help swagger swagger-controlplane sign codesign-setup webui-build desktop-sync desktop-build desktop-dmg desktop-run
+.PHONY: all build build-all install uninstall clean check run help swagger swagger-agent swagger-controlplane sign codesign-setup webui-build desktop-sync desktop-build desktop-dmg desktop-run
 
 # Build variables
 BINARY_NAME=myaaw
@@ -60,7 +60,7 @@ CODESIGN_CHECK=security find-identity -v -p codesigning 2>/dev/null | grep -qF "
 all: help
 
 ## build: Build the binary for current platform
-build: swagger swagger-controlplane
+build: swagger
 	@echo "🚧 Building $(BINARY_NAME) for $(PLATFORM)/$(ARCH)..."
 	@echo "   Version: $(VERSION)"
 	@mkdir -p $(BUILD_DIR)
@@ -87,20 +87,23 @@ sign:
 codesign-setup:
 	@./scripts/setup-codesign.sh
 
-## swagger: Generate Swagger documentation
-swagger:
-	@echo "📝 Generating Swagger documentation..."
-	@mkdir -p docs/swagger
+## swagger: Generate all Swagger documentation (agent + controlplane)
+swagger: swagger-agent swagger-controlplane
+
+## swagger-agent: Generate Swagger documentation for `myaaw server`
+swagger-agent:
+	@echo "📝 Generating agent Swagger documentation..."
+	@mkdir -p internal/swagger/agent
 	# NB: do NOT add --parseGoList=false here — it makes swag recursively parse
 	# the Go stdlib + all dependency sources and can take over an hour.
-	@swag init -g $(MAIN_GO) --parseDependency --parseInternal --output docs/swagger --exclude .myaaw,internal/services/controlplane
-	@echo "✅ Swagger generated"
+	@swag init -g $(MAIN_GO) --parseDependency --parseInternal --output internal/swagger/agent --exclude .myaaw,internal/services/controlplane,internal/swagger --instanceName agent
+	@echo "✅ Agent Swagger generated"
 
 ## swagger-controlplane: Generate Swagger documentation for `myaaw api`
 swagger-controlplane:
 	@echo "📝 Generating control plane Swagger documentation..."
-	@mkdir -p docs/controlplane
-	@swag init -g internal/services/controlplane/docs.go --parseDependency --parseInternal --output docs/controlplane --exclude .myaaw,internal/services/bot/handler,internal/services/queue/handler --instanceName controlplane
+	@mkdir -p internal/swagger/controlplane
+	@swag init -g internal/services/controlplane/docs.go --parseDependency --parseInternal --output internal/swagger/controlplane --exclude .myaaw,internal/services/bot/handler,internal/services/queue/handler,internal/swagger --instanceName controlplane
 	@echo "✅ Control plane Swagger generated"
 
 ## build-all: Cross-compile for Linux, Darwin, and Windows

@@ -17,7 +17,7 @@ import (
 	"os"
 	"time"
 
-	_ "myaaw/docs/swagger"
+	_ "myaaw/internal/swagger/agent"
 
 	"github.com/gofiber/contrib/v3/swaggo"
 	"github.com/gofiber/fiber/v3"
@@ -209,7 +209,9 @@ func startServer(ctx context.Context) {
 	app.Use(middleware.NewLogger())
 
 	app.Get("/", middleware.HelloWorldHandler)
-	app.Get("/docs/*", swaggo.New())
+	app.Get("/docs/*", swaggo.New(swaggo.Config{
+		InstanceName: "agent",
+	}))
 	routes.SetupRoutes(app)
 
 	app.Use(middleware.NotFoundHandler)

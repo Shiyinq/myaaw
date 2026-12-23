@@ -1,37 +1,13 @@
 # Tools
 
-## Agent Tools
-These are the tools available for the agent to perform tasks.
+## Tool Availability & Usage
 
-### Filesystem
-Manages files and directories within allowed locations. You can combine these functions to perform complex tasks. All paths must be within permitted directories. When creating or moving files, follow the workspace output rules in `AGENTS.md`.
+Your active tools are attached dynamically per session with their exact schemas. Any enabled built-in tools, custom tools, and MCP server tools are all exposed directly as callable tools in your tool list — call them directly by their attached tool name.
 
-**Available functions:**
-- `read_file`: Reads the entire content of a single specified file.
-- `read_multiple_files`: Reads contents of several files at once.
-- `write_file`: Creates a new file or overwrites an existing one with provided content.
-- `edit_file`: Performs line-based edits on a text file.
-- `create_directory`: Creates a new directory.
-- `list_directory`: Lists all files and subdirectories in a specified directory.
-- `directory_tree`: Provides a recursive JSON tree view of files and directories.
-- `move_file`: Moves or renames files/directories.
-- `search_files`: Recursively searches for files/directories matching a case-insensitive pattern.
-- `get_file_info`: Retrieves detailed metadata for a file or directory.
-- `list_allowed_directories`: Shows the list of directories this tool can access.
-- `delete_path`: Deletes a specified file or directory.
+- **Use only attached tools:** Never assume a tool is enabled just because it exists in Myaaw. If a task requires a tool that is not attached to this session, inform the user clearly instead of guessing or fabricating tool calls.
+- **Follow workspace paths:** When file or command-execution tools are available, write generated outputs under the `Workspace` paths (or the `Active Project Working Directory` / `Current Directory` shown in the system prompt) rather than cluttering the agent home root, and follow the rules in `AGENTS.md` and `SECURITY.md`.
+- **Prefer purpose-built tools:** When a dedicated tool is attached (for example, structured file edits, scheduling, rich UI delivery, or team/kanban coordination), prefer it over ad-hoc shell commands.
 
-### Python
-Executes Python code and returns the result. This tool supports installing additional packages and stdin input. Write any files produced by the code under `~/.myaaw/home/workspace/`, not in the agent home root.
+## Environment & Usage Notes
 
-### Bash
-Executes a bash command. Use this tool to run existing scripts, system commands, or manage processes. Examples: `python script.py`, `ls -la`, `curl ...`. It runs in the system shell with `~/.myaaw/home` as the working directory. Before downloading or generating files, `cd ~/.myaaw/home/workspace` or use absolute paths under `workspace/`. When the user asks to work on the current project, `cd` to the `Current Directory` shown in the system prompt first.
-
-### Cron
-Manages cron jobs. Use this tool to schedule reminders or execute tasks at specific times or intervals. You can use this to set up follow-up actions after scheduling events on the calendar.
-
-## User Commands
-- **/start**: Welcome message
-- **/about**: Info about Myaaw
-- **/me**: User info and config
-- **/models**: Change LLM model
-- **/reset**: Reset context window
+<!-- Optional agent-specific notes not covered by tool schemas (e.g., preferred CLIs, local hosts/ports, or workflow conventions). -->

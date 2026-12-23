@@ -11,9 +11,11 @@ import (
 	"unicode/utf8"
 
 	"myaaw/internal/agent/tools"
+	"myaaw/internal/agentdir"
 	"myaaw/internal/channel"
 	"myaaw/internal/config"
 	"myaaw/internal/provider"
+	"myaaw/internal/teams"
 )
 
 // ToolCallInput is the normalized form of a provider tool call.
@@ -125,6 +127,9 @@ func buildTools(excluded []string, toolsCtx *tools.ToolsContext) []Tool {
 	result := make([]Tool, 0, len(factories))
 	for _, named := range factories {
 		if named.Name == "computer" && !config.ComputerUseEnabled {
+			continue
+		}
+		if named.Name == "teams" && !teams.CanManageTeamForAgent(agentdir.Active()) {
 			continue
 		}
 		schema := json.RawMessage(named.Factory.ToolDefinition())

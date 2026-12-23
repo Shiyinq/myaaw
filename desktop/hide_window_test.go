@@ -208,6 +208,9 @@ func TestDesktopBootstrapJS(t *testing.T) {
 		`window.dispatchEvent(new CustomEvent('myaaw:open-updates'))`,
 		`fetch("/_desktop/mac-chrome"`,
 		`--mac-tl-dock-w`,
+		`window.__MYAAW_MAC_DRAG__`,
+		`wails:drag`,
+		`wails:drag:doubleclick`,
 	}
 	for _, snippet := range wantSnippets {
 		if !strings.Contains(js, snippet) {
@@ -217,5 +220,8 @@ func TestDesktopBootstrapJS(t *testing.T) {
 	linuxJS := desktopBootstrapJS("linux")
 	if strings.Contains(linuxJS, macChromePath) {
 		t.Errorf("linux desktopBootstrapJS unexpectedly contains %q", macChromePath)
+	}
+	if strings.Contains(linuxJS, "__MYAAW_MAC_DRAG__") {
+		t.Errorf("linux desktopBootstrapJS unexpectedly contains mac drag bridge")
 	}
 }

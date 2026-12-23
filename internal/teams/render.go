@@ -71,9 +71,11 @@ func RenderContextFromGraph(graph Graph, agentName string) string {
 
 	instructions := ""
 	rootDisplayName := ""
+	canManageTeam := false
 	for _, n := range graph.Nodes {
 		if n.ID == agentName {
 			instructions = sanitizeMultiline(n.Instructions, MaxInstructionsRunes)
+			canManageTeam = n.CanManageTeam
 		}
 		if n.ID == UserActorID {
 			rootDisplayName = sanitizeSingleLine(n.DisplayName, MaxDisplayNameRunes)
@@ -84,11 +86,15 @@ func RenderContextFromGraph(graph Graph, agentName string) string {
 		managers      []Edge
 		directReports []Edge
 		managerSet    = make(map[string]struct{})
+		isRootDirect  = false
 	)
 	for _, e := range graph.Edges {
 		if e.Child == agentName {
 			managers = append(managers, e)
 			managerSet[e.Parent] = struct{}{}
+			if e.Parent == UserActorID {
+				isRootDirect = true
+			}
 		}
 		if e.Parent == agentName {
 			directReports = append(directReports, e)
@@ -193,6 +199,10 @@ func RenderContextFromGraph(graph Graph, agentName string) string {
 		b.WriteString("Rules: Answer simple requests directly. When delegating work to a direct report, call `kanban` (`create_card`, optionally with `parent_id` for subtasks) with clear scope and criteria, then reply briefly without waiting. Never assign outside your direct reports. Multiple cards assigned to the same agent run in parallel by default — if two tasks must run sequentially or edit conflicting files in the same repo, link them with `blocked_by` on `create_card` (or inspect active work via `list_cards` first). Store and exchange cross-agent files inside the Kanban card's `working_dir` (which defaults to `~/.myaaw/shared/kanban/<project_id>` when no custom directory is set), never inside another agent's `~/.myaaw/agents/<other>/` folder. When reviewing subtasks in `review`, use `kanban` (`review_card`) to approve or request changes. When woken by a kanban trigger, complete your card with `kanban` (`submit_result`).\n")
 	default:
 		b.WriteString("Rules: When woken by a kanban trigger, execute the assigned card within its scope and finish with `kanban` (`submit_result`). If another `in_progress` card assigned to you in a parallel session conflicts on the same repository/files or must finish first, call `kanban` (`move_status`, `status=\"blocked\"`, `blocked_by=[...]`) so you are woken automatically once it completes. Store and exchange cross-agent files inside the card's `working_dir` (such as `~/.myaaw/shared/kanban/<project_id>` or the attached project directory), never inside another agent's `~/.myaaw/agents/<other>/` folder. You cannot assign new cards to managers or peers.\n")
+	}
+
+	if isRootDirect && canManageTeam {
+		b.WriteString("Team management: Because you are directly under Root with team management enabled, you can use the `teams` tool to inspect and manage agents, read/edit agent `.md` context files (except `SECURITY.md` and `BOOTSTRAP.md`), and manage nodes and delegation edges within your team subtree. When the user asks to create or manage a \"swarm\" / \"swarm agent\" / \"agent swarm\", treat \"swarm\" as an alias for the Cockpit Team and use the `teams` tool.\n")
 	}
 
 	b.WriteString("</team>")

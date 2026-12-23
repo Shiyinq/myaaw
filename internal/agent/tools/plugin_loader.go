@@ -215,15 +215,17 @@ func loadDirectoryTools(toolsDir string, disabledTools map[string]bool) {
 }
 
 func runSchemaCommand(command string, args []string) ([]byte, error) {
+	resolvedCmd := ResolveCommand(command)
+	env := UserEnv()
+
 	ctxTimeout, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	cmdArgs := append([]string{}, args...)
 	cmdArgs = append(cmdArgs, "--schema")
 
-	resolvedCmd := ResolveCommand(command)
 	cmd := exec.CommandContext(ctxTimeout, resolvedCmd, cmdArgs...)
-	cmd.Env = UserEnv()
+	cmd.Env = env
 	cmd.Stdin = strings.NewReader("")
 	return cmd.Output()
 }

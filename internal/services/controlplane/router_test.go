@@ -849,7 +849,7 @@ func TestRouterSkillsAndTools(t *testing.T) {
 	}
 	var tools toolsView
 	doJSON(t, app, "GET", "/agents/myfriend/tools", token, "", fiber.StatusOK, &tools)
-	if len(tools.Builtin) != 11 {
+	if len(tools.Builtin) != 12 {
 		t.Fatalf("builtin = %+v", tools.Builtin)
 	}
 

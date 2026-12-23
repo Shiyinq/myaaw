@@ -45,3 +45,44 @@ export const topBarLeadSlot = {
 		}
 	}
 };
+
+let titlebarSlotState = $state<TopBarSlot | null>(null);
+
+/**
+ * Optional workspace tab bar mounted into the macOS desktop Titlebar strip
+ * when the `titlebar` window controls style is active (DM & Group chats).
+ */
+export const titlebarSlot = {
+	get current() {
+		return titlebarSlotState;
+	},
+	set(next: TopBarSlot) {
+		titlebarSlotState = next;
+	},
+	clear(id?: string) {
+		if (!id || titlebarSlotState?.id === id) {
+			titlebarSlotState = null;
+		}
+	}
+};
+
+let rightRailSlotState = $state<TopBarSlot | null>(null);
+
+/**
+ * Optional right activity bar mounted directly beside `[data-desktop-main]`
+ * when macOS desktop `Titlebar` mode is active so it blends seamlessly with
+ * the titlebar just like the left MiniRail (DM & Group chats).
+ */
+export const rightRailSlot = {
+	get current() {
+		return rightRailSlotState;
+	},
+	set(next: TopBarSlot) {
+		rightRailSlotState = next;
+	},
+	clear(id?: string) {
+		if (!id || rightRailSlotState?.id === id) {
+			rightRailSlotState = null;
+		}
+	}
+};

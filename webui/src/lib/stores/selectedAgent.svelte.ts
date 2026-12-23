@@ -11,6 +11,7 @@ let selected = $state(browser ? (localStorage.getItem(SELECTED_AGENT_KEY) ?? '')
 let loading = $state(false);
 let loaded = $state(false);
 let error = $state('');
+let reloadQueued = false;
 
 /**
  * Short-lived optimistic override per agent after start/stop/restart: the daemon
@@ -109,7 +110,10 @@ export const agentSelection = {
 	async load(force = false) {
 		// Read reactive guards untracked so calling `load()` inside a Svelte 5
 		// `$effect` never subscribes to `loading` or `agents` and re-triggers itself.
-		if (untrack(() => loading)) return;
+		if (untrack(() => loading)) {
+			if (force) reloadQueued = true;
+			return;
+		}
 		if (!force && untrack(() => agents.length > 0)) return;
 		loading = true;
 		error = '';
@@ -121,6 +125,10 @@ export const agentSelection = {
 		} finally {
 			loading = false;
 			loaded = true;
+			if (reloadQueued) {
+				reloadQueued = false;
+				void agentSelection.load(true);
+			}
 		}
 	}
 };

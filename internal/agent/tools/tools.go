@@ -232,6 +232,11 @@ func RegisterBuiltin(name string, factory ToolsFactory) {
 }
 
 func isBuiltinEnabled(name string, filter map[string]bool) bool {
+	// The "teams" tool is controlled exclusively via Cockpit Teams
+	// (team_nodes.can_manage_team + user -> agent edge), never via tools.json.
+	if name == "teams" {
+		return true
+	}
 	if filter == nil {
 		return true
 	}

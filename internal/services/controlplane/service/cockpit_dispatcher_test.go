@@ -550,3 +550,59 @@ func TestDynamicAgentConcurrencyCapAndLiveWake(t *testing.T) {
 		t.Fatal("expected queued card #2 to wake immediately after raising per-agent limit to 2")
 	}
 }
+
+func TestDrainExternalEventsEmitsAgentsAndTeamsUpdated(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "controlplane.db")
+	cpdb, err := OpenControlPlaneDBAt(dbPath)
+	if err != nil {
+		t.Fatalf("OpenControlPlaneDBAt: %v", err)
+	}
+	t.Cleanup(func() { _ = cpdb.Close() })
+
+	tStore := teams.NewStore(cpdb.DB())
+	kStore := kanban.NewStore(cpdb.DB(), tStore)
+	svc := NewCockpitServiceWithStores(tStore, kStore, &fakeAgentDir{}, func() int { return 0 }, nil)
+
+	subCh, unsub := svc.SubscribeGlobal()
+	defer unsub()
+
+	lastSeq, err := kStore.LatestEventSeq()
+	if err != nil {
+		t.Fatalf("LatestEventSeq: %v", err)
+	}
+
+	if err := teams.EmitExternalEvent(cpdb.DB(), "agent.updated"); err != nil {
+		t.Fatalf("EmitExternalEvent(agent.updated): %v", err)
+	}
+	if err := teams.EmitExternalEvent(cpdb.DB(), "team.updated"); err != nil {
+		t.Fatalf("EmitExternalEvent(team.updated): %v", err)
+	}
+
+	nextSeq := svc.drainExternalEvents(lastSeq)
+	if nextSeq <= lastSeq {
+		t.Fatalf("expected nextSeq > lastSeq, got %d <= %d", nextSeq, lastSeq)
+	}
+
+	var seen []CockpitSSEEvent
+	for len(seen) < 2 {
+		select {
+		case ev := <-subCh:
+			seen = append(seen, ev)
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for SSE events, got %+v", seen)
+		}
+	}
+
+	if seen[0].Name != "agents.updated" {
+		t.Fatalf("first event name = %q, want agents.updated", seen[0].Name)
+	}
+	if data, ok := seen[0].Data.(map[string]any); !ok || data["kind"] != "agent.updated" {
+		t.Fatalf("first event data = %#v, want kind=agent.updated", seen[0].Data)
+	}
+	if seen[1].Name != "teams.updated" {
+		t.Fatalf("second event name = %q, want teams.updated", seen[1].Name)
+	}
+	if data, ok := seen[1].Data.(map[string]any); !ok || data["kind"] != "team.updated" {
+		t.Fatalf("second event data = %#v, want kind=team.updated", seen[1].Data)
+	}
+}

@@ -10,6 +10,7 @@ Start with the [main README](../README.md) for installation and a feature overvi
 | [External Agent Runtimes](agents/external-agents.md) | Running Claude Code, Codex, Antigravity (`agy acp`), OpenCode, DeepSeek Harness (`dsh`), Pi, Oh My Pi (`omp`), and custom ACP CLIs inside isolated Myaaw agents with bridged approvals and MCP ecosystem tools. |
 | [Multi-Agent Group Chat](agents/groups.md) | Shared multi-agent rooms, delta context sync, autonomous `@mention` discussion, Reply vs. Quotes, and guardrails. |
 | [Multi-Agent Teams & Kanban](agents/teams-and-kanban.md) | Cockpit Team delegation DAG, 1-hop `<team>` context, Kanban lifecycle & review gates, `~/.myaaw/shared/kanban/` workspaces, parallel tool approvals, and current limitations. |
+| [Team & Agent Management](agents/team-management.md) | Root-direct orchestrator management via the `teams` tool (`mcp:myaaw:teams`), single-source `can_manage_team` eligibility in Cockpit Teams, multi-orchestrator subtree isolation, safe `clone_provider_from`, context `.md` guardrails, and live WebUI SSE sync. |
 | [Agent Loop](agents/agent-loop.md) | `RunEvents` engine, transcript v2, compaction, tools, and retries. |
 | [Agent Context](agents/context.md) | What the agent knows per turn, the `<userinfo>`/`<attached>` blocks, and prompt-cache safety. |
 | [Agent Attachments](agents/attachments.md) | Delivering agent-produced files: the `@attach` contract, per-surface previews, validation and security, persistence, and rendering. |
@@ -82,6 +83,7 @@ Start with the [main README](../README.md) for installation and a feature overvi
 | [Remote Connection](ui/remote-connection.md) | Same-origin `/api` proxy, Server URL, Tailscale/Cloudflare/ngrok/SSH, CORS, and desktop proxy isolation. |
 | [Auth Reverse Proxy & nginx Guide](ui/auth-proxy-nginx.md) | Configuring nginx (Cloudflare, ngrok, Tailscale) and `MYAAW_TRUSTED_PROXIES` for spoof-resistant login IPs, `Secure` refresh cookies, and SSE streaming. |
 | [Myaaw Mascot Design Brief](mascot/mascot-brief.md) | The twelve cats, their seated and waving profile pictures, and the full-body and head-only movement library. |
+| [Myaaw Mascot Image Catalog](mascot/image.md) | Direct public GitHub URLs for all 49 official mascot PNG files (family sheet, painted concepts, circular-crop profiles, and sitting paintings). |
 | [Myaaw Mascot History](mascot/history.md) | The original portrait, the raised-paw logo, and the evolution of the current mascot family. |
 
 ## Channels
@@ -94,5 +96,5 @@ Start with the [main README](../README.md) for installation and a feature overvi
 
 ## Generated references
 
-- [Control plane Swagger](controlplane/)
-- [Server Swagger](swagger/)
+- [Control plane Swagger](../internal/swagger/controlplane/)
+- [Server Swagger](../internal/swagger/agent/)

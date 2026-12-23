@@ -256,3 +256,156 @@ func TestMergeAndNormalizeApprovals(t *testing.T) {
 		t.Fatalf("allow = %v", norm.Allow)
 	}
 }
+
+func TestDefaultApprovalsIncludesTeamsAndRespectsExplicitRemoval(t *testing.T) {
+	defaults := DefaultApprovals()
+	has := func(list []string, target string) bool {
+		for _, k := range list {
+			if k == target {
+				return true
+			}
+		}
+		return false
+	}
+	for _, want := range []string{"teams", "mcp:myaaw:teams", "myaaw_docs", "mcp:myaaw:myaaw_docs"} {
+		if !has(defaults.Allow, want) {
+			t.Fatalf("DefaultApprovals().Allow missing %q: %v", want, defaults.Allow)
+		}
+	}
+
+	// LoadBaseConfig with an explicit empty allow list in config.json must respect user removal.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".myaaw", "agents", "default", "config")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir config: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"approvals":{"allow":[],"deny":["teams:delete_agent"]}}`), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	origAllow, origDeny := ApprovalsAllow, ApprovalsDeny
+	t.Cleanup(func() {
+		ApprovalsAllow = origAllow
+		ApprovalsDeny = origDeny
+	})
+
+	LoadBaseConfig()
+	if len(ApprovalsAllow) != 0 {
+		t.Fatalf("explicit empty approvals.allow should stay empty, got %v", ApprovalsAllow)
+	}
+	if len(ApprovalsDeny) != 1 || ApprovalsDeny[0] != "teams:delete_agent" {
+		t.Fatalf("approvals.deny = %v, want [teams:delete_agent]", ApprovalsDeny)
+	}
+
+	// Existing agent with untouched pre-teams default allow list (ending in kanban + mcp:myaaw:kanban)
+	// automatically gets "teams", "mcp:myaaw:teams", "myaaw_docs", and "mcp:myaaw:myaaw_docs" seeded.
+	legacyJSON := `{
+		"approvals": {
+			"mode": "manual",
+			"allow": [
+				"filesystem:list_directory",
+				"filesystem:list_allowed_directories",
+				"filesystem:read_file",
+				"filesystem:read_multiple_files",
+				"filesystem:directory_tree",
+				"filesystem:search_files",
+				"filesystem:grep_search",
+				"filesystem:get_file_info",
+				"computer:screenshot",
+				"computer:wait",
+				"computer:list_windows",
+				"kanban",
+				"mcp:myaaw:kanban"
+			],
+			"deny": []
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(legacyJSON), 0o600); err != nil {
+		t.Fatalf("write legacy config: %v", err)
+	}
+	LoadBaseConfig()
+	for _, want := range []string{"teams", "mcp:myaaw:teams", "myaaw_docs", "mcp:myaaw:myaaw_docs"} {
+		if !has(ApprovalsAllow, want) {
+			t.Fatalf("legacy pre-teams default approvals.allow should auto-seed %q, got %v", want, ApprovalsAllow)
+		}
+	}
+
+	// Existing agent with untouched kanban+teams default allow list automatically gets
+	// "myaaw_docs" and "mcp:myaaw:myaaw_docs" seeded without duplicating "teams".
+	legacyTeamsAllow := []string{
+		"filesystem:list_directory",
+		"filesystem:list_allowed_directories",
+		"filesystem:read_file",
+		"filesystem:read_multiple_files",
+		"filesystem:directory_tree",
+		"filesystem:search_files",
+		"filesystem:grep_search",
+		"filesystem:get_file_info",
+		"computer:screenshot",
+		"computer:wait",
+		"computer:list_windows",
+		"kanban",
+		"mcp:myaaw:kanban",
+		"teams",
+		"mcp:myaaw:teams",
+	}
+	mergedLegacyTeams := MergeApprovals(&ApprovalsConfig{Allow: legacyTeamsAllow})
+	for _, want := range []string{"teams", "mcp:myaaw:teams", "myaaw_docs", "mcp:myaaw:myaaw_docs"} {
+		if !has(mergedLegacyTeams.Allow, want) {
+			t.Fatalf("MergeApprovals on legacy kanban+teams list missing %q: %v", want, mergedLegacyTeams.Allow)
+		}
+	}
+	if len(mergedLegacyTeams.Allow) != len(defaultApprovalsAllow) {
+		t.Fatalf("MergeApprovals on legacy kanban+teams list duplicated entries: got len=%d want %d (%v)", len(mergedLegacyTeams.Allow), len(defaultApprovalsAllow), mergedLegacyTeams.Allow)
+	}
+
+	// Legacy allow list with explicit deny on "teams" or "myaaw_docs" must NOT seed the denied key.
+	legacyDeniedJSON := `{
+		"approvals": {
+			"mode": "manual",
+			"allow": [
+				"filesystem:list_directory",
+				"filesystem:list_allowed_directories",
+				"filesystem:read_file",
+				"filesystem:read_multiple_files",
+				"filesystem:directory_tree",
+				"filesystem:search_files",
+				"filesystem:grep_search",
+				"filesystem:get_file_info",
+				"computer:screenshot",
+				"computer:wait",
+				"computer:list_windows",
+				"kanban",
+				"mcp:myaaw:kanban"
+			],
+			"deny": ["teams", "myaaw_docs"]
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(legacyDeniedJSON), 0o600); err != nil {
+		t.Fatalf("write legacy denied config: %v", err)
+	}
+	LoadBaseConfig()
+	if has(ApprovalsAllow, "teams") || has(ApprovalsAllow, "myaaw_docs") {
+		t.Fatalf("explicitly denied keys must not be seeded into allow: %v", ApprovalsAllow)
+	}
+
+	// Deny "*" blocks all auto-seeding.
+	mergedDenyAll := MergeApprovals(&ApprovalsConfig{Allow: legacyTeamsAllow, Deny: []string{"*"}})
+	if has(mergedDenyAll.Allow, "myaaw_docs") || has(mergedDenyAll.Allow, "mcp:myaaw:myaaw_docs") {
+		t.Fatalf("deny '*' must prevent auto-seeding myaaw_docs: %v", mergedDenyAll.Allow)
+	}
+
+	// Custom user allow list (where user removed teams/myaaw_docs or customized entries) must NOT auto-seed.
+	customJSON := `{"approvals":{"mode":"manual","allow":["filesystem:read_file","kanban"],"deny":[]}}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(customJSON), 0o600); err != nil {
+		t.Fatalf("write custom config: %v", err)
+	}
+	LoadBaseConfig()
+	for _, forbidden := range []string{"teams", "mcp:myaaw:teams", "myaaw_docs", "mcp:myaaw:myaaw_docs"} {
+		if has(ApprovalsAllow, forbidden) {
+			t.Fatalf("custom approvals.allow must not auto-seed %q: %v", forbidden, ApprovalsAllow)
+		}
+	}
+}

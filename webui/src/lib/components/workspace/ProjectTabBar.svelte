@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { flushSync, onDestroy } from 'svelte';
+	import { browser } from '$app/environment';
 	import {
 		ChevronDown,
 		Columns2,
@@ -18,6 +19,9 @@
 		X
 	} from 'lucide-svelte';
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
+	import { isMacDesktopApp } from '$lib/constants/api';
+	import { titlebarSlot } from '$lib/stores';
+	import { macWindowControlsStyle } from '$lib/stores/preferences.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import type { ProjectWorkspaceTab } from '$lib/types';
 
@@ -54,6 +58,41 @@
 	}: Props = $props();
 
 	const { t } = useTranslation();
+
+	const WIDE_MEDIA_QUERY = '(min-width: 768px)';
+	let wide = $state(
+		browser && typeof window.matchMedia === 'function'
+			? window.matchMedia(WIDE_MEDIA_QUERY).matches
+			: false
+	);
+	const isMacDesktop = $derived(
+		isMacDesktopApp() || (browser && document.documentElement.dataset.desktopMacos === '1')
+	);
+	const dockInTitlebar = $derived(
+		isMacDesktop && wide && macWindowControlsStyle.value === 'titlebar'
+	);
+	const uid = $props.id();
+	const titlebarSlotId = `project-tab-bar-${uid}`;
+
+	$effect(() => {
+		if (!browser || typeof window.matchMedia !== 'function') return;
+		const query = window.matchMedia(WIDE_MEDIA_QUERY);
+		const sync = () => {
+			wide = query.matches;
+		};
+		sync();
+		query.addEventListener('change', sync);
+		return () => query.removeEventListener('change', sync);
+	});
+
+	$effect(() => {
+		if (!dockInTitlebar) {
+			titlebarSlot.clear(titlebarSlotId);
+			return;
+		}
+		titlebarSlot.set({ id: titlebarSlotId, content: titlebarTabBar });
+		return () => titlebarSlot.clear(titlebarSlotId);
+	});
 
 	let root = $state<HTMLElement | null>(null);
 	let tabStrip = $state<HTMLElement | null>(null);
@@ -495,7 +534,10 @@
 	});
 
 	function measureGutter() {
-		if (!root) return;
+		if (!root || dockInTitlebar) {
+			gutter = 0;
+			return;
+		}
 		const bar = document.querySelector('header');
 		const rootRect = root.getBoundingClientRect();
 		if (!bar) {
@@ -516,6 +558,10 @@
 	}
 
 	$effect(() => {
+		if (dockInTitlebar) {
+			gutter = 0;
+			return;
+		}
 		const el = root;
 		if (!el) return;
 		measureGutter();
@@ -549,224 +595,272 @@
 </script>
 
 <!-- Unified workspace tab bar: pinned [Chat | Terminal] on the left + scrollable open files/diffs -->
-<div
-	bind:this={root}
-	data-project-tab-bar
-	class="col-span-full flex h-10 shrink-0 items-center gap-1.5 pl-2"
-	style:padding-right="{gutter}px"
->
-	<!-- Pinned left group: Chat and Terminal always stay visible regardless of file tab scroll -->
+{#snippet barContent(inTitlebar: boolean)}
 	<div
-		class={[
-			'flex shrink-0 items-center gap-1',
-			tabs.length > 0 && 'border-r border-border/50 pr-1.5'
-		]}
+		bind:this={root}
+		data-project-tab-bar
+		data-in-titlebar={inTitlebar ? 'true' : undefined}
+		class={inTitlebar
+			? 'flex h-full w-full min-w-0 items-center gap-1.5'
+			: 'col-span-full flex h-10 shrink-0 items-center gap-1.5 pl-2'}
+		style:padding-right={inTitlebar ? undefined : `${gutter}px`}
 	>
-		<button
-			type="button"
-			data-tab-id="chat"
+		<!-- Pinned left group: Chat and Terminal always stay visible regardless of file tab scroll -->
+		<div
 			class={[
-				'flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors',
-				activeTabId === 'chat' || splitMode
-					? 'border-border/80 bg-muted/70 text-foreground'
-					: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+				'flex shrink-0 items-center gap-1',
+				tabs.length > 0 && 'border-r border-border/50 pr-1.5'
 			]}
-			onclick={onSelectChat}
-			title={t('myaaw.nav.chat')}
 		>
-			<MessageSquare class="h-3.5 w-3.5 shrink-0" />
-			<span>{t('myaaw.nav.chat')}</span>
-		</button>
-
-		{#if terminalOpen}
-			{@const termSelected = activeTabId === 'terminal'}
-			<div
-				data-tab-id="terminal"
+			<button
+				type="button"
+				data-tab-id="chat"
+				data-no-drag
 				class={[
-					'flex shrink-0 items-center gap-0.5 rounded-md border text-xs transition-colors',
-					termSelected
-						? 'border-border/80 bg-muted/70 text-foreground'
-						: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+					'flex shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors',
+					inTitlebar ? 'h-6 py-0' : 'py-1',
+					activeTabId === 'chat' || splitMode
+						? inTitlebar
+							? 'border-border/80 bg-background/85 text-foreground shadow-2xs'
+							: 'border-border/80 bg-muted/70 text-foreground'
+						: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+				]}
+				onclick={onSelectChat}
+				title={t('myaaw.nav.chat')}
+			>
+				<MessageSquare class="h-3.5 w-3.5 shrink-0" />
+				<span>{t('myaaw.nav.chat')}</span>
+			</button>
+
+			{#if terminalOpen}
+				{@const termSelected = activeTabId === 'terminal'}
+				<div
+					data-tab-id="terminal"
+					data-no-drag
+					class={[
+						'flex shrink-0 items-center gap-0.5 rounded-md border text-xs transition-colors',
+						inTitlebar && 'h-6',
+						termSelected
+							? inTitlebar
+								? 'border-border/80 bg-background/85 text-foreground shadow-2xs'
+								: 'border-border/80 bg-muted/70 text-foreground'
+							: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+					]}
+				>
+					<button
+						type="button"
+						class={[
+							'flex items-center gap-1.5 pr-1 pl-2 text-left font-medium',
+							inTitlebar ? 'h-full py-0' : 'py-1'
+						]}
+						onclick={onSelectTerminal}
+						title={t('myaaw.nav.terminal')}
+					>
+						<SquareTerminal class="h-3.5 w-3.5 shrink-0 text-primary" />
+						<span>{t('myaaw.nav.terminal')}</span>
+					</button>
+					<button
+						type="button"
+						class={[
+							'mr-0.5 grid shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
+							inTitlebar ? 'h-4.5 w-4.5' : 'h-5 w-5'
+						]}
+						onclick={onCloseTerminal}
+						aria-label={t('common.close')}
+						title={t('common.close')}
+					>
+						<X class="h-3 w-3" />
+					</button>
+				</div>
+			{/if}
+		</div>
+
+		<!-- Scrollable / swipeable strip for open files, single diffs, and multi-diffs -->
+		<div
+			bind:this={tabStrip}
+			role="tablist"
+			onwheel={onTabStripWheel}
+			class={[
+				'relative flex min-w-0 flex-1 touch-pan-x items-center gap-1 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
+				inTitlebar ? 'h-full py-0' : 'py-1'
+			]}
+		>
+			{#each tabs as tab (tab.id)}
+				{@const selected = tab.id === activeTabId}
+				{@const dragging = draggingTabId === tab.id}
+				<div
+					role="tab"
+					aria-selected={selected}
+					tabindex={selected ? 0 : -1}
+					data-tab-id={tab.id}
+					data-no-drag
+					data-dragging={dragging ? 'true' : undefined}
+					draggable="false"
+					onpointerdown={(event) => onTabPointerDown(event, tab.id)}
+					onkeydown={(event) => onTabKeyDown(event, tab.id)}
+					oncontextmenu={(event) => openContextMenu(event, tab.id)}
+					style:transform={dragging ? `translateX(${dragTranslateX}px)` : undefined}
+					class={[
+						'group/tab flex max-w-52 shrink-0 items-center gap-0.5 rounded-md border text-xs select-none',
+						inTitlebar && 'h-6',
+						dragging
+							? 'relative z-20 cursor-grabbing border-primary/50 bg-background text-foreground shadow-sm ring-1 ring-primary/30'
+							: [
+									'transition-colors',
+									selected
+										? inTitlebar
+											? 'border-border/80 bg-background/85 text-foreground shadow-2xs'
+											: 'border-border/80 bg-muted/70 text-foreground'
+										: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+								]
+					]}
+				>
+					<button
+						type="button"
+						draggable="false"
+						class={[
+							'flex min-w-0 flex-1 items-center gap-1.5 pr-1 pl-2 text-left',
+							inTitlebar ? 'h-full py-0' : 'py-1',
+							dragging ? 'cursor-grabbing' : canReorder && 'cursor-pointer'
+						]}
+						onclick={() => {
+							if (consumeSuppressedClick()) return;
+							onSelectTab(tab.id);
+						}}
+						title={tab.kind === 'multi-diff'
+							? tab.label
+							: tab.path.replace(/^\/project\/?/, '') || tab.label}
+					>
+						{#if tab.kind === 'multi-diff'}
+							<FileDiff class="h-3.5 w-3.5 shrink-0 text-primary" />
+						{:else if tab.kind === 'diff'}
+							<GitCompare class="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+						{:else if tab.kind === 'attachment'}
+							{@const AttachmentIcon = attachmentIcon(tab.attachment.kind)}
+							<AttachmentIcon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+						{:else}
+							<FileCode2 class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+						{/if}
+						<span class="truncate font-medium">{tab.label}</span>
+						{#if tab.kind === 'diff' && tab.commit}
+							<span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+								@{tab.commit.slice(0, 6)}
+							</span>
+						{:else if tab.kind === 'diff' && tab.staged}
+							<span class="shrink-0 text-[10px] text-emerald-600 dark:text-emerald-400">S</span>
+						{/if}
+					</button>
+					<button
+						type="button"
+						data-tab-close
+						draggable="false"
+						class={[
+							'mr-0.5 grid shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
+							inTitlebar ? 'h-4.5 w-4.5' : 'h-5 w-5'
+						]}
+						onclick={() => onCloseTab(tab.id)}
+						aria-label={t('common.close')}
+						title={t('common.close')}
+					>
+						<X class="h-3 w-3" />
+					</button>
+				</div>
+			{/each}
+		</div>
+
+		<!-- Pinned right action control: always reachable regardless of horizontal tab scroll -->
+		{#if tabs.length > 0 || onToggleSplit}
+			<div
+				data-no-drag
+				class={[
+					'shrink-0 items-center gap-0.5 border-l border-border/50 pl-1.5',
+					tabs.length > 0 ? 'flex' : 'hidden md:flex'
 				]}
 			>
-				<button
-					type="button"
-					class="flex items-center gap-1.5 py-1 pr-1 pl-2 text-left font-medium"
-					onclick={onSelectTerminal}
-					title={t('myaaw.nav.terminal')}
-				>
-					<SquareTerminal class="h-3.5 w-3.5 shrink-0 text-primary" />
-					<span>{t('myaaw.nav.terminal')}</span>
-				</button>
-				<button
-					type="button"
-					class="mr-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-					onclick={onCloseTerminal}
-					aria-label={t('common.close')}
-					title={t('common.close')}
-				>
-					<X class="h-3 w-3" />
-				</button>
+				{#if onToggleSplit}
+					<button
+						type="button"
+						data-testid="toggle-split-view"
+						class={[
+							'hidden shrink-0 place-items-center rounded-md transition-colors md:grid',
+							inTitlebar ? 'h-6 w-6' : 'h-7 w-7',
+							splitMode
+								? 'bg-primary/15 text-primary hover:bg-primary/20'
+								: 'text-muted-foreground hover:bg-muted hover:text-foreground'
+						]}
+						onclick={onToggleSplit}
+						aria-label={splitMode
+							? t('myaaw.workspace.split_view_off')
+							: t('myaaw.workspace.split_view')}
+						title={splitMode
+							? t('myaaw.workspace.split_view_off')
+							: t('myaaw.workspace.split_view')}
+						aria-pressed={splitMode}
+					>
+						<Columns2 class="h-3.5 w-3.5" />
+					</button>
+				{/if}
+
+				{#if tabs.length > 0}
+					<button
+						type="button"
+						data-testid="close-all-tabs"
+						class={[
+							'grid shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
+							inTitlebar ? 'h-6 w-6' : 'h-7 w-7'
+						]}
+						onclick={handleCloseAllTabs}
+						aria-label={t('myaaw.workspace.close_all_tabs')}
+						title={t('myaaw.workspace.close_all_tabs')}
+					>
+						<ListX class="h-3.5 w-3.5" />
+					</button>
+
+					{#if tabs.length >= 2}
+						<DropdownMenu.Root>
+							<DropdownMenu.Trigger>
+								{#snippet child({ props })}
+									<button
+										{...props}
+										type="button"
+										data-testid="tab-actions-menu"
+										class={[
+											'grid shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
+											inTitlebar ? 'h-6 w-5' : 'h-7 w-5'
+										]}
+										aria-label={t('myaaw.workspace.tab_actions')}
+										title={t('myaaw.workspace.tab_actions')}
+									>
+										<ChevronDown class="h-3.5 w-3.5" />
+									</button>
+								{/snippet}
+							</DropdownMenu.Trigger>
+							<DropdownMenu.Content align="end" class="w-44">
+								<DropdownMenu.Item
+									disabled={!activeFileTabId}
+									onclick={() => handleCloseOtherTabs(activeFileTabId)}
+								>
+									{t('myaaw.workspace.close_other_tabs')}
+								</DropdownMenu.Item>
+								<DropdownMenu.Item onclick={handleCloseAllTabs}>
+									{t('myaaw.workspace.close_all_tabs')}
+								</DropdownMenu.Item>
+							</DropdownMenu.Content>
+						</DropdownMenu.Root>
+					{/if}
+				{/if}
 			</div>
 		{/if}
 	</div>
+{/snippet}
 
-	<!-- Scrollable / swipeable strip for open files, single diffs, and multi-diffs -->
-	<div
-		bind:this={tabStrip}
-		role="tablist"
-		onwheel={onTabStripWheel}
-		class="relative flex min-w-0 flex-1 touch-pan-x items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-	>
-		{#each tabs as tab (tab.id)}
-			{@const selected = tab.id === activeTabId}
-			{@const dragging = draggingTabId === tab.id}
-			<div
-				role="tab"
-				aria-selected={selected}
-				tabindex={selected ? 0 : -1}
-				data-tab-id={tab.id}
-				data-dragging={dragging ? 'true' : undefined}
-				draggable="false"
-				onpointerdown={(event) => onTabPointerDown(event, tab.id)}
-				onkeydown={(event) => onTabKeyDown(event, tab.id)}
-				oncontextmenu={(event) => openContextMenu(event, tab.id)}
-				style:transform={dragging ? `translateX(${dragTranslateX}px)` : undefined}
-				class={[
-					'group/tab flex max-w-52 shrink-0 items-center gap-0.5 rounded-md border text-xs select-none',
-					dragging
-						? 'relative z-20 cursor-grabbing border-primary/50 bg-background text-foreground shadow-sm ring-1 ring-primary/30'
-						: [
-								'transition-colors',
-								selected
-									? 'border-border/80 bg-muted/70 text-foreground'
-									: 'border-transparent bg-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-							]
-				]}
-			>
-				<button
-					type="button"
-					draggable="false"
-					class={[
-						'flex min-w-0 flex-1 items-center gap-1.5 py-1 pr-1 pl-2 text-left',
-						dragging ? 'cursor-grabbing' : canReorder && 'cursor-pointer'
-					]}
-					onclick={() => {
-						if (consumeSuppressedClick()) return;
-						onSelectTab(tab.id);
-					}}
-					title={tab.kind === 'multi-diff'
-						? tab.label
-						: tab.path.replace(/^\/project\/?/, '') || tab.label}
-				>
-					{#if tab.kind === 'multi-diff'}
-						<FileDiff class="h-3.5 w-3.5 shrink-0 text-primary" />
-					{:else if tab.kind === 'diff'}
-						<GitCompare class="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-					{:else if tab.kind === 'attachment'}
-						{@const AttachmentIcon = attachmentIcon(tab.attachment.kind)}
-						<AttachmentIcon class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-					{:else}
-						<FileCode2 class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-					{/if}
-					<span class="truncate font-medium">{tab.label}</span>
-					{#if tab.kind === 'diff' && tab.commit}
-						<span class="shrink-0 font-mono text-[10px] text-muted-foreground">
-							@{tab.commit.slice(0, 6)}
-						</span>
-					{:else if tab.kind === 'diff' && tab.staged}
-						<span class="shrink-0 text-[10px] text-emerald-600 dark:text-emerald-400">S</span>
-					{/if}
-				</button>
-				<button
-					type="button"
-					data-tab-close
-					draggable="false"
-					class="mr-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-					onclick={() => onCloseTab(tab.id)}
-					aria-label={t('common.close')}
-					title={t('common.close')}
-				>
-					<X class="h-3 w-3" />
-				</button>
-			</div>
-		{/each}
-	</div>
+{#snippet titlebarTabBar()}
+	{@render barContent(true)}
+{/snippet}
 
-	<!-- Pinned right action control: always reachable regardless of horizontal tab scroll -->
-	{#if tabs.length > 0 || onToggleSplit}
-		<div
-			class={[
-				'shrink-0 items-center gap-0.5 border-l border-border/50 pl-1.5',
-				tabs.length > 0 ? 'flex' : 'hidden md:flex'
-			]}
-		>
-			{#if onToggleSplit}
-				<button
-					type="button"
-					data-testid="toggle-split-view"
-					class={[
-						'hidden h-7 w-7 shrink-0 place-items-center rounded-md transition-colors md:grid',
-						splitMode
-							? 'bg-primary/15 text-primary hover:bg-primary/20'
-							: 'text-muted-foreground hover:bg-muted hover:text-foreground'
-					]}
-					onclick={onToggleSplit}
-					aria-label={splitMode
-						? t('myaaw.workspace.split_view_off')
-						: t('myaaw.workspace.split_view')}
-					title={splitMode ? t('myaaw.workspace.split_view_off') : t('myaaw.workspace.split_view')}
-					aria-pressed={splitMode}
-				>
-					<Columns2 class="h-3.5 w-3.5" />
-				</button>
-			{/if}
-
-			{#if tabs.length > 0}
-				<button
-					type="button"
-					data-testid="close-all-tabs"
-					class="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-					onclick={handleCloseAllTabs}
-					aria-label={t('myaaw.workspace.close_all_tabs')}
-					title={t('myaaw.workspace.close_all_tabs')}
-				>
-					<ListX class="h-3.5 w-3.5" />
-				</button>
-
-				{#if tabs.length >= 2}
-					<DropdownMenu.Root>
-						<DropdownMenu.Trigger>
-							{#snippet child({ props })}
-								<button
-									{...props}
-									type="button"
-									data-testid="tab-actions-menu"
-									class="grid h-7 w-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-									aria-label={t('myaaw.workspace.tab_actions')}
-									title={t('myaaw.workspace.tab_actions')}
-								>
-									<ChevronDown class="h-3.5 w-3.5" />
-								</button>
-							{/snippet}
-						</DropdownMenu.Trigger>
-						<DropdownMenu.Content align="end" class="w-44">
-							<DropdownMenu.Item
-								disabled={!activeFileTabId}
-								onclick={() => handleCloseOtherTabs(activeFileTabId)}
-							>
-								{t('myaaw.workspace.close_other_tabs')}
-							</DropdownMenu.Item>
-							<DropdownMenu.Item onclick={handleCloseAllTabs}>
-								{t('myaaw.workspace.close_all_tabs')}
-							</DropdownMenu.Item>
-						</DropdownMenu.Content>
-					</DropdownMenu.Root>
-				{/if}
-			{/if}
-		</div>
-	{/if}
-</div>
+{#if !dockInTitlebar}
+	{@render barContent(false)}
+{/if}
 
 {#if contextMenu}
 	{@const menuTabId = contextMenu.tabId}

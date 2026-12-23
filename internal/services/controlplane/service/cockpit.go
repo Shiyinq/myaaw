@@ -15,9 +15,9 @@ import (
 )
 
 // CockpitSSEEvent is broadcast over the multiplexed GET /events stream so
-// Cockpit Teams and Kanban views stay live across all open browser tabs.
+// Cockpit Teams, Agents, and Kanban views stay live across all open browser tabs.
 type CockpitSSEEvent struct {
-	Name string // "teams.updated" | "kanban.updated"
+	Name string // "teams.updated" | "kanban.updated" | "agents.updated"
 	Data any
 }
 
@@ -160,7 +160,7 @@ func (s *CockpitService) Teams() *teams.Store { return s.teams }
 // Kanban returns the underlying Kanban store.
 func (s *CockpitService) Kanban() *kanban.Store { return s.kanban }
 
-// SubscribeGlobal attaches an SSE listener for teams.updated & kanban.updated events.
+// SubscribeGlobal attaches an SSE listener for teams.updated, kanban.updated, and agents.updated events.
 func (s *CockpitService) SubscribeGlobal() (<-chan CockpitSSEEvent, func()) {
 	ch := make(chan CockpitSSEEvent, 64)
 	s.globalMu.Lock()
@@ -280,10 +280,18 @@ func (s *CockpitService) RemoveAgent(agentName string) error {
 }
 
 func (s *CockpitService) broadcastTeamUpdated() {
-	_ = s.kanban.EmitTeamUpdated()
 	s.emitGlobal(CockpitSSEEvent{
 		Name: "teams.updated",
 		Data: map[string]any{"kind": "team.updated"},
+	})
+}
+
+// EmitAgentsUpdated broadcasts an agents.updated SSE event to global subscribers
+// so WebUI sidebars and agent lists refresh immediately.
+func (s *CockpitService) EmitAgentsUpdated() {
+	s.emitGlobal(CockpitSSEEvent{
+		Name: "agents.updated",
+		Data: map[string]any{"kind": "agent.updated"},
 	})
 }
 

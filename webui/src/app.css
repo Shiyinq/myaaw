@@ -1623,21 +1623,22 @@ html[data-landing='true'] .landing-gpu {
  * ~78×32px).
  *
  * Four selectable styles via `html[data-desktop-macos-style]`:
- *   - `dock` (default): corner pocket matching `--mac-tl-dock-w` × `--mac-tl-dock-h`
- *     with rounded bottom-right corner while keeping MiniRail at 48px and compact
- *     sidebars at 56px.
+ *   - `original` (default): full-width MiniRail & compact/FocusRail sized to
+ *     `--mac-tl-dock-w` so the three native buttons sit symmetrically inside the
+ *     rail with no dock.
  *   - `pill`: floating Liquid Glass capsule inset 2px on each side (`rounded-full`)
  *     while keeping MiniRail at 48px and compact sidebars at 56px.
- *   - `titlebar`: unified 32px draggable L-frame custom titlebar strip flowing
+ *   - `titlebar`: unified 32px draggable L-frame titlebar strip flowing
  *     seamlessly into MiniRail with a rounded top-left inner corner (like Slack /
- *     Discord / Linear), keeping MiniRail at 48px and compact sidebars at 56px.
- *   - `original`: full-width MiniRail & compact/FocusRail sized to `--mac-tl-dock-w`
- *     so the three native buttons sit symmetrically inside the rail with no dock.
+ *     Discord / Linear), keeping MiniRail at 48px and compact sidebars at 56px,
+ *     and moving sidebar toggle + history controls next to the traffic lights.
+ *   - `dock`: corner pocket matching `--mac-tl-dock-w` × `--mac-tl-dock-h`
+ *     with rounded bottom-right corner while keeping MiniRail at 48px and compact
+ *     sidebars at 56px.
  */
 
-/* --- Style 1 (default): Corner Dock --- */
-html[data-desktop-macos='1']:is(:not([data-desktop-macos-style]), [data-desktop-macos-style='dock'])
-	[data-desktop-traffic-dock] {
+/* --- Style 1: Corner Dock --- */
+html[data-desktop-macos='1'][data-desktop-macos-style='dock'] [data-desktop-traffic-dock] {
 	display: block;
 	width: var(--mac-tl-dock-w, 68px);
 	height: var(--mac-tl-dock-h, 28px);
@@ -1699,7 +1700,6 @@ html[data-desktop-macos='1'][data-desktop-macos-style='pill']
 
 /* Shared compact-rail geometry for both `dock` and `pill` styles. */
 html[data-desktop-macos='1']:is(
-		:not([data-desktop-macos-style]),
 		[data-desktop-macos-style='dock'],
 		[data-desktop-macos-style='pill']
 	)
@@ -1708,7 +1708,6 @@ html[data-desktop-macos='1']:is(
 }
 
 html[data-desktop-macos='1']:is(
-		:not([data-desktop-macos-style]),
 		[data-desktop-macos-style='dock'],
 		[data-desktop-macos-style='pill']
 	)
@@ -1717,7 +1716,6 @@ html[data-desktop-macos='1']:is(
 }
 
 html[data-desktop-macos='1']:is(
-		:not([data-desktop-macos-style]),
 		[data-desktop-macos-style='dock'],
 		[data-desktop-macos-style='pill']
 	)
@@ -1726,7 +1724,6 @@ html[data-desktop-macos='1']:is(
 }
 
 html[data-desktop-macos='1']:is(
-		:not([data-desktop-macos-style]),
 		[data-desktop-macos-style='dock'],
 		[data-desktop-macos-style='pill']
 	)
@@ -1737,7 +1734,6 @@ html[data-desktop-macos='1']:is(
 
 /* Clear the corner dock/pill when the left rail is 48–56px wide (`dock` and `pill`). */
 html[data-desktop-macos='1']:is(
-		:not([data-desktop-macos-style]),
 		[data-desktop-macos-style='dock'],
 		[data-desktop-macos-style='pill']
 	)
@@ -1750,16 +1746,137 @@ html[data-desktop-macos='1']:is(
 	padding-left: calc(var(--mac-tl-dock-w, 68px) - 2.5rem);
 }
 
-/* --- Style 3: Unified L-Frame Custom Titlebar --- */
+/* --- Style 3: Unified L-Frame Titlebar --- */
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-shell] {
 	background-color: color-mix(in oklab, var(--muted) 28%, var(--card));
 }
 
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar] {
-	display: flex;
+	display: grid;
+	grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+	align-items: center;
 	height: max(2rem, var(--mac-tl-dock-h, 2rem));
+	padding-inline: 0;
 	-webkit-app-region: drag;
 	--wails-draggable: drag;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar-left] {
+	padding-left: calc(var(--mac-tl-dock-w, 68px) + 4px);
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar-actions] {
+	padding-right: 0.5rem;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar][data-has-tabs='true'] {
+	display: flex;
+	padding-left: 0;
+	padding-right: 0.5rem;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar-lead] {
+	padding-left: calc(var(--mac-tl-dock-w, 68px) + 4px);
+	width: max(var(--titlebar-sidebar-w, 0px), calc(var(--mac-tl-dock-w, 68px) + 6.5rem));
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar-controls],
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-titlebar-actions] {
+	-webkit-app-region: no-drag;
+	--wails-draggable: no-drag;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar-actions]
+	[data-topbar-button] {
+	height: 1.5rem;
+	padding-inline: 0.5rem;
+	gap: 0.375rem;
+	border-radius: 0.375rem;
+	font-size: 0.75rem;
+	line-height: 1rem;
+	box-shadow: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar-actions]
+	[data-topbar-button][data-topbar-variant='ghost'] {
+	border-color: transparent;
+	background-color: transparent;
+	color: var(--muted-foreground);
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar-actions]
+	[data-topbar-button][data-topbar-variant='ghost']:hover {
+	background-color: color-mix(in oklab, var(--muted) 80%, transparent);
+	color: var(--foreground);
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar-actions]
+	[data-topbar-button][data-topbar-variant='outline'] {
+	border-color: color-mix(in oklab, var(--border) 75%, transparent);
+	background-color: color-mix(in oklab, var(--background) 55%, transparent);
+}
+
+/* Render Refresh icon-only when it is the sole action button in the Titlebar;
+   keep its label when paired with other buttons (e.g. Config / Observability / Fleet). */
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar-actions]:not(:has([data-topbar-button] ~ [data-topbar-button]))
+	[data-topbar-button][data-topbar-refresh='true'] {
+	width: 1.5rem;
+	padding-inline: 0;
+	gap: 0;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar-actions]:not(:has([data-topbar-button] ~ [data-topbar-button]))
+	[data-topbar-button][data-topbar-refresh='true']
+	[data-topbar-label] {
+	display: none;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-titlebar-tabs]
+	[data-no-drag] {
+	-webkit-app-region: no-drag;
+	--wails-draggable: no-drag;
+}
+
+/* Tighten top spacing that normally clears the floating desktop <header>. */
+@media (min-width: 768px) {
+	[data-desktop-main][data-unified-titlebar='true'] [data-header-pad='chat'] {
+		padding-top: 1.5rem;
+	}
+}
+
+@media (min-width: 1024px) {
+	[data-desktop-main][data-unified-titlebar='true'] [data-header-pad='aside'] {
+		padding-top: 0.75rem;
+	}
+	[data-desktop-main][data-unified-titlebar='true'] [data-header-pad='detail'] {
+		margin-top: 0;
+		padding-top: 1.5rem;
+	}
+	[data-desktop-main][data-unified-titlebar='true'] [data-header-pad='page'] {
+		padding-top: 1.5rem;
+	}
+	[data-desktop-main][data-unified-titlebar='true'] [data-header-pad='drawer'] {
+		padding-top: 1rem;
+	}
+	[data-desktop-main][data-unified-titlebar='true'] [data-header-pad='drawer-flush'] {
+		padding-top: 0;
+	}
+}
+
+/* In Titlebar mode, the sidebar toggle moves into the titlebar beside the traffic lights. */
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-sidebar-collapse],
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-sidebar-expand] {
+	display: none;
 }
 
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-sidebar-frame] {
@@ -1769,6 +1886,11 @@ html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-mini-rail] {
 	background-color: transparent;
 	border-right-width: 0;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-right-activity-bar] {
+	background-color: transparent;
+	border-left-width: 0;
 }
 
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-sidebar] {
@@ -1803,6 +1925,14 @@ html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
 	overflow: hidden;
 }
 
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-workspace]:has([data-right-activity-bar])
+	[data-desktop-main] {
+	border-right: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+	border-top-right-radius: 0.75rem;
+	overflow: hidden;
+}
+
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']:is(
 		[data-theme='glass'],
 		[data-theme='mist']
@@ -1821,47 +1951,71 @@ html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'][data-theme='te
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'][data-theme='terminal']
 	[data-desktop-main] {
 	border-top-left-radius: 0;
+	border-top-right-radius: 0;
 }
 
-/* --- Style 4: Original (symmetric rail sized to live traffic lights) --- */
-html[data-desktop-macos='1'][data-desktop-macos-style='original'] [data-mini-rail] {
+/* --- Style 4 (default): Original (symmetric rail sized to live traffic lights) --- */
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='original']
+	)
+	[data-mini-rail] {
 	width: var(--mac-tl-dock-w, 68px);
 	padding-top: calc(var(--mac-tl-dock-h, 28px) + 10px);
 }
 
-html[data-desktop-macos='1'][data-desktop-macos-style='original'] .mini-rail-btn {
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='original']
+	)
+	.mini-rail-btn {
 	width: calc(var(--mac-tl-dock-w, 68px) - 20px);
 	height: 2.375rem;
 	border-radius: 0.625rem;
 }
 
-html[data-desktop-macos='1'][data-desktop-macos-style='original']
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='original']
+	)
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar] {
 	min-width: var(--mac-tl-dock-w, 68px);
 	padding-top: calc(var(--mac-tl-dock-h, 28px) + 6px);
 }
 
-html[data-desktop-macos='1'][data-desktop-macos-style='original']
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='original']
+	)
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar][data-focus-rail] {
 	padding-top: 1.25rem;
 }
 
-html[data-desktop-macos='1'][data-desktop-macos-style='original']
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='original']
+	)
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar]:has([data-sidebar-brand]) {
 	padding-top: 0.75rem;
 }
 
-html[data-desktop-macos='1'][data-desktop-macos-style='original']
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='original']
+	)
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar]:has([data-sidebar-brand])
 	[data-sidebar-expand] {
 	top: 1.75rem;
 }
 
-html[data-desktop-macos='1'][data-desktop-macos-style='original']
+html[data-desktop-macos='1']:is(
+		:not([data-desktop-macos-style]),
+		[data-desktop-macos-style='original']
+	)
 	[data-desktop-sidebar-frame]:not(:has([data-mini-rail]))
 	[data-desktop-sidebar]
 	[data-brand-logo][data-compact='true'] {

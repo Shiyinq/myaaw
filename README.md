@@ -735,5 +735,5 @@ All guides are grouped by topic. Start with the [Documentation Index](docs/READM
 
 | Document | Description |
 | :--- | :--- |
-| [Control Plane Swagger](docs/controlplane/) | Generated specification for the unified API. |
-| [Server Swagger](docs/swagger/) | Generated specification for the per-agent server. |
+| [Control Plane Swagger](internal/swagger/controlplane/) | Generated specification for the unified API. |
+| [Server Swagger](internal/swagger/agent/) | Generated specification for the per-agent server. |

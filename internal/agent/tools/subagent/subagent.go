@@ -280,7 +280,7 @@ func (t *SubAgentTool) runSubAgent(ctx context.Context, task SubAgentTask, targe
 		return
 	}
 
-	subAgent := agent.NewAgent(prov).WithExcludedTools("subagent", "provider", "memory", "extra_messages")
+	subAgent := agent.NewAgent(prov).WithExcludedTools("subagent", "provider", "memory", "extra_messages", "teams")
 
 	systemPrompt := fmt.Sprintf(`You are a specialized sub-agent running in the background.
 Your name is: %s

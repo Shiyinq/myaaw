@@ -157,7 +157,9 @@
 			"observability": "Observability",
 			"bots": "Agents",
 			"settings": "Settings",
-			"profile": "Profile"
+			"profile": "Profile",
+			"back": "Back",
+			"forward": "Forward"
 		},
 		"rail": {
 			"label": "Quick navigation",
@@ -451,6 +453,10 @@
 			"use_team_default": "Use default ({count})",
 			"decrease_parallel": "Decrease parallel limit",
 			"increase_parallel": "Increase parallel limit",
+			"root_manager_title": "Root Manager Permissions",
+			"root_manager_toggle": "Allow creating agents & editing team",
+			"root_manager_help": "Enables the teams tool so this lead agent can create, update, or delete agents, edit agent .md context files (excluding SECURITY.md), and manage its team subtree.",
+			"root_manager_badge": "Team manager enabled",
 			"managers_count": "Managers ({count})",
 			"no_managers": "No managers yet.",
 			"reports_count": "Direct reports ({count})",
@@ -1278,7 +1284,7 @@
 			"mac_controls_dock_desc": "Compact corner pocket; keeps the mini sidebar and collapsed rail slim like web.",
 			"mac_controls_pill": "Floating pill",
 			"mac_controls_pill_desc": "Floating Liquid Glass capsule around the buttons while keeping rails slim.",
-			"mac_controls_titlebar": "Custom titlebar",
+			"mac_controls_titlebar": "Titlebar",
 			"mac_controls_titlebar_desc": "Unified top titlebar strip blending seamlessly into the mini sidebar.",
 			"mac_controls_original": "Original",
 			"mac_controls_original_desc": "Classic wider rail layout so the three window buttons sit symmetrically inside the rail.",
