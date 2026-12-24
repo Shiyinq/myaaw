@@ -994,6 +994,8 @@
 			"edit": "Edit pesan",
 			"edit_save": "Simpan dan kirim ulang",
 			"edit_cancel": "Batal",
+			"bubble_expand": "Tampilkan lebih banyak",
+			"bubble_collapse": "Tampilkan lebih sedikit",
 			"regenerate": "Buat ulang jawaban",
 			"trigger_cron": "Terjadwal",
 			"trigger_heartbeat": "Heartbeat",

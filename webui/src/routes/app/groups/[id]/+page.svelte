@@ -30,6 +30,7 @@
 	} from 'lucide-svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
 	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
+	import CollapsibleMessageContent from '$lib/components/app/CollapsibleMessageContent.svelte';
 	import ChatComposer, {
 		composeFileRefsText,
 		extractFileRefTokens
@@ -1528,12 +1529,19 @@
 
 	// Images, code blocks, and Mermaid diagrams report their real height after
 	// mount; keep following the bottom while the reader is already at the end
-	// (same ResizeObserver behavior as regular 1-on-1 chat).
+	// (same ResizeObserver behavior as regular 1-on-1 chat). Only growth follows:
+	// a collapsing user bubble shrinks the transcript and must not jump to bottom.
 	$effect(() => {
 		const node = transcript;
 		if (!node || typeof ResizeObserver === 'undefined') return;
+		let lastHeight = node.scrollHeight;
 		const observer = new ResizeObserver(() => {
-			if (!prepending && preferences.value.autoScroll && stickToBottom) scrollToBottom(false);
+			const height = node.scrollHeight;
+			const grew = height > lastHeight;
+			lastHeight = height;
+			if (grew && !prepending && preferences.value.autoScroll && stickToBottom) {
+				scrollToBottom(false);
+			}
 		});
 		observer.observe(node);
 		return () => observer.disconnect();
@@ -3052,57 +3060,59 @@
 											<div
 												class="w-fit max-w-full rounded-2xl rounded-tr-sm bg-primary/10 px-3.5 py-2.5 text-sm text-foreground ring-1 ring-primary/15"
 											>
-												{#if msg.reply_preview}
-													{@render replyCard(msg.reply_preview)}
-												{/if}
-												{#if msg.quotes && msg.quotes.length > 0}
-													<div class="mb-2">
-														<AskQuoteList
-															quotes={msg.quotes}
-															onlocate={(quote) => void locateAskQuote(quote)}
-														/>
-													</div>
-												{/if}
-												{#if parsedGroupUser.refs.length > 0}
-													<div
-														class={cn(
-															'flex flex-wrap items-center gap-1.5',
-															parsedGroupUser.text.trim().length > 0 && 'mb-1.5'
-														)}
-														data-message-file-refs
-													>
-														{#each parsedGroupUser.refs as ref (ref.path)}
-															{#if !ref.isDir && project.workingDir}
-																<button
-																	type="button"
-																	class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
-																	title={ref.path}
-																	onclick={() => openProjectFile(`/project/${ref.path}`)}
-																>
-																	<FileCode2 class="h-3 w-3 shrink-0" />
-																	<span class="min-w-0 truncate">{ref.name}</span>
-																</button>
-															{:else}
-																<span
-																	class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
-																	title={ref.path}
-																>
-																	{#if ref.isDir}
-																		<Folder class="h-3 w-3 shrink-0" />
-																	{:else}
+												<CollapsibleMessageContent>
+													{#if msg.reply_preview}
+														{@render replyCard(msg.reply_preview)}
+													{/if}
+													{#if msg.quotes && msg.quotes.length > 0}
+														<div class="mb-2">
+															<AskQuoteList
+																quotes={msg.quotes}
+																onlocate={(quote) => void locateAskQuote(quote)}
+															/>
+														</div>
+													{/if}
+													{#if parsedGroupUser.refs.length > 0}
+														<div
+															class={cn(
+																'flex flex-wrap items-center gap-1.5',
+																parsedGroupUser.text.trim().length > 0 && 'mb-1.5'
+															)}
+															data-message-file-refs
+														>
+															{#each parsedGroupUser.refs as ref (ref.path)}
+																{#if !ref.isDir && project.workingDir}
+																	<button
+																		type="button"
+																		class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
+																		title={ref.path}
+																		onclick={() => openProjectFile(`/project/${ref.path}`)}
+																	>
 																		<FileCode2 class="h-3 w-3 shrink-0" />
-																	{/if}
-																	<span class="min-w-0 truncate">{ref.name}</span>
-																</span>
-															{/if}
-														{/each}
-													</div>
-												{/if}
-												{#if parsedGroupUser.text.trim().length > 0}
-													<p class="whitespace-pre-wrap wrap-break-word">
-														{@render mentionText(parsedGroupUser.text)}
-													</p>
-												{/if}
+																		<span class="min-w-0 truncate">{ref.name}</span>
+																	</button>
+																{:else}
+																	<span
+																		class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
+																		title={ref.path}
+																	>
+																		{#if ref.isDir}
+																			<Folder class="h-3 w-3 shrink-0" />
+																		{:else}
+																			<FileCode2 class="h-3 w-3 shrink-0" />
+																		{/if}
+																		<span class="min-w-0 truncate">{ref.name}</span>
+																	</span>
+																{/if}
+															{/each}
+														</div>
+													{/if}
+													{#if parsedGroupUser.text.trim().length > 0}
+														<p class="whitespace-pre-wrap wrap-break-word">
+															{@render mentionText(parsedGroupUser.text)}
+														</p>
+													{/if}
+												</CollapsibleMessageContent>
 											</div>
 										{/if}
 

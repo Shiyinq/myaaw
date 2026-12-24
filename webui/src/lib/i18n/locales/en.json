@@ -994,6 +994,8 @@
 			"edit": "Edit message",
 			"edit_save": "Save and resend",
 			"edit_cancel": "Cancel",
+			"bubble_expand": "Show more",
+			"bubble_collapse": "Show less",
 			"regenerate": "Regenerate response",
 			"trigger_cron": "Scheduled",
 			"trigger_heartbeat": "Heartbeat",
