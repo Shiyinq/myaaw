@@ -335,7 +335,7 @@
 		{#if connectionStatus && page.url.pathname !== '/offline'}
 			<div
 				role="status"
-				class="pointer-events-none fixed top-[calc(env(safe-area-inset-top,0px)+0.5rem)] left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background/95 px-2.5 py-1 text-xs shadow-sm backdrop-blur-md"
+				class="pointer-events-none fixed top-[calc(env(safe-area-inset-top,0)+0.5rem)] left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background/95 px-2.5 py-1 text-xs shadow-sm backdrop-blur-md"
 				class:text-muted-foreground={connectionStatus === 'offline'}
 				class:text-emerald-700={connectionStatus === 'restored'}
 				class:dark:text-emerald-400={connectionStatus === 'restored'}

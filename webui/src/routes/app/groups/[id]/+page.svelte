@@ -2568,7 +2568,7 @@
 				tooltip={`${activeRightPanel === 'info' ? t('myaaw.groups.hide_inspector') : t('myaaw.groups.show_inspector')} (${formatShortcut('mod+shift+h')})`}
 				ariaLabel={`${group.name} — ${activeRightPanel === 'info' ? t('myaaw.groups.hide_inspector') : t('myaaw.groups.show_inspector')}`}
 				onclick={toggleInspector}
-				class="max-w-[min(100%,18rem)] sm:max-w-[22rem]"
+				class="max-w-[min(100%,18rem)] sm:max-w-88"
 			/>
 		{/if}
 	{/snippet}

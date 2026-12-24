@@ -5060,7 +5060,7 @@
 					: primaryTitle}
 				ariaLabel={!classicMode ? `${primaryTitle} — ${t('myaaw.chat.bot_info')}` : primaryTitle}
 				onclick={!classicMode ? toggleHistory : undefined}
-				class="max-w-[min(100%,18rem)] sm:max-w-[22rem]"
+				class="max-w-[min(100%,18rem)] sm:max-w-88"
 			/>
 		{/if}
 	{/snippet}
