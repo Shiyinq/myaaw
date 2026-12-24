@@ -30,6 +30,8 @@ type TimelineItem struct {
 	SubAgent string `json:"subagent,omitempty"`
 	// Args carries the full argument JSON of an approval item.
 	Args string `json:"args,omitempty"`
+	// Notice is set on a terminal warning row, such as run_timeout.
+	Notice string `json:"notice,omitempty"`
 }
 
 // Timeline converts agent stream chunks into timeline items and, when emit is
@@ -94,6 +96,12 @@ func (t *Timeline) HandleChunk(chunk channel.StreamChunk) {
 	case "retry":
 		t.items = append(t.items, TimelineItem{Kind: "retry", Attempt: chunk.Attempt})
 		t.emitEvent("retry", map[string]any{"attempt": chunk.Attempt})
+	case "notice":
+		t.items = append(t.items, TimelineItem{Kind: "notice", Text: chunk.Text, Notice: chunk.Notice})
+		t.emitEvent("notice", map[string]any{
+			"text":   chunk.Text,
+			"notice": chunk.Notice,
+		})
 	case "conversation":
 		// Sent as soon as the conversation exists, so a client can address the
 		// transcript even if the run is stopped before "done".
@@ -306,19 +314,33 @@ func (t *Timeline) setFinalText(finalText string) {
 		return
 	}
 
-	lastText, lastTool := -1, -1
+	lastText, lastTool, lastNotice := -1, -1, -1
 	for i := len(t.items) - 1; i >= 0; i-- {
-		if lastText == -1 && t.items[i].Kind == "text" {
-			lastText = i
+		switch t.items[i].Kind {
+		case "text":
+			if lastText == -1 {
+				lastText = i
+			}
+		case "tool":
+			if lastTool == -1 {
+				lastTool = i
+			}
+		case "notice":
+			if lastNotice == -1 {
+				lastNotice = i
+			}
 		}
-		if lastTool == -1 && t.items[i].Kind == "tool" {
-			lastTool = i
-		}
-		if lastText != -1 && lastTool != -1 {
+		if lastText != -1 && lastTool != -1 && lastNotice != -1 {
 			break
 		}
 	}
 
+	// A terminal warning marker already carries the final message; do not append
+	// a duplicate answer row next to it.
+	if lastNotice != -1 && lastNotice > lastText && lastNotice > lastTool {
+		t.items[lastNotice].Text = finalText
+		return
+	}
 	if lastText != -1 && lastText > lastTool {
 		t.items[lastText].Text = finalText
 		return

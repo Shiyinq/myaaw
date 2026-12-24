@@ -2584,7 +2584,7 @@
 		if (!last) return 'waiting';
 		if (last.kind === 'item') {
 			if (last.item.kind === 'text') return 'writing';
-			if (last.item.kind === 'error') return 'error';
+			if (last.item.kind === 'error' || last.item.kind === 'notice') return 'error';
 			return 'waiting';
 		}
 		if (!last.group.running) return 'writing';
@@ -4308,6 +4308,11 @@
 		return oneLine(item.arguments ?? '');
 	}
 
+	/** The notice row already draws a warning icon, so drop a leading emoji. */
+	function noticeText(text: string) {
+		return (text ?? '').replace(/^⚠️?\s*/, '');
+	}
+
 	/** One step of a run rendered as plain text, for the run's Copy button. */
 	function itemTranscript(item: Item): string {
 		if (item.kind === 'thought') {
@@ -4315,6 +4320,7 @@
 			return text ? `${t('myaaw.chat.think')}:\n${text}` : '';
 		}
 		if (item.kind === 'text') return (item.text ?? '').trim();
+		if (item.kind === 'notice') return (item.text ?? '').trim();
 		if (item.kind === 'tool') {
 			const invocation = toolInvocation(item).trim();
 			const head = invocation ? `${toolLabel(item.name)}: ${invocation}` : toolLabel(item.name);
@@ -4361,10 +4367,11 @@
 				pendingAnswerMsg = -1;
 			} else if (m.role === 'assistant') {
 				const hasVisible =
-					Boolean(messageText(m)) ||
-					(m.attachments?.length ?? 0) > 0 ||
-					(m.extra_messages?.length ?? 0) > 0 ||
-					(m.file_changes?.length ?? 0) > 0;
+					!m.notice &&
+					(Boolean(messageText(m)) ||
+						(m.attachments?.length ?? 0) > 0 ||
+						(m.extra_messages?.length ?? 0) > 0 ||
+						(m.file_changes?.length ?? 0) > 0);
 				if (hasVisible) pendingAnswerMsg = i;
 			}
 		}
@@ -4374,6 +4381,26 @@
 			const message = messages[msgIdx];
 			messageIndex += 1;
 			index = 0;
+			if (message.compaction) {
+				timeline.push({
+					kind: 'compaction',
+					tokens_before: message.compaction.tokens_before ?? 0,
+					tokens_after: message.compaction.tokens_after ?? 0,
+					dropped_messages: message.compaction.dropped_messages ?? 0,
+					localId: nextId(),
+					messageIndex
+				});
+				lastStep = timeline.length - 1;
+			}
+			for (const attempt of message.retries ?? []) {
+				timeline.push({
+					kind: 'retry',
+					attempt,
+					localId: nextId(),
+					messageIndex
+				});
+				lastStep = timeline.length - 1;
+			}
 			if (message.thought) {
 				timeline.push({
 					kind: 'thought',
@@ -4453,6 +4480,24 @@
 			}
 
 			if (message.role !== 'assistant') continue;
+
+			if (message.notice) {
+				// Terminal warning marker (for example a run timeout). Keep it outside
+				// the collapsible step group so the reason stays visible.
+				if (message.duration_ms && lastStep >= 0) {
+					timeline[lastStep] = { ...timeline[lastStep], group_duration_ms: message.duration_ms };
+				}
+				timeline.push({
+					kind: 'notice',
+					text: messageText(message),
+					notice: message.notice,
+					localId: nextId(),
+					messageId: message.id,
+					messageIndex,
+					createdAt: message.created_at
+				});
+				continue;
+			}
 
 			const text = messageText(message);
 			const attachments = message.attachments ?? [];
@@ -5951,6 +5996,18 @@
 													{/if}
 													<ChatTime at={item.createdAt ?? ''} />
 												</div>
+											</div>
+										{:else if item.kind === 'notice'}
+											<div
+												class={cn(
+													'flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
+													item.notice === 'provider_error'
+														? 'border-destructive/35 bg-destructive/10 text-destructive'
+														: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+												)}
+											>
+												<AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+												<span class="whitespace-pre-wrap">{noticeText(item.text ?? '')}</span>
 											</div>
 										{:else if item.kind === 'error'}
 											<div class="flex items-start gap-2 text-xs text-destructive">

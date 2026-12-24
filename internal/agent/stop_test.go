@@ -3,8 +3,12 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
+	"myaaw/internal/config"
 	"myaaw/internal/provider"
 )
 
@@ -201,6 +205,214 @@ func TestAgentLoopUserStopDuringThinkingKeepsTheThought(t *testing.T) {
 	}
 	if result.Final.Thought == "" {
 		t.Fatal("final message lost the thought")
+	}
+}
+
+func TestAgentLoopRunTimeoutDuringStreamEmitsNotice(t *testing.T) {
+	prov := &stoppingProvider{started: make(chan struct{}), text: ""}
+	a := NewAgent(prov)
+
+	result, err := a.RunEvents(context.Background(), RunConfig{
+		Model:            "test-model",
+		MaxIterations:    3,
+		WarningThreshold: 2,
+		ExcludedTools:    []string{},
+		RunTimeout:       40 * time.Millisecond,
+	}, nil, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+	}
+	if result.Final.Notice != provider.NoticeRunTimeout {
+		t.Fatalf("final notice = %q, want %q", result.Final.Notice, provider.NoticeRunTimeout)
+	}
+	finalText := provider.MessageText(result.Final)
+	if !strings.Contains(finalText, "Agent run timed out after") || !strings.Contains(finalText, "bot.run_timeout_seconds") {
+		t.Fatalf("final text = %q", finalText)
+	}
+	if strings.Contains(finalText, "Agent error:") {
+		t.Fatalf("run timeout leaked a generic agent error: %q", finalText)
+	}
+	var sawNotice bool
+	for _, message := range result.Transcript {
+		if message.Role == "assistant" && message.Notice == provider.NoticeRunTimeout {
+			sawNotice = true
+		}
+	}
+	if !sawNotice {
+		t.Fatal("transcript did not keep the run timeout notice marker")
+	}
+}
+
+func TestAgentLoopRunTimeoutDuringStreamKeepsPartialText(t *testing.T) {
+	prov := &stoppingProvider{started: make(chan struct{}), text: "half"}
+	a := NewAgent(prov)
+
+	result, err := a.RunEvents(context.Background(), RunConfig{
+		Model:            "test-model",
+		MaxIterations:    3,
+		WarningThreshold: 2,
+		ExcludedTools:    []string{},
+		RunTimeout:       40 * time.Millisecond,
+	}, nil, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+	}
+	if result.Final.Notice != provider.NoticeRunTimeout {
+		t.Fatalf("final notice = %q, want %q", result.Final.Notice, provider.NoticeRunTimeout)
+	}
+	if len(result.Transcript) < 2 {
+		t.Fatalf("transcript = %+v, want partial answer and notice", result.Transcript)
+	}
+	partial := result.Transcript[len(result.Transcript)-2]
+	if partial.Role != "assistant" || provider.MessageText(partial) != "half" || partial.IsError {
+		t.Fatalf("partial answer = %+v", partial)
+	}
+}
+
+// streamTimeoutProvider fails the request with a wrapped deadline error while
+// the outer run context is still alive, like a per-request stream timeout.
+type streamTimeoutProvider struct{ scriptedProvider }
+
+func (p *streamTimeoutProvider) ChatStreamEvents(
+	_ context.Context,
+	_ string,
+	_ []provider.Message,
+	_ []map[string]interface{},
+	_ func(provider.StreamEvent) error,
+) error {
+	return fmt.Errorf("error reading stream: %w", context.DeadlineExceeded)
+}
+
+func TestAgentLoopStreamTimeoutEmitsNotice(t *testing.T) {
+	previous := config.LLMStreamTimeoutSeconds
+	config.LLMStreamTimeoutSeconds = 1
+	t.Cleanup(func() { config.LLMStreamTimeoutSeconds = previous })
+
+	a := NewAgent(&streamTimeoutProvider{})
+
+	result, err := a.RunEvents(context.Background(), RunConfig{
+		Model:            "test-model",
+		MaxIterations:    3,
+		WarningThreshold: 2,
+		ExcludedTools:    []string{},
+	}, nil, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+	}
+	if result.Final.Notice != provider.NoticeStreamTimeout {
+		t.Fatalf("final notice = %q, want %q", result.Final.Notice, provider.NoticeStreamTimeout)
+	}
+	finalText := provider.MessageText(result.Final)
+	if !strings.Contains(finalText, "Provider stream timed out after 1s") || !strings.Contains(finalText, "bot.stream_timeout_seconds") {
+		t.Fatalf("final text = %q", finalText)
+	}
+	if strings.Contains(finalText, "Agent error:") {
+		t.Fatalf("stream timeout leaked a generic agent error: %q", finalText)
+	}
+	if len(result.Transcript) == 0 || result.Transcript[len(result.Transcript)-1].Notice != provider.NoticeStreamTimeout {
+		t.Fatal("transcript did not keep the stream timeout notice marker")
+	}
+}
+
+type failingProvider struct {
+	scriptedProvider
+	err error
+}
+
+func (p *failingProvider) ChatStreamEvents(
+	_ context.Context,
+	_ string,
+	_ []provider.Message,
+	_ []map[string]interface{},
+	_ func(provider.StreamEvent) error,
+) error {
+	return p.err
+}
+
+func TestAgentLoopPlainCancelDuringStreamEmitsNotice(t *testing.T) {
+	prov := &stoppingProvider{started: make(chan struct{}), text: ""}
+	a := NewAgent(prov)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-prov.started
+		cancel()
+	}()
+
+	result, err := a.RunEvents(ctx, RunConfig{
+		Model:            "test-model",
+		MaxIterations:    3,
+		WarningThreshold: 2,
+		ExcludedTools:    []string{},
+	}, nil, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v, want context.Canceled", err)
+	}
+	if result.Final.Notice != provider.NoticeRunAborted {
+		t.Fatalf("final notice = %q, want %q", result.Final.Notice, provider.NoticeRunAborted)
+	}
+	if !strings.Contains(provider.MessageText(result.Final), "Request aborted") {
+		t.Fatalf("final text = %q", provider.MessageText(result.Final))
+	}
+}
+
+func TestAgentLoopProviderErrorEmitsNotice(t *testing.T) {
+	a := NewAgent(&failingProvider{err: errors.New("upstream 500")})
+
+	result, err := a.RunEvents(context.Background(), RunConfig{
+		Model:            "test-model",
+		MaxIterations:    3,
+		WarningThreshold: 2,
+		ExcludedTools:    []string{},
+	}, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "upstream 500") {
+		t.Fatalf("error = %v, want upstream failure", err)
+	}
+	if result.Final.Notice != provider.NoticeProviderError {
+		t.Fatalf("final notice = %q, want %q", result.Final.Notice, provider.NoticeProviderError)
+	}
+	if !strings.Contains(provider.MessageText(result.Final), "Agent error: upstream 500") {
+		t.Fatalf("final text = %q", provider.MessageText(result.Final))
+	}
+	if len(result.Transcript) == 0 || result.Transcript[len(result.Transcript)-1].Notice != provider.NoticeProviderError {
+		t.Fatal("transcript did not keep the provider error notice marker")
+	}
+}
+
+func TestAgentLoopOutputTruncationEmitsNotice(t *testing.T) {
+	prov := &scriptedProvider{turns: []provider.Message{{
+		Role:       "assistant",
+		Content:    "partial answer",
+		StopReason: provider.StopLength,
+	}}}
+
+	result, err := NewAgent(prov).RunEvents(context.Background(), RunConfig{
+		Model:            "test-model",
+		MaxIterations:    3,
+		WarningThreshold: 2,
+		ExcludedTools:    []string{},
+	}, nil, nil)
+	if err != nil {
+		t.Fatalf("RunEvents returned error: %v", err)
+	}
+	if result.StopReason != provider.StopLength {
+		t.Fatalf("stop reason = %q, want length", result.StopReason)
+	}
+	if result.Final.Notice != provider.NoticeOutputTruncated {
+		t.Fatalf("final notice = %q, want %q", result.Final.Notice, provider.NoticeOutputTruncated)
+	}
+	if !strings.Contains(provider.MessageText(result.Final), "output token limit") {
+		t.Fatalf("final text = %q", provider.MessageText(result.Final))
+	}
+	var sawPartial bool
+	for _, message := range result.Transcript {
+		if message.Role == "assistant" && provider.MessageText(message) == "partial answer" {
+			sawPartial = true
+		}
+	}
+	if !sawPartial {
+		t.Fatal("partial answer was lost when the output limit hit")
 	}
 }
 

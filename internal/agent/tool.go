@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -36,8 +37,8 @@ type ToolResult struct {
 	Attachments []channel.Attachment
 	// ExtraMessages are rich UI blocks emitted by the extra_messages tool.
 	ExtraMessages []provider.ExtraMessage
-	Usage       provider.Usage
-	DurationMs  int64
+	Usage         provider.Usage
+	DurationMs    int64
 }
 
 // Tool is the agent-facing tool contract. Existing tools are wrapped into
@@ -246,6 +247,35 @@ func errorToolResult(message string) ToolResult {
 	}
 }
 
+// interruptedToolResult explains why a tool stopped when its context ended. A
+// run-wide deadline is distinct from the tool's own timeout: the former ends
+// the whole agent, so its message must not read like a bash/tool failure.
+func interruptedToolResult(runCtx context.Context, cfg RunConfig, name string) ToolResult {
+	if err := runCtx.Err(); err != nil {
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			if cfg.RunTimeout > 0 {
+				return errorToolResult(fmt.Sprintf(
+					"Error: agent run timed out after %s (bot.run_timeout_seconds); tool %q did not complete. Task may be incomplete.",
+					cfg.RunTimeout, name,
+				))
+			}
+			return errorToolResult(fmt.Sprintf(
+				"Error: agent run timed out (bot.run_timeout_seconds); tool %q did not complete. Task may be incomplete.",
+				name,
+			))
+		case StoppedByClient(runCtx):
+			return errorToolResult(fmt.Sprintf("Error: run was stopped by the user; tool %q did not complete.", name))
+		default:
+			return errorToolResult(fmt.Sprintf("Error: agent run was canceled; tool %q did not complete.", name))
+		}
+	}
+	if cfg.ToolTimeout > 0 {
+		return errorToolResult(fmt.Sprintf("Error: tool %q timed out after %s (bot.tool_timeout_seconds).", name, cfg.ToolTimeout))
+	}
+	return errorToolResult(fmt.Sprintf("Error: tool %q was canceled.", name))
+}
+
 func looksLikeToolError(output string) bool {
 	trimmed := strings.TrimSpace(output)
 	if trimmed == "" {
@@ -340,7 +370,7 @@ func executeToolCalls(
 	parallel := true
 	for i, call := range calls {
 		if ctx.Err() != nil {
-			result := errorToolResult("Operation aborted")
+			result := interruptedToolResult(ctx, cfg, call.Name)
 			results[i] = result
 			safeEmit(AgentEvent{Type: EventToolExecutionStart, ToolCallID: call.ID, ToolName: call.Name, ToolArguments: string(call.Arguments)})
 			safeEmit(AgentEvent{Type: EventToolExecutionEnd, ToolCallID: call.ID, ToolName: call.Name, ToolResult: &result})
@@ -396,7 +426,7 @@ func executeToolCalls(
 	if !parallel {
 		for _, p := range prepared {
 			if ctx.Err() != nil {
-				results[p.index] = errorToolResult("Operation aborted")
+				results[p.index] = interruptedToolResult(ctx, cfg, p.call.Name)
 				continue
 			}
 			run(p)
@@ -479,7 +509,7 @@ func runPreparedToolCall(
 	select {
 	case result = <-resultCh:
 	case <-ctx.Done():
-		result = errorToolResult(fmt.Sprintf("Error: tool %q was canceled or timed out: %v", prepared.call.Name, ctx.Err()))
+		result = interruptedToolResult(parentCtx, cfg, prepared.call.Name)
 	}
 	finished.Store(true)
 	if cfg.AfterToolCall != nil {
@@ -488,10 +518,9 @@ func runPreparedToolCall(
 		}
 	}
 	if ctx.Err() != nil && !result.IsError {
-		result.IsError = true
-		if result.Content == nil {
-			result.Content = []provider.ContentItem{{Type: "text", Text: "Error: operation aborted"}}
-		}
+		duration := result.DurationMs
+		result = interruptedToolResult(parentCtx, cfg, prepared.call.Name)
+		result.DurationMs = duration
 	}
 	truncateToolResult(&result, cfg.MaxToolOutputBytes)
 	return result

@@ -372,8 +372,15 @@ func TestAgentLoopStopsAtMaxIterations(t *testing.T) {
 	if result.StopReason != provider.StopMaxIterations {
 		t.Fatalf("stop reason = %q, want max_iterations", result.StopReason)
 	}
-	if provider.MessageText(result.Final) != MaxIterationsMessage {
-		t.Fatalf("final text = %q", provider.MessageText(result.Final))
+	finalText := provider.MessageText(result.Final)
+	if !strings.Contains(finalText, "Maximum iterations reached") || !strings.Contains(finalText, "bot.max_iterations") {
+		t.Fatalf("final text = %q", finalText)
+	}
+	if result.Final.Notice != provider.NoticeMaxIterations {
+		t.Fatalf("final notice = %q, want %q", result.Final.Notice, provider.NoticeMaxIterations)
+	}
+	if len(result.Transcript) == 0 || result.Transcript[len(result.Transcript)-1].Notice != provider.NoticeMaxIterations {
+		t.Fatal("transcript did not keep the max-iterations notice marker")
 	}
 	if len(prov.requests) != 2 {
 		t.Fatalf("recorded requests = %d", len(prov.requests))
@@ -586,6 +593,69 @@ func TestAgentLoopToolTimeoutDoesNotHang(t *testing.T) {
 	}
 }
 
+func TestAgentLoopRunTimeoutDuringToolAddsNotice(t *testing.T) {
+	registerFakeTool(t, "test_run_timeout_tool", &fakeTool{
+		sleep:         300 * time.Millisecond,
+		ignoreContext: true,
+		run:           func(args string) string { return "late" },
+	})
+
+	prov := &scriptedProvider{turns: []provider.Message{
+		{
+			Role:      "assistant",
+			ToolCalls: []provider.ToolCall{toolCall("c1", "test_run_timeout_tool", `{"x":"1"}`)},
+		},
+		{Role: "assistant", Content: "never"},
+	}}
+	a := NewAgent(prov)
+
+	start := time.Now()
+	result, err := a.RunEvents(context.Background(), RunConfig{
+		Model:            "test-model",
+		MaxIterations:    3,
+		WarningThreshold: 2,
+		ExcludedTools:    []string{},
+		RunTimeout:       40 * time.Millisecond,
+		ToolTimeout:      time.Second,
+	}, nil, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 250*time.Millisecond {
+		t.Fatalf("agent waited past the run timeout: %v", elapsed)
+	}
+	if result.StopReason != provider.StopAborted {
+		t.Fatalf("stop reason = %q, want aborted", result.StopReason)
+	}
+	var sawToolTimeout, sawNotice bool
+	for _, message := range result.Transcript {
+		if message.Role == "tool" {
+			text := provider.MessageText(message)
+			if message.IsError && strings.Contains(text, "agent run timed out") && strings.Contains(text, "test_run_timeout_tool") {
+				sawToolTimeout = true
+			}
+		}
+		if message.Role == "assistant" && message.Notice == provider.NoticeRunTimeout {
+			sawNotice = true
+		}
+	}
+	if !sawToolTimeout {
+		t.Fatal("tool result did not attribute the stop to the run timeout")
+	}
+	if !sawNotice {
+		t.Fatal("transcript did not keep the run timeout notice marker")
+	}
+	if result.Final.Notice != provider.NoticeRunTimeout {
+		t.Fatalf("final notice = %q, want %q", result.Final.Notice, provider.NoticeRunTimeout)
+	}
+	if !strings.Contains(provider.MessageText(result.Final), "Agent run timed out after") {
+		t.Fatalf("final text = %q", provider.MessageText(result.Final))
+	}
+	if !strings.Contains(provider.MessageText(result.Final), "bot.run_timeout_seconds") {
+		t.Fatalf("final text does not name the timing setting: %q", provider.MessageText(result.Final))
+	}
+}
+
 func TestAgentLoopWarnsOnRepeatedToolCalls(t *testing.T) {
 	registerFakeTool(t, "test_repeat", &fakeTool{})
 
@@ -634,7 +704,7 @@ func TestRunEventsReportsProviderRetries(t *testing.T) {
 	}
 
 	var retries []AgentEvent
-	_, err := NewAgent(prov).RunEvents(
+	result, err := NewAgent(prov).RunEvents(
 		context.Background(),
 		RunConfig{Model: "test-model", MaxIterations: 1},
 		[]provider.Message{{Role: "user", Content: "hi"}},
@@ -662,6 +732,9 @@ func TestRunEventsReportsProviderRetries(t *testing.T) {
 			t.Fatalf("retry step = %d, want 1", retry.StepIndex)
 		}
 	}
+	if len(result.Final.Retries) != 2 || result.Final.Retries[0] != 2 || result.Final.Retries[1] != 3 {
+		t.Fatalf("persisted retries = %v, want [2 3]", result.Final.Retries)
+	}
 }
 
 func TestRunEventsReportsCompaction(t *testing.T) {
@@ -671,7 +744,7 @@ func TestRunEventsReportsCompaction(t *testing.T) {
 	}}
 
 	var compactions []AgentEvent
-	_, err := NewAgent(prov).RunEvents(
+	result, err := NewAgent(prov).RunEvents(
 		context.Background(),
 		RunConfig{Model: "test-model", MaxIterations: 1, ContextMaxTokens: 100},
 		[]provider.Message{
@@ -699,6 +772,13 @@ func TestRunEventsReportsCompaction(t *testing.T) {
 	}
 	if stats.Budget != 100 {
 		t.Fatalf("budget = %d", stats.Budget)
+	}
+	if result.Final.Compaction == nil {
+		t.Fatal("compaction stats were not persisted on the assistant message")
+	}
+	persisted := result.Final.Compaction
+	if persisted.TokensBefore != stats.TokensBefore || persisted.TokensAfter != stats.TokensAfter || persisted.DroppedMessages != stats.DroppedMessages {
+		t.Fatalf("persisted compaction = %+v, want %+v", persisted, stats)
 	}
 }
 

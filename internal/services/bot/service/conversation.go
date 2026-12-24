@@ -305,6 +305,14 @@ func (r *BotServiceImpl) runConversation(
 			if event.ThinkingDelta != "" {
 				onChunk(channel.StreamChunk{Kind: "thought", Thought: event.ThinkingDelta})
 			}
+		case agent.EventMessageEnd:
+			if event.Message != nil && event.Message.Notice != "" {
+				onChunk(channel.StreamChunk{
+					Kind:   "notice",
+					Text:   provider.MessageText(*event.Message),
+					Notice: event.Message.Notice,
+				})
+			}
 		case agent.EventToolExecutionStart:
 			onChunk(channel.StreamChunk{
 				Kind:          "tool",
@@ -478,7 +486,11 @@ func (r *BotServiceImpl) runConversation(
 		if errors.Is(runErr, context.DeadlineExceeded) {
 			// The terminal message explains the timeout; keep the partial
 			// timeline and transcript instead of turning it into an error UI.
-			log.Printf("Agent run timed out: %v", runErr)
+			if result.Final.Notice == provider.NoticeStreamTimeout {
+				log.Printf("Agent provider stream timed out: %v", runErr)
+			} else {
+				log.Printf("Agent run timed out: %v", runErr)
+			}
 			return out, nil
 		}
 		// Provider errors are already surfaced in finalText; keep the partial

@@ -435,6 +435,10 @@ export class ChatRun {
 			case 'retry':
 				this.push({ kind: 'retry', attempt: data?.attempt });
 				break;
+			case 'notice':
+				this.finishThoughts();
+				this.push({ kind: 'notice', text: data?.text ?? '', notice: data?.notice });
+				break;
 			case 'compaction':
 				this.push({
 					kind: 'compaction',
@@ -499,19 +503,23 @@ export class ChatRun {
 					// and extra_messages ride on the same answer so history renders them too.
 					const turnStart = this.lastUserIndex();
 					let lastText = -1;
+					let lastNotice = -1;
 					for (let i = this.items.length - 1; i > turnStart; i -= 1) {
-						if (this.items[i].kind === 'text') {
-							lastText = i;
-							break;
-						}
+						const kind = this.items[i].kind;
+						if (lastText < 0 && kind === 'text') lastText = i;
+						if (lastNotice < 0 && kind === 'notice') lastNotice = i;
+						if (lastText >= 0 && lastNotice >= 0) break;
 					}
-					if (lastText >= 0) {
+					// A terminal notice already renders the final message; update it in
+					// place instead of adding or overwriting an answer text row.
+					const target = lastNotice > lastText ? lastNotice : lastText;
+					if (target >= 0) {
 						const mergedExtra =
 							doneExtraMessages.length > 0
-								? mergeExtraMessages(this.items[lastText].extraMessages, doneExtraMessages)
-								: this.items[lastText].extraMessages;
-						this.items[lastText] = {
-							...this.items[lastText],
+								? mergeExtraMessages(this.items[target].extraMessages, doneExtraMessages)
+								: this.items[target].extraMessages;
+						this.items[target] = {
+							...this.items[target],
 							...(data?.text ? { text: data.text } : {}),
 							attachments: doneAttachments,
 							...(mergedExtra && mergedExtra.length > 0 ? { extraMessages: mergedExtra } : {}),
@@ -525,7 +533,7 @@ export class ChatRun {
 							this.items = this.items.filter(
 								(item, idx) =>
 									idx <= turnStart ||
-									idx === lastText ||
+									idx === target ||
 									!(item.kind === 'text' && !item.text && (item.extraMessages?.length ?? 0) > 0)
 							);
 						}

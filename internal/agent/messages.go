@@ -28,6 +28,11 @@ func CloneMessages(messages []provider.Message) []provider.Message {
 			created := *msg.CreatedAt
 			msg.CreatedAt = &created
 		}
+		if msg.Compaction != nil {
+			compaction := *msg.Compaction
+			msg.Compaction = &compaction
+		}
+		msg.Retries = append([]int(nil), msg.Retries...)
 		if msg.ToolCalls != nil {
 			msg.ToolCalls = append([]provider.ToolCall{}, msg.ToolCalls...)
 			for j := range msg.ToolCalls {

@@ -12406,6 +12406,10 @@ const docTemplatecontrolplane = `{
                 "name": {
                     "type": "string"
                 },
+                "notice": {
+                    "description": "Notice is set on a terminal warning row, such as run_timeout.",
+                    "type": "string"
+                },
                 "result": {
                     "type": "string"
                 },
@@ -15045,6 +15049,20 @@ const docTemplatecontrolplane = `{
                 }
             }
         },
+        "provider.ContextCompaction": {
+            "type": "object",
+            "properties": {
+                "dropped_messages": {
+                    "type": "integer"
+                },
+                "tokens_after": {
+                    "type": "integer"
+                },
+                "tokens_before": {
+                    "type": "integer"
+                }
+            }
+        },
         "provider.ExtraBlock": {
             "type": "object",
             "properties": {
@@ -15157,6 +15175,14 @@ const docTemplatecontrolplane = `{
                         "$ref": "#/definitions/provider.MessageAttachment"
                     }
                 },
+                "compaction": {
+                    "description": "Compaction records the transcript trim that happened before the request\nthat produced this assistant message, so the timeline can rebuild the\ncompaction row after a reload.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/provider.ContextCompaction"
+                        }
+                    ]
+                },
                 "content": {},
                 "created_at": {
                     "description": "CreatedAt is when the message entered the transcript, stored in UTC. A nil\ntimestamp means the message predates per-message times.",
@@ -15206,6 +15232,10 @@ const docTemplatecontrolplane = `{
                 "name": {
                     "type": "string"
                 },
+                "notice": {
+                    "description": "Notice marks a terminal message that should render as an explicit warning\nrather than a normal answer. It is presentation metadata, persisted with\nthe transcript and never sent to providers.",
+                    "type": "string"
+                },
                 "observation": {
                     "type": "string"
                 },
@@ -15217,6 +15247,13 @@ const docTemplatecontrolplane = `{
                         "items": {
                             "type": "integer"
                         }
+                    }
+                },
+                "retries": {
+                    "description": "Retries lists provider retry attempts for the request that produced this\nassistant message, so retry rows survive a reload.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
                     }
                 },
                 "role": {

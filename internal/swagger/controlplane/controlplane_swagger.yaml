@@ -20,6 +20,9 @@ definitions:
         type: string
       name:
         type: string
+      notice:
+        description: Notice is set on a terminal warning row, such as run_timeout.
+        type: string
       result:
         type: string
       subagent:
@@ -1829,6 +1832,15 @@ definitions:
       trigger:
         type: string
     type: object
+  provider.ContextCompaction:
+    properties:
+      dropped_messages:
+        type: integer
+      tokens_after:
+        type: integer
+      tokens_before:
+        type: integer
+    type: object
   provider.ExtraBlock:
     properties:
       data:
@@ -1909,6 +1921,13 @@ definitions:
         items:
           $ref: '#/definitions/provider.MessageAttachment'
         type: array
+      compaction:
+        allOf:
+        - $ref: '#/definitions/provider.ContextCompaction'
+        description: |-
+          Compaction records the transcript trim that happened before the request
+          that produced this assistant message, so the timeline can rebuild the
+          compaction row after a reload.
       content: {}
       created_at:
         description: |-
@@ -1957,6 +1976,12 @@ definitions:
         type: boolean
       name:
         type: string
+      notice:
+        description: |-
+          Notice marks a terminal message that should render as an explicit warning
+          rather than a normal answer. It is presentation metadata, persisted with
+          the transcript and never sent to providers.
+        type: string
       observation:
         type: string
       provider_metadata:
@@ -1969,6 +1994,13 @@ definitions:
           Preserve it when persisting or copying assistant turns. Other providers
           deliberately do not serialize this field onto their wire requests.
         type: object
+      retries:
+        description: |-
+          Retries lists provider retry attempts for the request that produced this
+          assistant message, so retry rows survive a reload.
+        items:
+          type: integer
+        type: array
       role:
         type: string
       sender_id:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -434,7 +435,23 @@ func (a *turnAccumulator) flushAssistantTurnLocked(stopReason provider.StopReaso
 		msg.IsError = true
 		msg.ErrorMessage = runErr.Error()
 		if strings.TrimSpace(provider.MessageText(msg)) == "" {
-			msg.Content = "⚠️ Agent error: " + runErr.Error()
+			switch {
+			case errors.Is(runErr, context.DeadlineExceeded) || errors.Is(a.ctx.Err(), context.DeadlineExceeded):
+				text := "⚠️ Agent run timed out (bot.run_timeout_seconds). Task may be incomplete."
+				if a.cfg.RunTimeout > 0 {
+					text = fmt.Sprintf("⚠️ Agent run timed out after %s (bot.run_timeout_seconds). Task may be incomplete.", a.cfg.RunTimeout)
+				}
+				msg.Content = text
+				msg.Notice = provider.NoticeRunTimeout
+				msg.IsError = false
+			case errors.Is(runErr, context.Canceled):
+				msg.Content = "⚠️ Request aborted."
+				msg.Notice = provider.NoticeRunAborted
+				msg.IsError = false
+			default:
+				msg.Content = "⚠️ Agent error: " + runErr.Error()
+				msg.Notice = provider.NoticeProviderError
+			}
 		}
 	}
 	a.ensureMessageStartedLocked()

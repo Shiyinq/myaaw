@@ -22,7 +22,7 @@ import (
 )
 
 // MaxIterationsMessage is returned when the loop hits its safety cap.
-const MaxIterationsMessage = "⚠️ Maximum iterations reached. Task may be incomplete."
+const MaxIterationsMessage = "⚠️ Maximum iterations reached (bot.max_iterations). Task may be incomplete."
 
 var (
 	userIDPattern  = regexp.MustCompile(`User ID:\s*(\d+)`)
@@ -139,11 +139,7 @@ func (a *Agent) RunEvents(
 				runErr = err
 				break
 			}
-			text := "⚠️ Request aborted."
-			if errors.Is(err, context.DeadlineExceeded) {
-				text = fmt.Sprintf("⚠️ Agent run timed out after %s. Task may be incomplete.", cfg.RunTimeout)
-			}
-			final = terminalMessage(text, provider.StopAborted, err)
+			final = terminalAbortMessage(cfg, err)
 			transcript = append(transcript, final)
 			newMessages = append(newMessages, final)
 			emitAssistantMessage(emit, final)
@@ -153,7 +149,7 @@ func (a *Agent) RunEvents(
 		}
 
 		if cfg.MaxIterations > 0 && iteration >= cfg.MaxIterations {
-			final = terminalMessage(MaxIterationsMessage, provider.StopMaxIterations, nil)
+			final = maxIterationsAbortMessage(cfg.MaxIterations)
 			transcript = append(transcript, final)
 			newMessages = append(newMessages, final)
 			emitAssistantMessage(emit, final)
@@ -186,10 +182,16 @@ func (a *Agent) RunEvents(
 		}
 		requestMessages = SanitizeImageDataURLs(requestMessages)
 		requestMessages = EvictTranscriptImages(requestMessages, cfg.MaxImageCount, cfg.MaxImageBytes)
+		var requestCompaction *provider.ContextCompaction
 		if cfg.ContextMaxTokens > 0 {
 			var compactStats CompactStats
 			requestMessages, compactStats = CompactTranscriptWithStats(requestMessages, cfg.ContextMaxTokens)
 			if compactStats.Changed {
+				requestCompaction = &provider.ContextCompaction{
+					TokensBefore:    compactStats.TokensBefore,
+					TokensAfter:     compactStats.TokensAfter,
+					DroppedMessages: compactStats.DroppedMessages,
+				}
 				_ = emit(AgentEvent{Type: EventContextCompacted, Compact: compactStats})
 			}
 		}
@@ -214,6 +216,7 @@ func (a *Agent) RunEvents(
 			messageStarted  bool
 			sawTextDelta    bool
 			sawThoughtDelta bool
+			retryAttempts   []int
 		)
 
 		startMessage := func() {
@@ -244,6 +247,7 @@ func (a *Agent) RunEvents(
 				streamedThought.WriteString(event.Thought)
 				return emit(AgentEvent{Type: EventMessageUpdate, ThinkingDelta: event.Thought})
 			case provider.StreamAttempt:
+				retryAttempts = append(retryAttempts, event.Attempt)
 				return emit(AgentEvent{
 					Type:    EventLLMRetry,
 					Attempt: event.Attempt,
@@ -306,20 +310,39 @@ func (a *Agent) RunEvents(
 		}
 		addUsage(&usage, turnTokens)
 
+		var terminalMarker *provider.Message
 		if streamErr != nil {
-			if StoppedByClient(ctx) {
+			switch {
+			case StoppedByClient(ctx):
 				// A user stop keeps the partial answer as normal text, so a
 				// refreshed transcript does not look like a failure.
 				final.IsError = false
 				final.ErrorMessage = ""
-			} else {
-				final.IsError = true
-				final.ErrorMessage = streamErr.Error()
-				if provider.MessageText(final) == "" {
-					final.Content = "⚠️ Agent error: " + streamErr.Error()
-					final.ProviderMetadata = nil
-				}
+			case ctx.Err() != nil:
+				// Client stops were handled above; this is a run deadline or a
+				// non-client cancellation while the provider was responding.
+				streamStop = provider.StopAborted
+				marker := terminalAbortMessage(cfg, ctx.Err())
+				applyTerminalNotice(&final, marker, &terminalMarker)
+				final.StopReason = streamStop
+			case errors.Is(streamErr, context.DeadlineExceeded):
+				// The per-request stream deadline (bot.stream_timeout_seconds)
+				// expired while the run itself still had time left.
+				streamStop = provider.StopAborted
+				marker := streamTimeoutAbortMessage(streamErr)
+				applyTerminalNotice(&final, marker, &terminalMarker)
+				final.StopReason = streamStop
+			default:
+				marker := providerErrorNotice(streamErr)
+				applyTerminalNotice(&final, marker, &terminalMarker)
 			}
+		}
+
+		if requestCompaction != nil {
+			final.Compaction = requestCompaction
+		}
+		if len(retryAttempts) > 0 {
+			final.Retries = append([]int(nil), retryAttempts...)
 		}
 
 		// Normalize tool call IDs before the message enters the transcript.
@@ -337,7 +360,7 @@ func (a *Agent) RunEvents(
 			startMessage()
 			_ = emit(AgentEvent{Type: EventMessageUpdate, ThinkingDelta: final.Thought})
 		}
-		if text := provider.MessageText(final); text != "" && !sawTextDelta {
+		if text := provider.MessageText(final); text != "" && !sawTextDelta && final.Notice == "" {
 			startMessage()
 			_ = emit(AgentEvent{Type: EventMessageUpdate, Delta: text})
 		}
@@ -350,6 +373,12 @@ func (a *Agent) RunEvents(
 		if streamStop == provider.StopError || streamStop == provider.StopAborted {
 			stopReason = streamStop
 			runErr = streamErr
+			if terminalMarker != nil {
+				transcript = append(transcript, *terminalMarker)
+				newMessages = append(newMessages, *terminalMarker)
+				emitAssistantMessage(emit, *terminalMarker)
+				final = *terminalMarker
+			}
 			_ = emit(AgentEvent{Type: EventStepEnd, Message: &final})
 			break
 		}
@@ -357,6 +386,11 @@ func (a *Agent) RunEvents(
 		if streamStop == provider.StopLength {
 			stopReason = provider.StopLength
 			if len(final.ToolCalls) == 0 {
+				marker := outputTruncatedNotice()
+				transcript = append(transcript, marker)
+				newMessages = append(newMessages, marker)
+				emitAssistantMessage(emit, marker)
+				final = marker
 				_ = emit(AgentEvent{Type: EventStepEnd, Message: &final})
 				break
 			}
@@ -462,9 +496,17 @@ func (a *Agent) RunEvents(
 		_ = emit(AgentEvent{Type: EventStepEnd, Message: &final, ToolResult: nil, Trace: trace})
 		checkpoint()
 
-		if ctx.Err() != nil {
+		if err := ctx.Err(); err != nil {
 			stopReason = provider.StopAborted
-			runErr = ctx.Err()
+			runErr = err
+			if !StoppedByClient(ctx) {
+				// Surface the reason even when the deadline landed while a tool was
+				// running, and persist it so a reopened chat still explains the stop.
+				final = terminalAbortMessage(cfg, err)
+				transcript = append(transcript, final)
+				newMessages = append(newMessages, final)
+				emitAssistantMessage(emit, final)
+			}
 			break
 		}
 		if terminate || decision == StepEnd {
@@ -526,6 +568,74 @@ func safeCheckpoint(ctx context.Context, hook func(context.Context, []provider.M
 		}
 	}()
 	hook(ctx, transcript)
+}
+
+// maxIterationsAbortMessage builds the visible marker appended when the loop
+// hits its iteration cap.
+func maxIterationsAbortMessage(limit int) provider.Message {
+	text := MaxIterationsMessage
+	if limit > 0 {
+		text = fmt.Sprintf("⚠️ Maximum iterations reached after %d (bot.max_iterations). Task may be incomplete.", limit)
+	}
+	message := terminalMessage(text, provider.StopMaxIterations, nil)
+	message.Notice = provider.NoticeMaxIterations
+	return message
+}
+
+// applyTerminalNotice replaces an empty final with the marker or queues the
+// marker after a partial answer so the reason stays visible without discarding
+// what the model already produced.
+func applyTerminalNotice(final *provider.Message, marker provider.Message, markerOut **provider.Message) {
+	if provider.MessageText(*final) == "" {
+		marker.Thought = final.Thought
+		*final = marker
+		return
+	}
+	final.IsError = false
+	final.ErrorMessage = ""
+	*markerOut = &marker
+}
+
+func providerErrorNotice(err error) provider.Message {
+	message := terminalMessage("⚠️ Agent error: "+err.Error(), provider.StopError, err)
+	message.Notice = provider.NoticeProviderError
+	return message
+}
+
+func outputTruncatedNotice() provider.Message {
+	message := terminalMessage("⚠️ Response reached the output token limit; the answer may be incomplete.", provider.StopLength, nil)
+	message.Notice = provider.NoticeOutputTruncated
+	return message
+}
+
+// streamTimeoutAbortMessage builds the visible marker for a per-request
+// provider stream timeout, which is separate from the whole-run deadline.
+func streamTimeoutAbortMessage(err error) provider.Message {
+	seconds := config.LLMStreamTimeoutSeconds
+	if seconds <= 0 {
+		seconds = 180
+	}
+	text := fmt.Sprintf(
+		"⚠️ Provider stream timed out after %s (bot.stream_timeout_seconds). Task may be incomplete.",
+		time.Duration(seconds)*time.Second,
+	)
+	message := terminalMessage(text, provider.StopAborted, err)
+	message.Notice = provider.NoticeStreamTimeout
+	return message
+}
+
+// terminalAbortMessage builds the visible marker appended when a run ends
+// because of cancellation or its deadline. Client stops skip this marker.
+func terminalAbortMessage(cfg RunConfig, err error) provider.Message {
+	text := "⚠️ Request aborted."
+	notice := provider.NoticeRunAborted
+	if errors.Is(err, context.DeadlineExceeded) {
+		text = fmt.Sprintf("⚠️ Agent run timed out after %s (bot.run_timeout_seconds). Task may be incomplete.", cfg.RunTimeout)
+		notice = provider.NoticeRunTimeout
+	}
+	message := terminalMessage(text, provider.StopAborted, err)
+	message.Notice = notice
+	return message
 }
 
 func terminalMessage(text string, reason provider.StopReason, err error) provider.Message {

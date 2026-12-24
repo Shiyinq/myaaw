@@ -27,6 +27,18 @@ const (
 	StopAborted       StopReason = "aborted"
 )
 
+// Persisted presentation markers on terminal assistant messages. Channels use
+// them to render an explicit notice row instead of treating the message as an
+// ordinary answer; providers ignore them.
+const (
+	NoticeRunTimeout      = "run_timeout"
+	NoticeStreamTimeout   = "stream_timeout"
+	NoticeRunAborted      = "run_aborted"
+	NoticeMaxIterations   = "max_iterations"
+	NoticeOutputTruncated = "output_truncated"
+	NoticeProviderError   = "provider_error"
+)
+
 type Message struct {
 	Role    string      `json:"role" bson:"role"`
 	Name    string      `json:"name,omitempty" bson:"name,omitempty"`
@@ -77,14 +89,32 @@ type Message struct {
 	// Token Usage
 	Usage Usage `json:"usage,omitempty" bson:"usage,omitempty"`
 	// Transcript metadata (agent loop v2)
-	IsError      bool       `json:"is_error,omitempty" bson:"is_error,omitempty"`
-	ErrorMessage string     `json:"error_message,omitempty" bson:"error_message,omitempty"`
-	DurationMs   int64      `json:"duration_ms,omitempty" bson:"duration_ms,omitempty"`
-	StopReason   StopReason `json:"stop_reason,omitempty" bson:"stop_reason,omitempty"`
-	Version      int        `json:"v,omitempty" bson:"v,omitempty"`
+	IsError      bool   `json:"is_error,omitempty" bson:"is_error,omitempty"`
+	ErrorMessage string `json:"error_message,omitempty" bson:"error_message,omitempty"`
+	// Notice marks a terminal message that should render as an explicit warning
+	// rather than a normal answer. It is presentation metadata, persisted with
+	// the transcript and never sent to providers.
+	Notice string `json:"notice,omitempty" bson:"notice,omitempty"`
+	// Compaction records the transcript trim that happened before the request
+	// that produced this assistant message, so the timeline can rebuild the
+	// compaction row after a reload.
+	Compaction *ContextCompaction `json:"compaction,omitempty" bson:"compaction,omitempty"`
+	// Retries lists provider retry attempts for the request that produced this
+	// assistant message, so retry rows survive a reload.
+	Retries    []int      `json:"retries,omitempty" bson:"retries,omitempty"`
+	DurationMs int64      `json:"duration_ms,omitempty" bson:"duration_ms,omitempty"`
+	StopReason StopReason `json:"stop_reason,omitempty" bson:"stop_reason,omitempty"`
+	Version    int        `json:"v,omitempty" bson:"v,omitempty"`
 	// CreatedAt is when the message entered the transcript, stored in UTC. A nil
 	// timestamp means the message predates per-message times.
 	CreatedAt *time.Time `json:"created_at,omitempty" bson:"created_at,omitempty"`
+}
+
+// ContextCompaction describes one transcript trim applied before a request.
+type ContextCompaction struct {
+	TokensBefore    int `json:"tokens_before"`
+	TokensAfter     int `json:"tokens_after"`
+	DroppedMessages int `json:"dropped_messages,omitempty"`
 }
 
 // FileChange is one file an agent turn created, edited, or removed. It is

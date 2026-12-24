@@ -358,9 +358,10 @@ Response:
 ```
 
 - `text` is the authoritative final answer.
-- `timeline` is the ordered thought/tool/text sequence; the last `text` item equals `text`.
+- `timeline` is the ordered thought/tool/retry/compaction/text/notice sequence; the last `text` item equals `text` (or, when the run ends with a terminal warning marker, `text` equals that `notice` item's text).
 - `tool_result` results are attached to their `tool` item.
-- A retried request adds a `{"kind":"retry","attempt":2}` item; a trimmed transcript adds `{"kind":"compaction","tokens_before","tokens_after","dropped_messages"}`.
+- A retried request adds a `{"kind":"retry","attempt":2}` item; a trimmed transcript adds `{"kind":"compaction","tokens_before","tokens_after","dropped_messages"}`. Both are also persisted as `retries` and `compaction` metadata on the assistant message produced by that request, so they are rebuilt after a reload.
+- A terminal marker adds `{"kind":"notice","text":"...","notice":"run_timeout"|"stream_timeout"|"run_aborted"|"max_iterations"|"output_truncated"|"provider_error"}`. The marker is persisted on the assistant message in the transcript (`notice` field) and survives a reload. `provider_error` carries the provider/stream failure text; the others are guardrail warnings.
 - `run_id` is the recorded trace; `GET /agents/:name/observability/runs/:id` reads it. It is absent when observability is disabled, and the streaming `done` event carries the same field.
 
 ### Streaming (SSE)
@@ -382,10 +383,11 @@ curl -N -X POST http://localhost:16369/agents/myfriend/chat/stream \
 | `chunk` | `{"text":"..."}` (answer delta) |
 | `tool` | `{"id","name","arguments"}` |
 | `tool_result` | `{"id","name","result","is_error"}` |
-| `retry` | `{"attempt":2}` — a provider request was retried |
+| `notice` | `{"text":"...","notice":"run_timeout"|"stream_timeout"|"run_aborted"|"max_iterations"|"output_truncated"|"provider_error"}` — terminal marker; persisted on the assistant transcript message |
+| `retry` | `{"attempt":2}` — a provider request was retried; persisted as `retries` on the assistant message |
 | `approval_required` | `{"approval_id","tool_name","action","args_summary","subagent"?}` — a gated tool is waiting; `subagent` names the child task when relevant |
 | `approval_resolved` | `{"approval_id","decision","reason"}` |
-| `compaction` | `{"tokens_before","tokens_after","dropped_messages"}` — the transcript was trimmed |
+| `compaction` | `{"tokens_before","tokens_after","dropped_messages"}` — the transcript was trimmed; persisted as `compaction` on the assistant message |
 | `context` | `{"tokens","window","system_tokens","tool_tokens","message_tokens"}` — the newest request against the model's context window |
 | `done` | `{"ok":true,"text","conversation_id"?,"run_id"?,"usage"?,"attachments"?,"stopped"?}` |
 | `error` | `{"error":"..."}` followed by `done {"ok":false}` |
@@ -999,6 +1001,25 @@ curl -X PATCH http://localhost:16369/agents/myfriend/config \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"bot":{"type":"public","max_iterations":50},"heartbeat":{"active":false}}'
 ```
+
+Bot tuning fields:
+
+| Field | Default | Meaning / validation |
+|---|---:|---|
+| `max_iterations` | `100` | Agent loop safety cap. Values `< 1` fall back to `100` when the agent loads its config. |
+| `warning_iterations` | `90` | Starts injecting the step-remaining warning into the prompt from this iteration. **Must be lower than `max_iterations`**: `PATCH /config` returns `400 {"error":"invalid config"}` when `warning_iterations >= max_iterations`. On config load, values `< 1` or `>= max_iterations` fall back to `max_iterations - 10` (minimum `1`). In practice `max_iterations` needs to be at least `2`. |
+| `context_max_tokens` | `64000` | Compaction budget before a request; `< 0` → `0` and `0` disables. |
+| `max_tool_output_bytes` | `32768` | Tool output truncation cap; `<= 0` falls back to `32768`. |
+| `repeat_tool_call_limit` | `3` | Warns the model after this many identical tool calls; `< 0` → `0` and `0` disables. |
+| `tool_timeout_seconds` | `300` | Per-tool deadline; `< 0` → `0` and `0` disables the outer tool deadline. |
+| `run_timeout_seconds` | `900` | Whole-run deadline; `<= 0` falls back to `900`. When it expires, the tool result and `notice` marker name this setting. |
+| `stream_timeout_seconds` | `180` | One provider request/stream; `<= 0` falls back to `180`. When it expires, the `stream_timeout` notice names this setting. |
+| `request_retries` | `1` | Additional provider request retries; `< 0` → `0`. |
+| `queue_workers` | `4` | Concurrent inbound chats, clamped to `1–16`; requires `POST /agents/:name/server/restart`. |
+| `blocked_tools` | `[]` | Tool names denied by policy. |
+| `stream` | `true` | Webhook channels and one-shot CLI only; dashboard chat always streams. |
+| `watermark` | `false` | Final-answer watermark. |
+| `computer_use.enabled` | `false` | Registers the desktop `computer` tool. |
 
 ### Runtime settings
 

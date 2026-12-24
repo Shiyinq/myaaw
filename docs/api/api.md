@@ -117,7 +117,7 @@ curl -X POST http://localhost:26369/api/chat \
 |---|---|
 | `text` | authoritative final answer from the agent loop |
 | `conversation_id` | conversation used for this run; pass it to continue the session |
-| `timeline` | ordered steps: `thought`, `tool`, `text` |
+| `timeline` | ordered steps: `thought`, `tool`, `retry`, `compaction`, `text`, `notice` |
 | `usage` | token usage; omitted when `total_tokens` is 0 |
 | `attachments` | files produced by the run; each carries a virtual `path` the client fetches through `/fs/raw`, plus `kind` and `size`; omitted when empty |
 
@@ -132,8 +132,11 @@ token, and CORS rules that apply when a client fetches these files.
 | `text` | `text` | assistant text, merged into one item; the last one is the final answer |
 | `tool` | `id`, `name`, `arguments`, `result`, `is_error` | tool call; the result is attached to the same item |
 | `tool_result` | `id`, `name`, `result`, `is_error` | only used when a result arrives without a matching tool item |
+| `retry` | `attempt` | provider retry marker; persisted as `retries` on the assistant message produced by that request |
+| `compaction` | `tokens_before`, `tokens_after`, `dropped_messages` | transcript trimmed before this request; persisted as `compaction` on the assistant message produced by that request |
+| `notice` | `text`, `notice` | terminal marker: `run_timeout`, `stream_timeout`, `run_aborted`, `max_iterations`, `output_truncated`, or `provider_error`; persisted on the assistant transcript message |
 
-`text` always equals the last `kind: "text"` item because the timeline is finalized with the authoritative answer. If the run stops without normal output (for example, maximum iterations), that fallback message is what `text` contains.
+`text` equals the last `kind: "text"` item because the timeline is finalized with the authoritative answer. If the run ends with a terminal warning (`notice`), `text` equals that notice item's text instead of adding another `text` item.
 
 ## 5. Streaming: `POST /api/chat/stream`
 
@@ -163,10 +166,11 @@ data: <json>
 | `chunk` | `{"text": "..."}` | answer text delta |
 | `tool` | `{"id","name","arguments"}` | tool execution started |
 | `tool_result` | `{"id","name","result","is_error"}` | tool execution finished |
+| `notice` | `{"text":"...","notice":"run_timeout"}` | terminal marker (`run_timeout`, `stream_timeout`, `run_aborted`, `max_iterations`, `output_truncated`, or `provider_error`); persisted in the transcript as `notice` on the assistant message |
 | `approval_required` | `{"approval_id","tool_name","action","args_summary","args","subagent"?}` — a gated tool is waiting; `args` is the full JSON and `subagent` names the child task when relevant |
 | `approval_resolved` | `{"approval_id","decision","reason"}` | the decision was applied (or the request timed out) |
-| `retry` | `{"attempt":2}` | the provider request was retried |
-| `compaction` | `{"tokens_before","tokens_after","dropped_messages"}` | the transcript was trimmed before this request |
+| `retry` | `{"attempt":2}` | the provider request was retried; persisted as `retries` on the assistant message |
+| `compaction` | `{"tokens_before","tokens_after","dropped_messages"}` | the transcript was trimmed before this request; persisted as `compaction` on the assistant message |
 | `context` | `{"tokens","window","system_tokens","tool_tokens","message_tokens"}` | the newest request against the model's context window; emitted at each model request |
 | `done` | `{"ok":true,"text":"...","conversation_id":"...","run_id":"...","usage":{...},"attachments":[{...}],"stopped":true}` | run finished; `conversation_id`, `run_id`, `usage`, `attachments`, and `stopped` are optional |
 | `error` | `{"error":"..."}` | run failed; followed by `done` with `ok:false` |

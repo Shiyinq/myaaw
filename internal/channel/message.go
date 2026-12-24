@@ -158,8 +158,8 @@ type ContextUsage struct {
 
 type StreamChunk struct {
 	// Kind distinguishes progress events: "step", "text", "thought", "tool",
-	// "tool_result", "trace", "usage", "conversation", or "attachment".
-	// Empty means plain text for backwards compatibility.
+	// "tool_result", "notice", "trace", "usage", "conversation", or
+	// "attachment". Empty means plain text for backwards compatibility.
 	Kind string
 	// StepIndex is the 1-based loop iteration for Kind "step".
 	StepIndex      int
@@ -200,6 +200,9 @@ type StreamChunk struct {
 	DroppedMessages int
 	// Context is set on Kind "context".
 	Context *ContextUsage
+	// Notice is set on Kind "notice" (for example provider.NoticeRunTimeout)
+	// so surfaces can render an explicit warning row.
+	Notice string
 }
 
 type QueueEnvelope struct {

@@ -95,9 +95,9 @@ type discordTimeline struct {
 	current *discordTimelineItem
 	tools   map[string]*discordTimelineItem
 
-	finalText   string
-	finalTrace  []provider.ReactStep
-	finalUsage  provider.Usage
+	finalText      string
+	finalTrace     []provider.ReactStep
+	finalUsage     provider.Usage
 	finalSent      bool
 	conversationID string
 	attachments    []channel.Attachment
@@ -163,8 +163,9 @@ func (tl *discordTimeline) handleChunk(chunk channel.StreamChunk) {
 		tl.attachments = append(tl.attachments, chunk.Attachments...)
 	case "extra_messages":
 		tl.extraMessages = append(tl.extraMessages, chunk.ExtraMessages...)
-	case "trace", "usage":
-		// Tool lifecycle events already carry the descriptive data.
+	case "trace", "usage", "notice":
+		// Tool lifecycle events already carry the descriptive data; terminal
+		// notices are represented by the final text on this surface.
 	default:
 		if chunk.Thought != "" {
 			tl.appendText("thinking", chunk.Thought)

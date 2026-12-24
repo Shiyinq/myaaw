@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -560,6 +561,27 @@ func TestCodexAndPiMCPBridgeWiring(t *testing.T) {
 	}
 	if strings.Contains(string(raw2), `"myaaw"`) || !strings.Contains(string(raw2), `"user_srv"`) {
 		t.Fatalf("expected myaaw removed and user_srv kept, got: %s", string(raw2))
+	}
+}
+
+func TestTurnAccumulatorTimeoutNotice(t *testing.T) {
+	acc := newTurnAccumulator(context.Background(), agent.RunConfig{RunTimeout: 3 * time.Second}, []provider.Message{
+		{Role: "user", Content: "hi"},
+	}, nil)
+
+	res, err := acc.Finish(provider.StopAborted, context.DeadlineExceeded)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Finish error = %v, want DeadlineExceeded", err)
+	}
+	if res.Final.Notice != provider.NoticeRunTimeout {
+		t.Fatalf("final notice = %q, want %q", res.Final.Notice, provider.NoticeRunTimeout)
+	}
+	finalText := provider.MessageText(res.Final)
+	if !strings.Contains(finalText, "Agent run timed out after 3s") || !strings.Contains(finalText, "bot.run_timeout_seconds") {
+		t.Fatalf("final text = %q", finalText)
+	}
+	if strings.Contains(finalText, "Agent error:") {
+		t.Fatalf("timeout leaked a generic agent error: %q", finalText)
 	}
 }
 

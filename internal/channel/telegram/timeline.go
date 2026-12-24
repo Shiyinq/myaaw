@@ -97,9 +97,9 @@ type telegramTimeline struct {
 	current *telegramTimelineItem
 	tools   map[string]*telegramTimelineItem
 
-	finalText   string
-	finalTrace  []provider.ReactStep
-	finalUsage  provider.Usage
+	finalText      string
+	finalTrace     []provider.ReactStep
+	finalUsage     provider.Usage
 	finalSent      bool
 	conversationID string
 	attachments    []channel.Attachment
@@ -166,8 +166,9 @@ func (tl *telegramTimeline) handleChunk(chunk channel.StreamChunk) {
 		tl.attachments = append(tl.attachments, chunk.Attachments...)
 	case "extra_messages":
 		tl.extraMessages = append(tl.extraMessages, chunk.ExtraMessages...)
-	case "step", "trace", "usage":
-		// Step markers and traces are represented by their own items.
+	case "step", "trace", "usage", "notice":
+		// Step markers, traces, and terminal notices are represented by the
+		// final text on this surface.
 	default:
 		// Backwards compatible with providers that only set the fields.
 		if chunk.Thought != "" {

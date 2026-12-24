@@ -347,3 +347,38 @@ func TestTimelineEmitsApprovalEvents(t *testing.T) {
 		t.Fatalf("items = %+v", items)
 	}
 }
+
+func TestTimelineRunTimeoutNotice(t *testing.T) {
+	timeline, events := collectTimeline()
+	const notice = "⚠️ Agent run timed out after 15m0s. Task may be incomplete."
+
+	timeline.HandleChunk(channel.StreamChunk{Kind: "tool", ToolCallID: "call_1", ToolName: "bash", ToolArguments: `{"command":"sleep 40"}`})
+	timeline.HandleChunk(channel.StreamChunk{
+		Kind:           "tool_result",
+		ToolCallID:     "call_1",
+		ToolName:       "bash",
+		ToolResultText: "Error: agent run timed out after 15m0s; tool \"bash\" did not complete.",
+		IsError:        true,
+	})
+	timeline.HandleChunk(channel.StreamChunk{Kind: "notice", Text: notice, Notice: provider.NoticeRunTimeout})
+	timeline.Done(&channel.OutgoingMessage{Text: notice})
+
+	names := eventNames(*events)
+	want := []string{"tool", "tool_result", "notice", "done"}
+	if len(names) != len(want) {
+		t.Fatalf("events = %v, want %v", names, want)
+	}
+	for i := range want {
+		if names[i] != want[i] {
+			t.Fatalf("events = %v, want %v", names, want)
+		}
+	}
+
+	items := timeline.Items()
+	if len(items) != 2 {
+		t.Fatalf("items = %+v, want tool and notice only", items)
+	}
+	if items[1].Kind != "notice" || items[1].Notice != provider.NoticeRunTimeout || items[1].Text != notice {
+		t.Fatalf("notice item = %+v", items[1])
+	}
+}

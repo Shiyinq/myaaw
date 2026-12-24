@@ -120,6 +120,7 @@ export interface TimelineItem {
 	dropped_messages?: number;
 	subagent?: string;
 	args?: string;
+	notice?: string;
 }
 
 export interface ApprovalPrompt {
@@ -165,6 +166,7 @@ export type ChatStreamEvent =
 	| 'tool'
 	| 'tool_result'
 	| 'retry'
+	| 'notice'
 	| 'approval_required'
 	| 'approval_resolved'
 	| 'compaction'
