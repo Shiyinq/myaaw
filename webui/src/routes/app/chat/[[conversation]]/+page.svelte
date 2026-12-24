@@ -6370,7 +6370,9 @@
 										{#snippet footer()}
 											<div
 												class={cn(
-													'order-4 mt-2 flex flex-nowrap items-center justify-center gap-x-2 px-3 text-[10px] leading-tight text-muted-foreground',
+													// Container queries key off the chat pane width (split view, side
+													// panels), not the viewport, so the bar never spills past the pane.
+													'@container order-4 mt-2 flex w-full min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-3 text-[10px] leading-tight text-muted-foreground',
 													// Focus mode keeps the composer bare: no session counters.
 													focusMode && 'hidden'
 												)}
@@ -6391,15 +6393,21 @@
 													>
 														<Gauge class="h-3 w-3 shrink-0" />
 														<span class="whitespace-nowrap">
-															{turnLabel(statsTurns)} · {stepsLabel(statsSteps)}
+															{turnLabel(statsTurns)}<span class="hidden @xs:inline">
+																· {stepsLabel(statsSteps)}</span
+															>
 															{#if statsTokPerSec > 0}
-																· {t('myaaw.chat.stats_tok_per_sec', { count: statsTokPerSec })}
+																<span class="hidden @sm:inline"
+																	>· {t('myaaw.chat.stats_tok_per_sec', {
+																		count: statsTokPerSec
+																	})}</span
+																>
 															{/if}
 														</span>
 													</button>
 													{#if openStats && sessionStats}
 														<div
-															class="absolute bottom-full left-0 z-30 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover sm:left-1/2 sm:-translate-x-1/2"
+															class="absolute bottom-full left-0 z-30 mb-2 w-64 max-w-[calc(100cqw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover @lg:left-1/2 @lg:-translate-x-1/2"
 															onclick={(event) => event.stopPropagation()}
 															role="presentation"
 														>
@@ -6449,7 +6457,7 @@
 														>
 															{#if contextKnown}
 																<span
-																	class="inline-flex items-center gap-1"
+																	class="hidden items-center gap-1 @xs:inline-flex"
 																	title={t('myaaw.chat.context_used', {
 																		percent: contextPercent
 																	})}
@@ -6480,21 +6488,21 @@
 																	</svg>
 																	<span class="tabular-nums">{contextPercent}%</span>
 																</span>
-																<span aria-hidden="true">·</span>
+																<span class="hidden @xs:inline" aria-hidden="true">·</span>
 															{/if}
 															<Database class="h-3 w-3 shrink-0" />
 															{#if statsTokenText}
 																<span class="whitespace-nowrap">{statsTokenText}</span>
 															{/if}
 															{#if statsCacheText}
-																<span class="hidden whitespace-nowrap sm:inline"
+																<span class="hidden whitespace-nowrap @lg:inline"
 																	>· {statsCacheText}</span
 																>
 															{/if}
 														</button>
 														{#if openUsage && (sessionStats || onlineContext)}
 															<div
-																class="absolute right-0 bottom-full z-30 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover sm:right-auto sm:left-1/2 sm:-translate-x-1/2"
+																class="absolute right-0 bottom-full z-30 mb-2 w-64 max-w-[calc(100cqw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover @lg:right-auto @lg:left-1/2 @lg:-translate-x-1/2"
 																onclick={(event) => event.stopPropagation()}
 																role="presentation"
 															>
