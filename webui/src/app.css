@@ -1898,39 +1898,37 @@ html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-
 	border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
 }
 
+/* The sidebar always curves into the titlebar, with or without the app rail. */
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
-	[data-desktop-sidebar-frame]:has([data-mini-rail])
+	[data-desktop-sidebar-frame]
 	[data-desktop-sidebar] {
 	border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
 	border-top-left-radius: 0.75rem;
 }
 
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
-	[data-desktop-sidebar-frame]:has([data-mini-rail])
+	[data-desktop-sidebar-frame]
 	[data-desktop-sidebar]
 	[data-sidebar-brand] {
 	border-top-left-radius: 0.75rem;
 }
 
+/* The main surface always curves into the titlebar, with or without a right activity rail. */
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-main] {
 	background-color: var(--page-wrapper-background, var(--background));
 	border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
-}
-
-html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
-	[data-desktop-workspace]:has([data-mini-rail]):not(:has([data-desktop-sidebar]))
-	[data-desktop-main] {
-	border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
-	border-top-left-radius: 0.75rem;
-	overflow: hidden;
-}
-
-html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
-	[data-desktop-workspace]:has([data-right-activity-bar])
-	[data-desktop-main] {
 	border-right: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
 	border-top-right-radius: 0.75rem;
 	overflow: hidden;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-workspace]:has([data-desktop-sidebar-frame]:not(.hidden)):not(
+		:has([data-desktop-sidebar])
+	)
+	[data-desktop-main] {
+	border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+	border-top-left-radius: 0.75rem;
 }
 
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']:is(
