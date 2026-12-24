@@ -352,7 +352,8 @@
 		<Toaster
 			position={isMobileViewport ? 'top-center' : 'bottom-right'}
 			offset={isMobileViewport ? 'calc(env(safe-area-inset-top, 0px) + 12px)' : undefined}
-			richColors
+			closeButton
+			closeButtonAriaLabel={t('common.close')}
 		/>
 		<OverlayScrollbar />
 	{/if}

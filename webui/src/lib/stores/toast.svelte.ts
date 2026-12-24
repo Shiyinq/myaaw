@@ -1,24 +1,32 @@
 import type { Toast } from '$lib/types';
 import { toast as sonnerToast } from 'svelte-sonner';
 
+const DEFAULT_TOAST_DURATION = 4000;
+
+/** Passes the lifetime so the CSS progress bar matches sonner's dismiss timer. */
+function toastOptions(duration: number) {
+	return { duration, style: `--toast-duration: ${duration}ms;` };
+}
+
 export const toastStore = {
 	get items() {
 		return [];
 	},
 	add: (message: string, type: Toast['type'] = 'info', duration = 3000) => {
+		const options = toastOptions(duration);
 		switch (type) {
 			case 'success':
-				sonnerToast.success(message, { duration });
+				sonnerToast.success(message, options);
 				break;
 			case 'error':
-				sonnerToast.error(message, { duration });
+				sonnerToast.error(message, options);
 				break;
 			case 'warning':
-				sonnerToast.warning(message, { duration });
+				sonnerToast.warning(message, options);
 				break;
 			case 'info':
 			default:
-				sonnerToast.info(message, { duration });
+				sonnerToast.info(message, options);
 				break;
 		}
 	},
@@ -26,10 +34,14 @@ export const toastStore = {
 		// sonner handles removal internally, or we can dismiss by id if we tracked it
 		sonnerToast.dismiss(id);
 	},
-	success: (msg: string) => sonnerToast.success(msg),
-	error: (msg: string) => sonnerToast.error(msg),
-	info: (msg: string) => sonnerToast.info(msg),
-	warning: (msg: string) => sonnerToast.warning(msg)
+	success: (msg: string, duration = DEFAULT_TOAST_DURATION) =>
+		sonnerToast.success(msg, toastOptions(duration)),
+	error: (msg: string, duration = DEFAULT_TOAST_DURATION) =>
+		sonnerToast.error(msg, toastOptions(duration)),
+	info: (msg: string, duration = DEFAULT_TOAST_DURATION) =>
+		sonnerToast.info(msg, toastOptions(duration)),
+	warning: (msg: string, duration = DEFAULT_TOAST_DURATION) =>
+		sonnerToast.warning(msg, toastOptions(duration))
 };
 
 export const addToast = toastStore.add;

@@ -104,6 +104,9 @@
 		--accent-foreground: oklch(0.205 0 0);
 		--destructive: oklch(0.577 0.245 27.325);
 		--destructive-foreground: oklch(0.985 0 0);
+		--success: oklch(0.55 0.16 150);
+		--warning: oklch(0.68 0.16 70);
+		--info: oklch(0.55 0.15 250);
 		--border: oklch(0.922 0 0);
 		--input: oklch(0.922 0 0);
 		--ring: oklch(0.145 0 0);
@@ -152,6 +155,9 @@
 		--accent-foreground: oklch(0.985 0 0);
 		--destructive: oklch(0.396 0.141 25.723);
 		--destructive-foreground: oklch(0.985 0 0);
+		--success: oklch(0.74 0.16 150);
+		--warning: oklch(0.82 0.16 78);
+		--info: oklch(0.74 0.14 240);
 		--border: oklch(0.269 0 0);
 		--input: oklch(0.269 0 0);
 		--ring: oklch(0.87 0 0);
@@ -1611,14 +1617,277 @@ span.md-math {
 }
 
 /*
- * Toasts say what happened in words and colour, never with a face. sonner always
- * renders an icon column and styles it with `[data-sonner-toast] [data-icon]`,
- * which outranks a utility class, so hiding it is done here once for every theme.
+ * Toasts follow the active theme: popover surface, radius, typography and
+ * materials (frosted for glass/mist, scanlines for phosphor/radar, square mono
+ * shells for terminal and typewriter). The type carries a semantic icon and a
+ * bottom progress bar that drains for the same duration sonner keeps the toast
+ * on screen, with the close button inside the right edge.
  */
-.toaster [data-sonner-toast] [data-icon] {
-	/* `!important` because sonner ships its icon rules from a style tag injected at
-	 * runtime, after this sheet. */
-	display: none !important;
+.toaster[data-sonner-toaster] {
+	--border-radius: var(--radius);
+	--toast-error: color-mix(in oklab, var(--destructive) 72%, var(--foreground));
+	font-family: var(--font-sans);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+	--toast-accent: var(--info);
+	--toast-surface: color-mix(in oklab, var(--popover) 90%, var(--toast-accent));
+	padding: 0.75rem 2.25rem 0.7rem 0.875rem;
+	border: 0;
+	border-radius: var(--radius);
+	overflow: hidden;
+	background: var(--toast-surface);
+	color: var(--popover-foreground);
+	font-family: var(--font-sans);
+	font-size: 0.8125rem;
+	line-height: 1.45;
+	box-shadow:
+		inset 0 0 0 1px color-mix(in oklab, var(--border) 55%, var(--toast-accent)),
+		0 12px 30px -14px color-mix(in oklab, var(--foreground) 26%, transparent),
+		0 2px 6px -2px rgb(0 0 0 / 0.18);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'][data-type='success'] {
+	--toast-accent: var(--success);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'][data-type='error'] {
+	--toast-accent: var(--toast-error);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'][data-type='warning'] {
+	--toast-accent: var(--warning);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'][data-type='info'] {
+	--toast-accent: var(--info);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] {
+	width: 20px;
+	height: 20px;
+	margin: 0 0.625rem 0 0;
+	color: var(--toast-accent);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-content] {
+	flex: 1;
+	min-width: 0;
+	gap: 2px;
+}
+
+.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true']
+	:is([data-title], [data-description]) {
+	color: inherit;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-title] {
+	font-weight: 500;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-description] {
+	color: color-mix(in oklab, currentColor 72%, transparent);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button] {
+	top: 50%;
+	left: auto;
+	right: 0.5rem;
+	transform: translateY(-50%);
+	display: flex;
+	height: 22px;
+	width: 22px;
+	background: transparent;
+	border-color: transparent;
+	color: color-mix(in oklab, var(--popover-foreground) 55%, transparent);
+	box-shadow: none;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button] svg {
+	width: 14px;
+	height: 14px;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button]:hover {
+	background: color-mix(in oklab, var(--popover) 60%, var(--toast-accent));
+	border-color: color-mix(in oklab, var(--border) 50%, var(--toast-accent));
+	color: var(--popover-foreground);
+}
+
+.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true']
+	[data-close-button]:focus-visible {
+	box-shadow: 0 0 0 2px var(--ring);
+}
+
+/* Remaining lifetime, matching the duration passed to sonner by toastStore. */
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true']::before {
+	content: '';
+	position: absolute;
+	top: auto;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: 3px;
+	background: var(--toast-accent);
+	transform-origin: left center;
+	animation: toast-progress var(--toast-duration, 4000ms) linear forwards;
+	pointer-events: none;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true']:hover::before,
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true']:focus-within::before {
+	animation-play-state: paused;
+}
+
+@keyframes toast-progress {
+	from {
+		transform: scaleX(1);
+	}
+	to {
+		transform: scaleX(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true']::before {
+		animation: none;
+	}
+}
+
+:is([data-theme='glass'], [data-theme='mist'])
+	.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true'] {
+	background-color: color-mix(
+		in oklab,
+		var(--toast-surface) var(--frost-popover-alpha),
+		transparent
+	);
+	background-image: linear-gradient(to bottom, var(--frost-sheen), transparent);
+	-webkit-backdrop-filter: blur(var(--frost-blur-float));
+	backdrop-filter: blur(var(--frost-blur-float));
+}
+
+:is([data-theme='phosphor'], [data-theme='radar'])
+	.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true'] {
+	background-image: repeating-linear-gradient(
+		to bottom,
+		transparent 0 2px,
+		color-mix(in oklab, black 16%, transparent) 2px 3px
+	);
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter']
+	)
+	.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true'] {
+	background-color: color-mix(in oklab, var(--card) 90%, var(--toast-accent));
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow:
+		inset 0 0 0 1px var(--border),
+		0 4px 14px rgb(0 0 0 / 0.35);
+}
+
+:is([data-theme='kontras'], [data-theme='kontras-light'])
+	.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true'] {
+	box-shadow: inset 0 0 0 1.5px var(--border);
+}
+
+/*
+ * iOS 26 Liquid Glass toasts (< 768px): floating translucent banners at the top
+ * of the screen, matching the mobile chrome and tab bar material. Still 100%
+ * theme-token driven; flat themes (terminal/typewriter/kontras) keep their
+ * opaque square shells instead of glass.
+ */
+@media (max-width: 767px) {
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+		--toast-surface: color-mix(in oklab, var(--card) 88%, var(--toast-accent));
+		padding: 0.7rem 2.75rem 0.75rem 0.9rem;
+		border-radius: 1.375rem;
+		background-color: color-mix(in oklab, var(--toast-surface) 78%, transparent);
+		-webkit-backdrop-filter: saturate(190%) blur(24px);
+		backdrop-filter: saturate(190%) blur(24px);
+		box-shadow:
+			inset 0 0 0 1px color-mix(in oklab, var(--border) 55%, var(--toast-accent)),
+			inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent),
+			0 10px 28px -8px rgb(0 0 0 / 0.28),
+			0 2px 8px -2px rgb(0 0 0 / 0.14);
+	}
+
+	.dark .toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+		background-color: color-mix(in oklab, var(--toast-surface) 74%, transparent);
+		box-shadow:
+			inset 0 0 0 1px color-mix(in oklab, var(--foreground) 16%, var(--border)),
+			inset 0 1px 0 color-mix(in oklab, var(--foreground) 16%, transparent),
+			0 12px 32px -8px rgb(0 0 0 / 0.55),
+			0 2px 10px -2px rgb(0 0 0 / 0.35);
+	}
+
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] {
+		width: 24px;
+		height: 24px;
+		justify-content: center;
+		border-radius: 9999px;
+		background: color-mix(in oklab, var(--toast-accent) 18%, transparent);
+	}
+
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] svg {
+		width: 18px;
+		height: 18px;
+	}
+
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button] {
+		height: 26px;
+		width: 26px;
+		background: color-mix(in oklab, var(--card) 70%, transparent);
+		border-color: color-mix(in oklab, var(--border) 72%, transparent);
+		color: var(--muted-foreground);
+	}
+
+	:is([data-theme='glass'], [data-theme='mist'])
+		.toaster[data-sonner-toaster]
+		[data-sonner-toast][data-styled='true'] {
+		background-color: color-mix(in oklab, var(--card) var(--frost-card-alpha), transparent);
+		-webkit-backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+		backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+	}
+
+	:is(
+			[data-theme='terminal'],
+			[data-theme='phosphor'],
+			[data-theme='radar'],
+			[data-theme='dot-matrix'],
+			[data-theme='typewriter']
+		)
+		.toaster[data-sonner-toaster]
+		[data-sonner-toast][data-styled='true'] {
+		border-radius: var(--radius);
+		background-color: color-mix(in oklab, var(--card) 90%, var(--toast-accent));
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		box-shadow:
+			inset 0 0 0 1px var(--border),
+			0 4px 14px rgb(0 0 0 / 0.35);
+	}
+
+	:is([data-theme='kontras'], [data-theme='kontras-light'])
+		.toaster[data-sonner-toaster]
+		[data-sonner-toast][data-styled='true'] {
+		border-radius: var(--radius);
+		background-color: var(--card);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		box-shadow: inset 0 0 0 1.5px var(--border);
+	}
 }
 
 /*
