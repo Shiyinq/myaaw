@@ -53,6 +53,7 @@
 	} from '$lib/utils/fileDrag';
 	import { stripAttachDirectives } from '$lib/utils/attachments';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
+	import { observeTranscriptGrowth } from '$lib/utils/scroll';
 	import {
 		parseInteractionText,
 		patchExtraBlockState,
@@ -937,22 +938,16 @@
 		return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= slack;
 	}
 
-	// Images and videos report their real size after they load, which grows the
-	// transcript outside the item-change effect. Follow the bottom again when that
-	// happens, otherwise the media lands below the composer. Shrinking content
-	// (a collapsed user bubble) must not yank the reader back to the bottom.
+	// Images and videos report their real size after they load, growing the
+	// transcript outside the item-change effect; follow the bottom again then.
 	$effect(() => {
 		const node = transcript;
-		if (!node || typeof ResizeObserver === 'undefined') return;
-		let lastHeight = node.scrollHeight;
-		const observer = new ResizeObserver(() => {
-			const height = node.scrollHeight;
-			const grew = height > lastHeight;
-			lastHeight = height;
-			if (grew && preferences.value.autoScroll && stickToBottom) scrollToBottom();
-		});
-		observer.observe(node);
-		return () => observer.disconnect();
+		if (!node) return;
+		return observeTranscriptGrowth(
+			node,
+			() => preferences.value.autoScroll && stickToBottom,
+			() => scrollToBottom()
+		);
 	});
 
 	/** How much text the last row holds; it changes on every streamed token. */

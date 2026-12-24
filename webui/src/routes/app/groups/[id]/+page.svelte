@@ -98,6 +98,7 @@
 	import { notifyRevertResult } from '$lib/utils/fileChanges';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
+	import { observeTranscriptGrowth } from '$lib/utils/scroll';
 	import { MAX_ASK_QUOTES, MAX_ASK_QUOTE_CHARS } from '$lib/utils/ask';
 	import {
 		hasWorkspaceFileDragData,
@@ -1528,23 +1529,15 @@
 	}
 
 	// Images, code blocks, and Mermaid diagrams report their real height after
-	// mount; keep following the bottom while the reader is already at the end
-	// (same ResizeObserver behavior as regular 1-on-1 chat). Only growth follows:
-	// a collapsing user bubble shrinks the transcript and must not jump to bottom.
+	// mount; keep following the bottom while the reader is already at the end.
 	$effect(() => {
 		const node = transcript;
-		if (!node || typeof ResizeObserver === 'undefined') return;
-		let lastHeight = node.scrollHeight;
-		const observer = new ResizeObserver(() => {
-			const height = node.scrollHeight;
-			const grew = height > lastHeight;
-			lastHeight = height;
-			if (grew && !prepending && preferences.value.autoScroll && stickToBottom) {
-				scrollToBottom(false);
-			}
-		});
-		observer.observe(node);
-		return () => observer.disconnect();
+		if (!node) return;
+		return observeTranscriptGrowth(
+			node,
+			() => !prepending && preferences.value.autoScroll && stickToBottom,
+			() => scrollToBottom(false)
+		);
 	});
 
 	function maybeAutoScroll() {
