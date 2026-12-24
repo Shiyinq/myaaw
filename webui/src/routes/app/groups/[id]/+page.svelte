@@ -15,7 +15,6 @@
 		Download,
 		FileCode2,
 		FileText,
-		Folder,
 		FolderGit2,
 		FolderOpen,
 		Loader2,
@@ -31,6 +30,7 @@
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
 	import AttachmentPreview from '$lib/components/app/AttachmentPreview.svelte';
 	import CollapsibleMessageContent from '$lib/components/app/CollapsibleMessageContent.svelte';
+	import MessageFileRefs from '$lib/components/app/MessageFileRefs.svelte';
 	import ChatComposer, {
 		composeFileRefsText,
 		extractFileRefTokens
@@ -3066,39 +3066,12 @@
 														</div>
 													{/if}
 													{#if parsedGroupUser.refs.length > 0}
-														<div
-															class={cn(
-																'flex flex-wrap items-center gap-1.5',
-																parsedGroupUser.text.trim().length > 0 && 'mb-1.5'
-															)}
-															data-message-file-refs
-														>
-															{#each parsedGroupUser.refs as ref (ref.path)}
-																{#if !ref.isDir && project.workingDir}
-																	<button
-																		type="button"
-																		class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
-																		title={ref.path}
-																		onclick={() => openProjectFile(`/project/${ref.path}`)}
-																	>
-																		<FileCode2 class="h-3 w-3 shrink-0" />
-																		<span class="min-w-0 truncate">{ref.name}</span>
-																	</button>
-																{:else}
-																	<span
-																		class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
-																		title={ref.path}
-																	>
-																		{#if ref.isDir}
-																			<Folder class="h-3 w-3 shrink-0" />
-																		{:else}
-																			<FileCode2 class="h-3 w-3 shrink-0" />
-																		{/if}
-																		<span class="min-w-0 truncate">{ref.name}</span>
-																	</span>
-																{/if}
-															{/each}
-														</div>
+														<MessageFileRefs
+															refs={parsedGroupUser.refs}
+															workingDir={project.workingDir}
+															spaced={parsedGroupUser.text.trim().length > 0}
+															onOpenFile={openProjectFile}
+														/>
 													{/if}
 													{#if parsedGroupUser.text.trim().length > 0}
 														<p class="whitespace-pre-wrap wrap-break-word">

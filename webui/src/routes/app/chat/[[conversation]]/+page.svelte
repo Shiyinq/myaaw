@@ -63,6 +63,7 @@
 	import ConversationList from '$lib/components/app/ConversationList.svelte';
 	import AttachmentPanel from '$lib/components/app/AttachmentPanel.svelte';
 	import CollapsibleMessageContent from '$lib/components/app/CollapsibleMessageContent.svelte';
+	import MessageFileRefs from '$lib/components/app/MessageFileRefs.svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
 	import ChatComposer, {
 		composeFileRefsText,
@@ -126,7 +127,6 @@
 		Download,
 		FileCode2,
 		FileText,
-		Folder,
 		FolderGit2,
 		FolderOpen,
 		Gauge,
@@ -5823,42 +5823,12 @@
 																	class="max-w-full wrap-break-word rounded-(--chat-bubble-radius) bg-secondary px-4 py-2.5 text-sm text-secondary-foreground ring-1 ring-(--chat-bubble-ring) terminal:bg-transparent terminal:px-0 terminal:py-0 terminal:text-foreground"
 																>
 																	<CollapsibleMessageContent>
-																		{#if parsedUserMessage.refs.length > 0}
-																			<div
-																				class={cn(
-																					'flex flex-wrap items-center gap-1.5',
-																					parsedUserMessage.text && 'mb-1.5'
-																				)}
-																				data-message-file-refs
-																			>
-																				{#each parsedUserMessage.refs as ref (ref.path)}
-																					{#if !ref.isDir && project.workingDir}
-																						<button
-																							type="button"
-																							class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
-																							title={ref.path}
-																							onclick={() =>
-																								openProjectFile(`/project/${ref.path}`)}
-																						>
-																							<FileCode2 class="h-3 w-3 shrink-0" />
-																							<span class="min-w-0 truncate">{ref.name}</span>
-																						</button>
-																					{:else}
-																						<span
-																							class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
-																							title={ref.path}
-																						>
-																							{#if ref.isDir}
-																								<Folder class="h-3 w-3 shrink-0" />
-																							{:else}
-																								<FileCode2 class="h-3 w-3 shrink-0" />
-																							{/if}
-																							<span class="min-w-0 truncate">{ref.name}</span>
-																						</span>
-																					{/if}
-																				{/each}
-																			</div>
-																		{/if}
+																		<MessageFileRefs
+																			refs={parsedUserMessage.refs}
+																			workingDir={project.workingDir}
+																			spaced={Boolean(parsedUserMessage.text)}
+																			onOpenFile={openProjectFile}
+																		/>
 																		{#if parsedUserMessage.text}
 																			<span
 																				class="mr-1.5 hidden select-none font-semibold text-muted-foreground terminal:inline"
