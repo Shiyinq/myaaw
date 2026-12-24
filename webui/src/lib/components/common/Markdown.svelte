@@ -2,6 +2,7 @@
 	import { Marked } from 'marked';
 	import { highlightCode } from '$lib/utils/highlight';
 	import { markdownMath } from '$lib/utils/math';
+	import { decodeHtmlEntities } from '$lib/utils/markdownImages.svelte';
 
 	export interface MarkdownLabels {
 		copy: string;
@@ -20,6 +21,21 @@
 				({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ??
 				character
 		);
+	}
+
+	/**
+	 * Rewrites the `src` of every rendered `<img>` (both Markdown syntax and raw
+	 * HTML, such as README badges and logos) through the caller's resolver.
+	 */
+	function rewriteImageSources(markup: string, resolve: (src: string) => string): string {
+		return markup.replace(/<img\b[^>]*>/gi, (tag) => {
+			const match = /\bsrc="([^"]*)"/i.exec(tag);
+			if (!match) return tag;
+			const raw = decodeHtmlEntities(match[1]);
+			const resolved = resolve(raw);
+			if (!resolved || resolved === raw) return tag;
+			return tag.replace(/\bsrc="[^"]*"/i, () => `src="${escapeHtml(resolved)}"`);
+		});
 	}
 
 	// `data-mermaid-state` drives the stylesheet: pending shows the source, ready
@@ -109,9 +125,14 @@
 		 * text, so a half-written fence is never parsed as a broken diagram.
 		 */
 		streaming?: boolean;
+		/**
+		 * Optional resolver for relative image sources, e.g. workspace Markdown
+		 * previews that turn `docs/logo.png` into a signed raw file URL.
+		 */
+		resolveImageSrc?: (src: string) => string;
 	}
 
-	let { content, streaming = false }: Props = $props();
+	let { content, streaming = false, resolveImageSrc }: Props = $props();
 
 	// KaTeX emits MathML next to its styled HTML; the math profile keeps it (and
 	// `semantics`/`annotation`, which DOMPurify does not know) so screen readers
@@ -153,7 +174,10 @@
 
 	// The rendered HTML is produced by marked and then sanitised with DOMPurify,
 	// so injecting it is safe.
-	const html = $derived(DOMPurify.sanitize(parser.parse(content ?? '') as string, SANITIZE));
+	const sanitized = $derived(DOMPurify.sanitize(parser.parse(content ?? '') as string, SANITIZE));
+	const html = $derived(
+		resolveImageSrc ? rewriteImageSources(sanitized, resolveImageSrc) : sanitized
+	);
 
 	let diagramMode: MermaidMode = $derived(mode.current === 'dark' ? 'dark' : 'light');
 

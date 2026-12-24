@@ -1210,6 +1210,26 @@
 	--tw-prose-invert-td-borders: var(--border);
 }
 
+/* Match GitHub's Markdown preview: h1 and h2 carry a rule underneath. */
+.prose :where(h1, h2) {
+	padding-bottom: 0.3em;
+	border-bottom: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+}
+
+/*
+ * Tailwind Preflight makes every <img> a block, which stacks inline badge
+ * images vertically. Keep Markdown images inline like GitHub, and stop inline
+ * paragraph images from inheriting the typography block margins.
+ */
+.prose :where(img) {
+	display: inline-block;
+	vertical-align: middle;
+}
+
+.prose :where(p) img {
+	margin-block: 0;
+}
+
 :is([data-theme='phosphor'], [data-theme='radar'], [data-theme='dot-matrix'])
 	[data-ask-source='tool'] {
 	background-color: var(--card);

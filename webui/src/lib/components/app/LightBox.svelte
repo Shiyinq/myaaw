@@ -21,6 +21,7 @@
 	import { parseCsv } from '$lib/utils/csv';
 	import { formatSize } from '$lib/utils/format';
 	import { videoPreviewSrc } from '$lib/utils/media';
+	import { useWorkspaceMarkdownImages } from '$lib/utils/markdownImages.svelte';
 	import Markdown from '$lib/components/common/Markdown.svelte';
 	import CodePreview from '$lib/components/common/CodePreview.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -88,6 +89,12 @@
 	let zoomLabel = $derived(`${Math.round(scale * 100)}%`);
 	let mediaReady = $derived(Boolean(current?.src && current.src !== 'data:,'));
 	let csvTable = $derived(kind === 'csv' && docContent ? parseCsv(docContent) : null);
+	const markdownImages = useWorkspaceMarkdownImages({
+		agent: () => current?.agent,
+		docPath: () => current?.path,
+		content: () => docContent,
+		enabled: () => kind === 'markdown'
+	});
 
 	function resetZoom() {
 		scale = 1;
@@ -495,7 +502,10 @@
 					{:else if kind === 'markdown'}
 						<div class="min-h-0 flex-1 overflow-y-auto p-6 sm:p-8">
 							<div class="mx-auto max-w-3xl">
-								<Markdown content={stripFrontmatter(docContent)} />
+								<Markdown
+									content={stripFrontmatter(docContent)}
+									resolveImageSrc={markdownImages.resolve}
+								/>
 							</div>
 						</div>
 					{:else if kind === 'html'}

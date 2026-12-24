@@ -19,6 +19,7 @@
 	import CodePreview from '$lib/components/common/CodePreview.svelte';
 	import { detectPreview } from '$lib/utils/filePreview';
 	import { videoPreviewSrc } from '$lib/utils/media';
+	import { useWorkspaceMarkdownImages } from '$lib/utils/markdownImages.svelte';
 	import { parseCsv } from '$lib/utils/csv';
 	import { formatShortDate, formatSize } from '$lib/utils/format';
 	import { fileIcon } from '$lib/utils/fileIcon';
@@ -118,6 +119,13 @@
 	// Sign the previewed file so the browser can load it without the session token.
 	$effect(() => {
 		if (agent && selected?.path) void ensureSigned(agent, [selected.path]);
+	});
+
+	const markdownImages = useWorkspaceMarkdownImages({
+		agent: () => agent,
+		docPath: () => selected?.path,
+		content: () => content,
+		enabled: () => preview?.kind === 'markdown'
 	});
 	let csvTable = $derived(preview?.kind === 'csv' && selected ? parseCsv(content) : null);
 	let mediaFailed = $state(false);
@@ -823,7 +831,7 @@
 							<div
 								class="h-full overflow-y-auto rounded-md border border-input bg-muted/20 px-4 py-3"
 							>
-								<Markdown {content} />
+								<Markdown {content} resolveImageSrc={markdownImages.resolve} />
 							</div>
 						{:else if preview?.kind === 'html'}
 							<iframe
