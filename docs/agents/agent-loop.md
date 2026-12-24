@@ -433,16 +433,16 @@ When cancellation happens:
 - `RunResult` is still returned.
 
 When the run deadline expires while a tool is running, the tool result says so
-(`agent run timed out after <duration> (bot.run_timeout_seconds); tool "<name>"
-did not complete`) instead of looking like a tool-specific failure. A per-tool
-timeout names `bot.tool_timeout_seconds`. The run also appends a terminal
-assistant message carrying `notice: "run_timeout"` (or `"run_aborted"` for a
-plain cancellation) with `⚠️ Agent run timed out after <duration>
-(bot.run_timeout_seconds). Task may be incomplete.` That message is part of the
-transcript, so it is saved to the conversation database and survives a reload.
-Streaming surfaces receive a `notice` chunk and the WebUI renders it as a
-warning row outside the collapsible tool group. A client stop (`ErrRunStopped`)
-still skips the marker.
+(`agent run timed out after <duration>; tool "<name>" did not complete.
+Config: bot.run_timeout_seconds`) instead of looking like a tool-specific
+failure. A per-tool timeout names `bot.tool_timeout_seconds` the same way. The
+run also appends a terminal assistant message carrying `notice: "run_timeout"`
+(or `"run_aborted"` for a plain cancellation) with `⚠️ Agent run timed out after
+<duration> — the answer may be incomplete. Config: bot.run_timeout_seconds`.
+That message is part of the transcript, so it is saved to the conversation
+database and survives a reload. Streaming surfaces receive a `notice` chunk and
+the WebUI renders it as a warning row outside the collapsible tool group. A
+client stop (`ErrRunStopped`) still skips the marker.
 
 The timeout is per run, not per conversation: the run ends in `aborted` and
 does not auto-resume. A new user message starts a fresh run with a new
@@ -450,13 +450,13 @@ deadline.
 
 If a single provider request/stream exceeds `bot.stream_timeout_seconds` while
 the run itself still has time left, the same notice style is used with
-`notice: "stream_timeout"` and `⚠️ Provider stream timed out after <duration>
-(bot.stream_timeout_seconds). Task may be incomplete.`
+`notice: "stream_timeout"` and `⚠️ Provider stream timed out after <duration> —
+the answer may be incomplete. Config: bot.stream_timeout_seconds`.
 
 Hitting `bot.max_iterations` appends the analogous `notice: "max_iterations"`
-marker (`⚠️ Maximum iterations reached after <limit> (bot.max_iterations). Task
-may be incomplete.`) with `StopReason: max_iterations`, so it is persisted and
-rendered with the same warning style as a run timeout.
+marker (`⚠️ Maximum iterations reached after <limit> — the answer may be
+incomplete. Config: bot.max_iterations`) with `StopReason: max_iterations`, so
+it is persisted and rendered with the same warning style as a run timeout.
 
 Other terminal cases use the same persisted `notice` mechanism:
 
@@ -465,8 +465,9 @@ Other terminal cases use the same persisted `notice` mechanism:
 - a non-timeout provider/stream failure emits `notice: "provider_error"`
   (`⚠️ Agent error: <error>`), rendered with destructive/error styling;
 - an answer that stops at the output token limit without tool calls emits
-  `notice: "output_truncated"` after the partial answer, so the user knows it
-  may be incomplete.
+  `notice: "output_truncated"` (`⚠️ Response hit the model's output token limit
+  — the answer may be incomplete.`) after the partial answer, so the user knows
+  it may be incomplete.
 
 External CLI runtimes use the same markers from
 `internal/agent/runtime/accumulator.go` for run timeouts, cancellations, and
@@ -588,7 +589,7 @@ Neither channel adds new configuration. Both use:
 | Env | JSON (`bot.*`) | Default | Purpose | Validation |
 |---|---|---:|---|---|
 | — | `max_iterations` | `100` | Agent iteration limit | `< 1` → `100` |
-| — | `warning_iterations` | `90` | Start warning when steps remain | `< 1` or `>= max_iterations` → `max_iterations - 10` (min `1`); `PATCH /agents/:name/config` rejects `>= max_iterations` with `400 invalid config` |
+| — | `warning_iterations` | `90` | Start warning when steps remain | `< 1` or `>= max_iterations` → `max_iterations - 10` (min `1`); `PATCH /agents/:name/config` rejects `>= max_iterations` with `400 {"error":"Invalid config: warning_iterations must be lower than max_iterations"}` |
 | `STREAM_RESPONSE` | `stream` | `true` | Streaming vs non-streaming for webhook channels and one-shot CLI runs; dashboard chat always streams | — |
 | — | `watermark` | `false` | Final-answer watermark | — |
 

@@ -350,7 +350,7 @@ func TestTimelineEmitsApprovalEvents(t *testing.T) {
 
 func TestTimelineRunTimeoutNotice(t *testing.T) {
 	timeline, events := collectTimeline()
-	const notice = "⚠️ Agent run timed out after 15m0s. Task may be incomplete."
+	const notice = "⚠️ Agent run timed out after 15m0s — the answer may be incomplete. Config: bot.run_timeout_seconds"
 
 	timeline.HandleChunk(channel.StreamChunk{Kind: "tool", ToolCallID: "call_1", ToolName: "bash", ToolArguments: `{"command":"sleep 40"}`})
 	timeline.HandleChunk(channel.StreamChunk{

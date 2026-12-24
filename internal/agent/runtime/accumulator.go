@@ -437,9 +437,9 @@ func (a *turnAccumulator) flushAssistantTurnLocked(stopReason provider.StopReaso
 		if strings.TrimSpace(provider.MessageText(msg)) == "" {
 			switch {
 			case errors.Is(runErr, context.DeadlineExceeded) || errors.Is(a.ctx.Err(), context.DeadlineExceeded):
-				text := "⚠️ Agent run timed out (bot.run_timeout_seconds). Task may be incomplete."
+				text := "⚠️ Agent run timed out — the answer may be incomplete. Config: bot.run_timeout_seconds"
 				if a.cfg.RunTimeout > 0 {
-					text = fmt.Sprintf("⚠️ Agent run timed out after %s (bot.run_timeout_seconds). Task may be incomplete.", a.cfg.RunTimeout)
+					text = fmt.Sprintf("⚠️ Agent run timed out after %s — the answer may be incomplete. Config: bot.run_timeout_seconds", a.cfg.RunTimeout)
 				}
 				msg.Content = text
 				msg.Notice = provider.NoticeRunTimeout

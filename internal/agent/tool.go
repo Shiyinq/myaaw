@@ -256,12 +256,12 @@ func interruptedToolResult(runCtx context.Context, cfg RunConfig, name string) T
 		case errors.Is(err, context.DeadlineExceeded):
 			if cfg.RunTimeout > 0 {
 				return errorToolResult(fmt.Sprintf(
-					"Error: agent run timed out after %s (bot.run_timeout_seconds); tool %q did not complete. Task may be incomplete.",
+					"Error: agent run timed out after %s; tool %q did not complete. Config: bot.run_timeout_seconds",
 					cfg.RunTimeout, name,
 				))
 			}
 			return errorToolResult(fmt.Sprintf(
-				"Error: agent run timed out (bot.run_timeout_seconds); tool %q did not complete. Task may be incomplete.",
+				"Error: agent run timed out; tool %q did not complete. Config: bot.run_timeout_seconds",
 				name,
 			))
 		case StoppedByClient(runCtx):
@@ -271,7 +271,7 @@ func interruptedToolResult(runCtx context.Context, cfg RunConfig, name string) T
 		}
 	}
 	if cfg.ToolTimeout > 0 {
-		return errorToolResult(fmt.Sprintf("Error: tool %q timed out after %s (bot.tool_timeout_seconds).", name, cfg.ToolTimeout))
+		return errorToolResult(fmt.Sprintf("Error: tool %q timed out after %s. Config: bot.tool_timeout_seconds", name, cfg.ToolTimeout))
 	}
 	return errorToolResult(fmt.Sprintf("Error: tool %q was canceled.", name))
 }

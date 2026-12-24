@@ -22,7 +22,7 @@ import (
 )
 
 // MaxIterationsMessage is returned when the loop hits its safety cap.
-const MaxIterationsMessage = "⚠️ Maximum iterations reached (bot.max_iterations). Task may be incomplete."
+const MaxIterationsMessage = "⚠️ Maximum iterations reached — the answer may be incomplete. Config: bot.max_iterations"
 
 var (
 	userIDPattern  = regexp.MustCompile(`User ID:\s*(\d+)`)
@@ -575,7 +575,7 @@ func safeCheckpoint(ctx context.Context, hook func(context.Context, []provider.M
 func maxIterationsAbortMessage(limit int) provider.Message {
 	text := MaxIterationsMessage
 	if limit > 0 {
-		text = fmt.Sprintf("⚠️ Maximum iterations reached after %d (bot.max_iterations). Task may be incomplete.", limit)
+		text = fmt.Sprintf("⚠️ Maximum iterations reached after %d — the answer may be incomplete. Config: bot.max_iterations", limit)
 	}
 	message := terminalMessage(text, provider.StopMaxIterations, nil)
 	message.Notice = provider.NoticeMaxIterations
@@ -603,7 +603,7 @@ func providerErrorNotice(err error) provider.Message {
 }
 
 func outputTruncatedNotice() provider.Message {
-	message := terminalMessage("⚠️ Response reached the output token limit; the answer may be incomplete.", provider.StopLength, nil)
+	message := terminalMessage("⚠️ Response hit the model's output token limit — the answer may be incomplete.", provider.StopLength, nil)
 	message.Notice = provider.NoticeOutputTruncated
 	return message
 }
@@ -616,7 +616,7 @@ func streamTimeoutAbortMessage(err error) provider.Message {
 		seconds = 180
 	}
 	text := fmt.Sprintf(
-		"⚠️ Provider stream timed out after %s (bot.stream_timeout_seconds). Task may be incomplete.",
+		"⚠️ Provider stream timed out after %s — the answer may be incomplete. Config: bot.stream_timeout_seconds",
 		time.Duration(seconds)*time.Second,
 	)
 	message := terminalMessage(text, provider.StopAborted, err)
@@ -630,7 +630,7 @@ func terminalAbortMessage(cfg RunConfig, err error) provider.Message {
 	text := "⚠️ Request aborted."
 	notice := provider.NoticeRunAborted
 	if errors.Is(err, context.DeadlineExceeded) {
-		text = fmt.Sprintf("⚠️ Agent run timed out after %s (bot.run_timeout_seconds). Task may be incomplete.", cfg.RunTimeout)
+		text = fmt.Sprintf("⚠️ Agent run timed out after %s — the answer may be incomplete. Config: bot.run_timeout_seconds", cfg.RunTimeout)
 		notice = provider.NoticeRunTimeout
 	}
 	message := terminalMessage(text, provider.StopAborted, err)

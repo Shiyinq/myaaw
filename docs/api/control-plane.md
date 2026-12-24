@@ -1007,7 +1007,7 @@ Bot tuning fields:
 | Field | Default | Meaning / validation |
 |---|---:|---|
 | `max_iterations` | `100` | Agent loop safety cap. Values `< 1` fall back to `100` when the agent loads its config. |
-| `warning_iterations` | `90` | Starts injecting the step-remaining warning into the prompt from this iteration. **Must be lower than `max_iterations`**: `PATCH /config` returns `400 {"error":"invalid config"}` when `warning_iterations >= max_iterations`. On config load, values `< 1` or `>= max_iterations` fall back to `max_iterations - 10` (minimum `1`). In practice `max_iterations` needs to be at least `2`. |
+| `warning_iterations` | `90` | Starts injecting the step-remaining warning into the prompt from this iteration. **Must be lower than `max_iterations`**: `PATCH /config` returns `400 {"error":"Invalid config: warning_iterations must be lower than max_iterations"}` when `warning_iterations >= max_iterations`. On config load, values `< 1` or `>= max_iterations` fall back to `max_iterations - 10` (minimum `1`). In practice `max_iterations` needs to be at least `2`. |
 | `context_max_tokens` | `64000` | Compaction budget before a request; `< 0` → `0` and `0` disables. |
 | `max_tool_output_bytes` | `32768` | Tool output truncation cap; `<= 0` falls back to `32768`. |
 | `repeat_tool_call_limit` | `3` | Warns the model after this many identical tool calls; `< 0` → `0` and `0` disables. |
