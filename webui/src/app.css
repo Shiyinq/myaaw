@@ -1438,9 +1438,14 @@ aside a[aria-current='page']:not(.justify-center)::after {
  */
 .md-mermaid-canvas {
 	display: none;
-	overflow-x: auto;
-	/* A horizontal flick inside a diagram must not turn into a page swipe. */
-	overscroll-behavior-x: contain;
+	position: relative;
+	/* Clip zoomed diagrams without becoming a scroll container, so wheel/touch
+	   scrolling over the card still scrolls the page. */
+	overflow: hidden;
+	overflow: clip;
+	/* Vertical swipes still scroll the page until the user zooms the diagram in. */
+	touch-action: pan-y;
+	user-select: none;
 }
 
 .md-mermaid[data-mermaid-state='ready'] .md-mermaid-canvas {
@@ -1453,8 +1458,28 @@ aside a[aria-current='page']:not(.justify-center)::after {
 
 .md-mermaid-canvas svg {
 	display: block;
+	max-width: 100%;
 	height: auto;
 	margin-inline: auto;
+	transform-origin: center center;
+	will-change: transform;
+}
+
+.md-mermaid-canvas[data-zoomed='true'] {
+	touch-action: none;
+	cursor: grab;
+}
+
+.md-mermaid-canvas[data-dragging='true'] {
+	cursor: grabbing;
+}
+
+.md-mermaid-zoom {
+	display: none;
+}
+
+.md-mermaid[data-mermaid-state='ready'] .md-mermaid-zoom {
+	display: inline-flex;
 }
 
 .md-mermaid-error {
