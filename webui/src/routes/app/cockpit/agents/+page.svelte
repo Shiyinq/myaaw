@@ -310,7 +310,7 @@
 							openMainAgentChat(agent.name);
 						}
 					}}
-					class="mobile-press flex min-h-18 w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-muted/45 active:bg-muted/65 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none sm:px-4"
+					class="mobile-press flex min-h-18 w-full cursor-pointer items-center gap-2.5 px-3.5 py-3 text-left transition-colors hover:bg-muted/45 active:bg-muted/65 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none sm:gap-3 sm:px-4"
 				>
 					<span
 						class="relative grid size-11 shrink-0 place-items-center rounded-2xl bg-muted/55 ring-1 ring-border/50"
@@ -330,20 +330,22 @@
 						></span>
 					</span>
 
-					<div class="min-w-0 flex-1">
-						<div class="flex items-center gap-1.5">
-							<span class="truncate text-[15px] font-semibold text-foreground">
+					<div class="min-w-0 flex-1 overflow-hidden">
+						<div class="flex min-w-0 items-center gap-1.5">
+							<span class="min-w-0 truncate text-[15px] font-semibold text-foreground">
 								{agent.name}
 							</span>
 							{#if agent.label}
 								<span
-									class="max-w-28 shrink-0 truncate rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+									class="max-w-36 min-w-0 truncate rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
 								>
 									{agent.label}
 								</span>
 							{/if}
 							{#if time}
-								<span class="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
+								<span
+									class="ml-auto hidden shrink-0 text-[11px] text-muted-foreground tabular-nums sm:inline"
+								>
 									{time}
 								</span>
 							{/if}
@@ -351,9 +353,14 @@
 						<p class="mt-0.5 truncate text-[13px] text-muted-foreground">
 							{previewLine(agent.name, agent.running)}
 						</p>
+						{#if time}
+							<p class="mt-1 truncate text-[11px] text-muted-foreground/75 tabular-nums sm:hidden">
+								{time}
+							</p>
+						{/if}
 					</div>
 
-					<div class="flex shrink-0 items-center gap-1.5">
+					<div class="flex shrink-0 items-center gap-1 sm:gap-1.5">
 						{#if pendingApprovals > 0}
 							<span
 								title={t('myaaw.chat.need_approval')}
