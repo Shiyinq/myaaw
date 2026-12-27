@@ -28,19 +28,21 @@
 	class="skeleton-group-delayed flex min-h-0 flex-1 flex-col overflow-hidden"
 >
 	{#if withToolbar}
-		<div class="flex min-h-16 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
-			<div class="flex min-w-0 items-center pl-13 md:pl-0">
-				<Skeleton class="h-11 w-44 rounded-full sm:w-56" />
+		<div
+			class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-2 px-3 pt-[calc(var(--safe-top)+(var(--mobile-header-h)-2.5rem)/2)] pb-2 min-[390px]:gap-2 sm:px-4 md:min-h-16 md:py-2.5 lg:px-6"
+		>
+			<div class="flex min-w-0 flex-1 items-center pl-11.5 min-[390px]:pl-12 sm:flex-none md:pl-0">
+				<Skeleton class="h-10 w-32 max-w-full rounded-full sm:w-56 md:h-11" />
 			</div>
 
-			<div class="order-last w-full sm:order-none sm:ml-auto sm:w-56">
-				<Skeleton class="h-11 w-full rounded-full" />
+			<div class="order-2 w-full sm:order-none sm:ml-auto sm:w-56">
+				<Skeleton class="h-10 w-full rounded-full md:h-11" />
 			</div>
 
-			<div class="ml-auto flex items-center gap-1.5 sm:ml-0 sm:gap-2">
-				<Skeleton class="h-11 w-20 rounded-full lg:w-32" />
-				<Skeleton class="h-11 w-16 rounded-full xl:w-28" />
-				<Skeleton class="size-11 rounded-full sm:w-24" />
+			<div class="flex shrink-0 items-center gap-1 min-[390px]:gap-1.5 sm:gap-2">
+				<Skeleton class="h-10 w-16 rounded-full min-[390px]:w-18 md:h-11 lg:w-32" />
+				<Skeleton class="h-10 w-12 rounded-full min-[390px]:w-14 md:h-11 xl:w-28" />
+				<Skeleton class="size-10 rounded-full sm:w-24 md:h-11" />
 			</div>
 		</div>
 	{/if}

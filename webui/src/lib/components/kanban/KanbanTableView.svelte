@@ -657,10 +657,8 @@
 
 		<span class="hidden h-4 w-px bg-border sm:block" aria-hidden="true"></span>
 
-		<div
-			class="flex w-full flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden"
-		>
-			<div class="inline-flex shrink-0 items-center gap-1.5">
+		<div class="flex w-full items-center gap-1 min-[390px]:gap-1.5 sm:w-auto sm:flex-wrap">
+			<div class="flex min-w-0 flex-1 items-center gap-1 sm:inline-flex sm:flex-none sm:gap-1.5">
 				{#if activeStatusFilter}
 					<span class={['size-2 shrink-0 rounded-full', statusDotClass(activeStatusFilter)]}></span>
 				{/if}
@@ -668,7 +666,7 @@
 					aria-label={t('myaaw.kanban.field_status')}
 					data-kanban-table-status-filter
 					class={[
-						'h-8 rounded-full border px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary/30 sm:h-7 sm:rounded-md sm:px-2',
+						'h-8 w-full min-w-0 flex-1 rounded-full border px-2 text-[11px] outline-none focus:ring-2 focus:ring-primary/30 min-[390px]:px-2.5 min-[390px]:text-xs sm:h-7 sm:w-auto sm:flex-none sm:rounded-md sm:px-2 sm:text-xs',
 						activeStatusFilter
 							? 'border-primary/40 bg-primary/5 font-medium text-foreground'
 							: 'bg-card text-foreground sm:bg-background'
@@ -688,7 +686,7 @@
 				</select>
 			</div>
 
-			<div class="inline-flex shrink-0 items-center gap-1.5">
+			<div class="flex min-w-0 flex-1 items-center gap-1 sm:inline-flex sm:flex-none sm:gap-1.5">
 				{#if activePriorityFilter === 'urgent'}
 					<ChevronsUp class={`size-3.5 shrink-0 ${priorityIconClass('urgent')}`} />
 				{:else if activePriorityFilter === 'high'}
@@ -702,7 +700,7 @@
 					aria-label={t('myaaw.kanban.field_priority')}
 					data-kanban-table-priority-filter
 					class={[
-						'h-8 rounded-full border px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary/30 sm:h-7 sm:rounded-md sm:px-2',
+						'h-8 w-full min-w-0 flex-1 rounded-full border px-2 text-[11px] outline-none focus:ring-2 focus:ring-primary/30 min-[390px]:px-2.5 min-[390px]:text-xs sm:h-7 sm:w-auto sm:flex-none sm:rounded-md sm:px-2 sm:text-xs',
 						activePriorityFilter
 							? 'border-primary/40 bg-primary/5 font-medium text-foreground'
 							: 'bg-card text-foreground sm:bg-background'
@@ -723,38 +721,36 @@
 			</div>
 
 			<!-- Mobile & tablet sort selector (desktop lg+ users sort by clicking column headers) -->
-			<div class="flex shrink-0 items-center gap-1 lg:hidden">
-				<select
-					aria-label={t('myaaw.kanban.sort_by_label')}
-					class="h-8 rounded-full border bg-card px-2.5 text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/30 sm:h-7 sm:rounded-md sm:bg-background sm:px-2 sm:text-[11px]"
-					value={sortKey}
-					onchange={(event) => {
-						const next = event.currentTarget.value as SortKey;
-						const nextDir: KanbanSortDir =
-							next === 'createdAt' || next === 'updatedAt' || next === 'seq' ? 'desc' : 'asc';
-						kanbanStore.setTableSort(next, nextDir);
-					}}
-				>
-					<option value="updatedAt">{t('myaaw.kanban.updated_at')}</option>
-					<option value="createdAt">{t('myaaw.kanban.created_at')}</option>
-					<option value="priority">{t('myaaw.kanban.field_priority')}</option>
-					<option value="status">{t('myaaw.kanban.field_status')}</option>
-					<option value="seq">{t('myaaw.kanban.col_id')}</option>
-					<option value="title">{t('myaaw.kanban.field_title')}</option>
-				</select>
-				<button
-					type="button"
-					aria-label={t('myaaw.kanban.sort_by_label')}
-					class="mobile-press grid size-8 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground hover:text-foreground sm:size-7 sm:rounded-md sm:bg-background"
-					onclick={() => kanbanStore.setTableSort(sortKey, sortDir === 'asc' ? 'desc' : 'asc')}
-				>
-					{#if sortDir === 'asc'}
-						<ArrowUp class="size-3.5" />
-					{:else}
-						<ArrowDown class="size-3.5" />
-					{/if}
-				</button>
-			</div>
+			<select
+				aria-label={t('myaaw.kanban.sort_by_label')}
+				class="h-8 min-w-0 flex-[0.85] rounded-full border bg-card px-2 text-[11px] text-foreground outline-none focus:ring-2 focus:ring-primary/30 min-[390px]:px-2.5 min-[390px]:text-xs sm:h-7 sm:flex-none sm:rounded-md sm:bg-background sm:px-2 sm:text-[11px] lg:hidden"
+				value={sortKey}
+				onchange={(event) => {
+					const next = event.currentTarget.value as SortKey;
+					const nextDir: KanbanSortDir =
+						next === 'createdAt' || next === 'updatedAt' || next === 'seq' ? 'desc' : 'asc';
+					kanbanStore.setTableSort(next, nextDir);
+				}}
+			>
+				<option value="updatedAt">{t('myaaw.kanban.updated_at')}</option>
+				<option value="createdAt">{t('myaaw.kanban.created_at')}</option>
+				<option value="priority">{t('myaaw.kanban.field_priority')}</option>
+				<option value="status">{t('myaaw.kanban.field_status')}</option>
+				<option value="seq">{t('myaaw.kanban.col_id')}</option>
+				<option value="title">{t('myaaw.kanban.field_title')}</option>
+			</select>
+			<button
+				type="button"
+				aria-label={t('myaaw.kanban.sort_by_label')}
+				class="mobile-press grid size-8 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground hover:text-foreground sm:size-7 sm:rounded-md sm:bg-background lg:hidden"
+				onclick={() => kanbanStore.setTableSort(sortKey, sortDir === 'asc' ? 'desc' : 'asc')}
+			>
+				{#if sortDir === 'asc'}
+					<ArrowUp class="size-3.5" />
+				{:else}
+					<ArrowDown class="size-3.5" />
+				{/if}
+			</button>
 			{#if queryLoading}
 				<Loader2 class="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
 			{/if}
@@ -1026,7 +1022,7 @@
 												{card.id}
 											</span>
 											<span
-												class="min-w-0 flex-1 text-[14px] leading-snug font-medium text-foreground"
+												class="min-w-0 flex-1 text-[14px] leading-snug font-medium text-foreground [overflow-wrap:anywhere]"
 											>
 												{card.title}
 											</span>

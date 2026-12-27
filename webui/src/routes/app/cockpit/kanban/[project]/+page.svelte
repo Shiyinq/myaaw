@@ -344,11 +344,11 @@
 	{#if activeProject}
 		<!-- Active Project Board Toolbar (iOS 26 Liquid Glass row on mobile, frosted pill bar on desktop) -->
 		<div
-			class="flex min-h-14 shrink-0 flex-wrap items-center gap-2 px-3 pt-[calc(var(--safe-top)+(var(--mobile-header-h)-2.5rem)/2)] pb-2 sm:px-4 md:min-h-16 md:py-2.5 lg:px-6"
+			class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-2 px-3 pt-[calc(var(--safe-top)+(var(--mobile-header-h)-2.5rem)/2)] pb-2 min-[390px]:gap-2 sm:px-4 md:min-h-16 md:py-2.5 lg:px-6"
 		>
-			<div class="flex min-w-0 items-center pl-12 md:pl-0">
+			<div class="flex min-w-0 flex-1 items-center pl-11.5 min-[390px]:pl-12 sm:flex-none md:pl-0">
 				<div
-					class="mobile-glass-control inline-flex h-10 max-w-full items-center gap-1.5 rounded-full px-3 md:h-11 md:border md:border-border/75 md:bg-card/85 md:pr-3.5 md:pl-1.5 md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
+					class="mobile-glass-control inline-flex h-10 max-w-full items-center gap-1 rounded-full px-2.5 min-[390px]:gap-1.5 min-[390px]:px-3 md:h-11 md:border md:border-border/75 md:bg-card/85 md:pr-3.5 md:pl-1.5 md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
 				>
 					<a
 						href="/app/cockpit/kanban"
@@ -364,7 +364,7 @@
 						class={['size-2 shrink-0 rounded-full', colorDots[activeProject.color] ?? 'bg-primary']}
 					></span>
 					<h1
-						class="max-w-28 truncate text-sm font-semibold tracking-tight text-foreground min-[390px]:max-w-36 sm:max-w-60"
+						class="min-w-0 truncate text-[13px] font-semibold tracking-tight text-foreground min-[390px]:text-sm sm:max-w-60"
 					>
 						{activeProject.name}
 					</h1>
@@ -379,7 +379,7 @@
 			{#if kanbanStore.assigneeFilter}
 				<button
 					type="button"
-					class="inline-flex h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15"
+					class="order-3 inline-flex h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15 sm:order-none"
 					onclick={() => kanbanStore.clearAssigneeFilter()}
 				>
 					<span>{resolveActor(kanbanStore.assigneeFilter).name}</span>
@@ -391,7 +391,7 @@
 				<button
 					type="button"
 					data-kanban-active-status-chip
-					class="inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15"
+					class="order-3 inline-flex h-8 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15 sm:order-none"
 					onclick={() => kanbanStore.clearStatusFilter()}
 				>
 					<span class={['size-1.5 rounded-full', statusDotClass(kanbanStore.statusFilter)]}></span>
@@ -404,7 +404,7 @@
 				<button
 					type="button"
 					data-kanban-active-priority-chip
-					class="inline-flex h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15"
+					class="order-3 inline-flex h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 text-[11px] font-medium text-primary backdrop-blur-md hover:bg-primary/15 sm:order-none"
 					onclick={() => kanbanStore.clearPriorityFilter()}
 				>
 					<span>{t(`myaaw.kanban.priority_${kanbanStore.priorityFilter}`)}</span>
@@ -412,7 +412,7 @@
 				</button>
 			{/if}
 
-			<div class="relative order-last w-full sm:order-none sm:ml-auto sm:w-56">
+			<div class="relative order-2 w-full sm:order-none sm:ml-auto sm:w-56">
 				<Search
 					class="pointer-events-none absolute top-1/2 left-3.5 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
 				/>
@@ -425,7 +425,7 @@
 				/>
 			</div>
 
-			<div class="ml-auto flex shrink-0 items-center gap-1.5 sm:ml-0 sm:gap-2">
+			<div class="flex shrink-0 items-center gap-1 min-[390px]:gap-1.5 sm:gap-2">
 				<div
 					class="mobile-glass-control inline-flex h-10 items-center rounded-full p-1 md:h-11 md:border md:border-border/75 md:bg-card/85 md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
 					role="group"
@@ -438,7 +438,7 @@
 						aria-label={t('myaaw.kanban.view_board')}
 						title={t('myaaw.kanban.view_board')}
 						class={[
-							'inline-flex h-full items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors terminal:rounded-none md:px-2.5',
+							'inline-flex h-full items-center gap-1.5 rounded-full px-1.5 text-xs font-medium transition-colors terminal:rounded-none min-[390px]:px-2 md:px-2.5',
 							viewMode === 'board'
 								? 'bg-muted text-foreground shadow-xs'
 								: 'text-muted-foreground hover:text-foreground'
@@ -455,7 +455,7 @@
 						aria-label={t('myaaw.kanban.view_table')}
 						title={t('myaaw.kanban.view_table')}
 						class={[
-							'inline-flex h-full items-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors terminal:rounded-none md:px-2.5',
+							'inline-flex h-full items-center gap-1.5 rounded-full px-1.5 text-xs font-medium transition-colors terminal:rounded-none min-[390px]:px-2 md:px-2.5',
 							viewMode === 'table'
 								? 'bg-muted text-foreground shadow-xs'
 								: 'text-muted-foreground hover:text-foreground'
@@ -470,7 +470,7 @@
 				<button
 					type="button"
 					class={[
-						'mobile-press inline-flex h-10 items-center gap-1 rounded-full border px-2.5 text-xs font-medium shadow-sm backdrop-blur-md transition-colors terminal:rounded-none md:h-11 md:gap-1.5 md:px-3.5',
+						'mobile-press inline-flex h-10 items-center gap-0.5 rounded-full border px-2 text-[11px] font-medium shadow-sm backdrop-blur-md transition-colors terminal:rounded-none min-[390px]:gap-1 min-[390px]:px-2.5 min-[390px]:text-xs md:h-11 md:gap-1.5 md:px-3.5',
 						kanbanStore.showOutcomes
 							? 'border-primary/40 bg-primary/15 text-primary'
 							: 'mobile-glass-control text-muted-foreground hover:text-foreground md:border-border/75 md:bg-card/85 md:hover:bg-card/95 md:frost-card'

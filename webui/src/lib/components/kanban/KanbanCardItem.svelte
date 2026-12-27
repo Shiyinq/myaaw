@@ -166,7 +166,9 @@
 	</div>
 
 	<!-- Title -->
-	<p class="mt-1.5 line-clamp-2 text-sm leading-snug font-medium text-foreground">
+	<p
+		class="mt-1.5 line-clamp-2 text-sm leading-snug font-medium text-foreground [overflow-wrap:anywhere]"
+	>
 		{card.title}
 	</p>
 
