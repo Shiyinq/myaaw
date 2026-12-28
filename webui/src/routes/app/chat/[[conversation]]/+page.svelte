@@ -6,12 +6,10 @@
 	import { tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { chatStore } from '$lib/stores/chat.svelte';
-	import { configStore } from '$lib/stores/config.svelte';
 	import { conversationsStore } from '$lib/stores/conversations.svelte';
 	import { filesStore } from '$lib/stores/files.svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { ensureSigned } from '$lib/stores/mediaSign.svelte';
-	import { providersStore } from '$lib/stores/providers.svelte';
 	import { observabilityStore } from '$lib/stores/observability.svelte';
 	import { agentSelection, conversationHistory, toastStore, topBarTitle } from '$lib/stores';
 	import { preferences } from '$lib/stores/preferences.svelte';
@@ -20,13 +18,6 @@
 	import { chatUpdates } from '$lib/stores/conversationEvents.svelte';
 	import { unreadChats } from '$lib/stores/unreadChats.svelte';
 	import { approvalQueue } from '$lib/stores/approvalQueue.svelte';
-	import {
-		loadModelGroups as loadCachedModelGroups,
-		loadModelCapabilities,
-		peekModelCapabilities,
-		type ModelGroup
-	} from '$lib/stores/modelCatalog';
-	import { loadRuntimeOptions, peekRuntimeOptions } from '$lib/stores/runtimeOptions';
 	import { tts } from '$lib/speech/tts.svelte';
 	import { cn } from '$lib/utils';
 	import { isOverlayOpen, isTypingTarget, matchesShortcut, formatShortcut } from '$lib/utils/keys';
@@ -81,7 +72,7 @@
 		composeFileRefsText,
 		extractFileRefTokens
 	} from '$lib/components/app/ChatComposer.svelte';
-	import ChatComposerControls from '$lib/components/app/ChatComposerControls.svelte';
+	import AgentComposerControls from '$lib/components/app/AgentComposerControls.svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
 	import ScrollToBottomButton from '$lib/components/app/ScrollToBottomButton.svelte';
@@ -176,10 +167,7 @@
 		InteractionState,
 		LightboxImage,
 		Message,
-		ModelCapabilitiesView,
 		ProjectWorkspaceTab,
-		RuntimeOptions,
-		RuntimeView,
 		SessionStats,
 		Upload,
 		Usage
@@ -440,81 +428,6 @@
 		ttftMs?: number;
 		context?: ContextUsage;
 	} | null>(null);
-	type ProviderInfoView = {
-		default: string;
-		providers: { name: string; type: string; model: string; thinkingLevel: string }[];
-	};
-
-	function buildProviderSnapshot(config: {
-		runtime?: RuntimeView;
-		default_provider?: string;
-		providers?: { name: string; type?: string; default_model?: string; thinking_level?: string }[];
-		approvals?: { mode?: string };
-	}): {
-		runtime: RuntimeView | null;
-		info: ProviderInfoView;
-		levels: Record<string, string>;
-		approval: 'manual' | 'off';
-	} {
-		const info: ProviderInfoView = {
-			default: config.default_provider ?? '',
-			providers: (config.providers ?? []).map((provider) => ({
-				name: provider.name,
-				type: provider.type ?? '',
-				model: provider.default_model ?? '',
-				thinkingLevel: provider.thinking_level ?? ''
-			}))
-		};
-		const levels: Record<string, string> = {};
-		for (const provider of info.providers) {
-			if (provider.model) {
-				levels[`${provider.name}:${provider.model}`] = provider.thinkingLevel;
-			}
-		}
-		return {
-			runtime: config.runtime ?? null,
-			info,
-			levels,
-			approval: config.approvals?.mode === 'off' ? 'off' : 'manual'
-		};
-	}
-
-	const initialAgentConfig = agentSelection.selected
-		? configStore.query.peek({ agent: agentSelection.selected })
-		: undefined;
-	const initialProviderSnapshot = initialAgentConfig
-		? buildProviderSnapshot(initialAgentConfig)
-		: null;
-
-	// Active runtime view (native "myaaw" or external CLI runtime).
-	let runtimeConfig = $state<RuntimeView | null>(initialProviderSnapshot?.runtime ?? null);
-	let isExternalRuntime = $derived(Boolean(runtimeConfig?.type && runtimeConfig.type !== 'myaaw'));
-	let runtimeOptions = $state<RuntimeOptions | null>(
-		agentSelection.selected ? peekRuntimeOptions(agentSelection.selected) : null
-	);
-	let loadingRuntimeOptions = $state(false);
-	let runtimeOptionsToken = 0;
-
-	// Configured provider and its default model, as the terminal status line shows.
-	let providerInfo = $state<ProviderInfoView | null>(initialProviderSnapshot?.info ?? null);
-	// The composer's quick switches. The model menu lists every model of every
-	// configured provider; the list is fetched the first time the menu opens and
-	// cached for the rest of the page load.
-	let modelGroups = $state<ModelGroup[] | null>(null);
-	let modelGroupsKey = '';
-	let modelMenuOpen = $state(false);
-	let loadingModels = $state(false);
-	let modelCapabilities = $state<ModelCapabilitiesView | null>(peekModelCapabilities());
-	// Thinking level is persisted per provider (the agent only ever runs the
-	// active provider). Keyed by provider:model so a pending choice survives a
-	// model switch within the same page load.
-	let thinkingLevels = $state<Record<string, string>>(initialProviderSnapshot?.levels ?? {});
-	let providerInfoLoaded = $state(Boolean(initialProviderSnapshot));
-	let switchingModel = $state(false);
-	let switchingThinking = $state(false);
-	// Approvals mode for the next message: "off" is Full access, "manual" asks.
-	let approvalMode = $state<'manual' | 'off'>(initialProviderSnapshot?.approval ?? 'manual');
-	let switchingApproval = $state(false);
 	let pending = $state<PendingImage[]>([]);
 	let pendingFiles = $state<PendingFile[]>([]);
 	let pendingFileRefs = $state<WorkspaceFileRef[]>([]);
@@ -1534,311 +1447,6 @@
 		if (conversationId !== id || !detail) return;
 		sessionStats = statsView(detail);
 	}
-
-	let providerLoadToken = 0;
-
-	/** Applies a config snapshot to the composer dropdown state. */
-	function applyProviderConfig(config: {
-		runtime?: RuntimeView;
-		default_provider?: string;
-		providers?: { name: string; type?: string; default_model?: string; thinking_level?: string }[];
-		approvals?: { mode?: string };
-	}) {
-		const snap = buildProviderSnapshot(config);
-		runtimeConfig = snap.runtime;
-		providerInfo = snap.info;
-		thinkingLevels = snap.levels;
-		approvalMode = snap.approval;
-		providerInfoLoaded = true;
-	}
-
-	async function ensureRuntimeOptions(currentAgent: string, refresh = false) {
-		if (!currentAgent) return;
-		const token = ++runtimeOptionsToken;
-		const cached = refresh ? null : peekRuntimeOptions(currentAgent);
-		if (cached) {
-			runtimeOptions = cached;
-			return;
-		}
-		loadingRuntimeOptions = true;
-		try {
-			const opts = await loadRuntimeOptions(currentAgent, refresh);
-			if (token !== runtimeOptionsToken || agent !== currentAgent) return;
-			runtimeOptions = opts;
-		} catch (err) {
-			if (token !== runtimeOptionsToken || agent !== currentAgent) return;
-			if (refresh) toastStore.error(getErrorMessage(err));
-		} finally {
-			if (token === runtimeOptionsToken) loadingRuntimeOptions = false;
-		}
-	}
-
-	async function patchRuntimeConfig(
-		patch: {
-			model?: string;
-			thinking_level?: string;
-			session_mode?: string;
-			permission_mode?: string;
-		},
-		extra?: { approvals?: { mode: 'manual' | 'off' } }
-	) {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		const updated = await configStore.patch(currentAgent, {
-			runtime: patch,
-			...(extra ?? {})
-		});
-		configStore.query.write({ agent: currentAgent }, updated);
-		if (agent === currentAgent) {
-			applyProviderConfig(updated);
-		}
-	}
-
-	async function selectRuntimeModel(model: string, level = '') {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		const trimmedModel = model.trim();
-		const trimmedLevel = level.trim();
-		const modelChanged = (runtimeConfig?.model ?? '') !== trimmedModel;
-		const levelChanged = (runtimeConfig?.thinking_level ?? '') !== trimmedLevel;
-		if (!modelChanged && !levelChanged) return;
-		switchingModel = modelChanged;
-		switchingThinking = levelChanged;
-		try {
-			await patchRuntimeConfig({
-				...(modelChanged ? { model: trimmedModel } : {}),
-				...(levelChanged ? { thinking_level: trimmedLevel } : {})
-			});
-		} catch (err) {
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingModel = false;
-			switchingThinking = false;
-		}
-	}
-
-	async function switchRuntimePermission(mode: string) {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		if ((runtimeConfig?.permission_mode ?? 'bridge') === mode) return;
-		switchingApproval = true;
-		try {
-			await patchRuntimeConfig(
-				{ permission_mode: mode },
-				mode === 'bridge' ? { approvals: { mode: 'manual' } } : undefined
-			);
-		} catch (err) {
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingApproval = false;
-		}
-	}
-
-	async function switchRuntimeSessionMode(mode: string) {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		if ((runtimeConfig?.session_mode ?? '') === mode) return;
-		switchingApproval = true;
-		try {
-			await patchRuntimeConfig({ session_mode: mode });
-		} catch (err) {
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingApproval = false;
-		}
-	}
-
-	/** The agent's configured provider and its default model. */
-	async function loadProviderInfo(currentAgent: string, token: number, hadCache: boolean) {
-		try {
-			const config = await configStore.fetchConfig(currentAgent);
-			configStore.query.write({ agent: currentAgent }, config);
-			if (token !== providerLoadToken || agentSelection.selected !== currentAgent) return;
-			applyProviderConfig(config);
-		} catch {
-			if (token !== providerLoadToken || agentSelection.selected !== currentAgent) return;
-			if (!hadCache) providerInfo = null;
-			providerInfoLoaded = true;
-		}
-	}
-
-	/**
-	 * Every model of every configured provider, grouped per provider. The store
-	 * caches live discovery for the rest of the page load, so only the first open
-	 * after a refresh (or after the provider set changes) reaches the API.
-	 */
-	async function loadModelGroups() {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		if (modelGroupsKey === currentAgent && modelGroups) return;
-		const providers = providerInfo?.providers ?? [];
-		if (providers.length === 0) return;
-		loadingModels = true;
-		try {
-			const [groups, caps] = await Promise.all([
-				loadCachedModelGroups(currentAgent, providers),
-				loadModelCapabilities().catch(() => null)
-			]);
-			if (agent !== currentAgent) return;
-			modelGroups = groups;
-			modelGroupsKey = currentAgent;
-			if (caps) modelCapabilities = caps;
-		} finally {
-			loadingModels = false;
-		}
-	}
-
-	/** Points the agent at one provider, model, and optional thinking level in one step. */
-	async function selectModel(provider: string, model: string, level = '') {
-		const currentAgent = agent;
-		if (!currentAgent || !provider) return;
-		const currentEntry = providerInfo?.providers.find((entry) => entry.name === provider);
-		const isCurrentModel = providerInfo?.default === provider && currentEntry?.model === model;
-		const key = thinkingKey(provider, model);
-		const prevLevel = thinkingLevels[key] ?? currentEntry?.thinkingLevel ?? '';
-		const levelChanged = prevLevel !== level;
-		if (isCurrentModel && !levelChanged) return;
-		if (levelChanged) {
-			thinkingLevels = { ...thinkingLevels, [key]: level };
-		}
-		switchingModel = !isCurrentModel;
-		switchingThinking = levelChanged;
-		try {
-			const patch: { default_model?: string; thinking_level?: string } = {};
-			if (currentEntry?.model !== model) patch.default_model = model;
-			if (levelChanged || currentEntry?.thinkingLevel !== level) patch.thinking_level = level;
-			if (Object.keys(patch).length > 0) {
-				await providersStore.update(currentAgent, provider, patch);
-			}
-			if (providerInfo?.default !== provider) {
-				await providersStore.setDefault(currentAgent, provider);
-			}
-			if (agent !== currentAgent) return;
-			if (providerInfo) {
-				providerInfo = {
-					default: provider,
-					providers: providerInfo.providers.map((entry) =>
-						entry.name === provider ? { ...entry, model, thinkingLevel: level } : entry
-					)
-				};
-				thinkingLevels = { ...thinkingLevels, [key]: level };
-			}
-			const cachedCfg = configStore.query.peek({ agent: currentAgent });
-			if (cachedCfg) {
-				configStore.query.write(
-					{ agent: currentAgent },
-					{
-						...cachedCfg,
-						default_provider: provider,
-						providers: (cachedCfg.providers ?? []).map((entry) =>
-							entry.name === provider
-								? { ...entry, default_model: model, thinking_level: level }
-								: entry
-						)
-					}
-				);
-			}
-		} catch (err) {
-			if (levelChanged) {
-				thinkingLevels = { ...thinkingLevels, [key]: prevLevel };
-			}
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingModel = false;
-			switchingThinking = false;
-		}
-	}
-
-	/** Full access turns the approval gate off; approval keeps it manual. */
-	async function switchApproval(mode: 'manual' | 'off') {
-		const currentAgent = agent;
-		if (!currentAgent || approvalMode === mode) return;
-		const previous = approvalMode;
-		approvalMode = mode;
-		switchingApproval = true;
-		try {
-			const config = await configStore.patch(currentAgent, { approvals: { mode } });
-			if (agent !== currentAgent) return;
-			approvalMode = config.approvals?.mode === 'off' ? 'off' : 'manual';
-		} catch (err) {
-			approvalMode = previous;
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingApproval = false;
-		}
-	}
-
-	// The configured pair the menu and its trigger show, not the last run's pair:
-	// this is what the next message will use.
-	let activeProvider = $derived(providerInfo?.default ?? '');
-	let activeModel = $derived(
-		providerInfo?.providers.find((provider) => provider.name === providerInfo?.default)?.model ?? ''
-	);
-
-	function thinkingKey(provider: string, model: string) {
-		return `${provider}:${model}`;
-	}
-
-	let providerKey = '';
-	$effect(() => {
-		const currentAgent = agentSelection.selected;
-		if (!currentAgent || currentAgent === providerKey) return;
-		providerKey = currentAgent;
-		const token = ++providerLoadToken;
-		untrack(() => {
-			modelGroups = null;
-			modelGroupsKey = '';
-			runtimeOptions = peekRuntimeOptions(currentAgent);
-			const cached = configStore.query.peek({ agent: currentAgent });
-			if (cached) {
-				applyProviderConfig(cached);
-			} else {
-				// Keep the previous trigger labels visible on cold first load instead of
-				// blanking `providerInfo = null` (which would unmount the thinking picker
-				// and shift the composer row horizontally while the config is in flight).
-				providerInfoLoaded = false;
-			}
-			void loadProviderInfo(currentAgent, token, Boolean(cached));
-		});
-	});
-
-	// Probe live runtime options whenever an external CLI agent's config is loaded.
-	// Guard on `providerInfoLoaded` so switching from an external agent to a native
-	// Myaaw agent doesn't fire a spurious /runtime/options call with stale state.
-	$effect(() => {
-		const currentAgent = agent;
-		const external = isExternalRuntime;
-		const loaded = providerInfoLoaded;
-		if (!currentAgent || !loaded || !external) return;
-		untrack(() => void ensureRuntimeOptions(currentAgent, false));
-	});
-
-	// Prefetch native provider models silently in the background once the agent's
-	// config is loaded so opening the model picker dropdown is instantaneous.
-	$effect(() => {
-		const currentAgent = agent;
-		const loaded = providerInfoLoaded;
-		const external = isExternalRuntime;
-		const providers = providerInfo?.providers;
-		void modelMenuOpen;
-		if (!currentAgent || !loaded || external || !providers?.length) return;
-		untrack(() => void loadModelGroups());
-	});
-
-	// The thinking control lives in the composer footer, so the capability catalog
-	// must arrive without the model menu being opened first.
-	$effect(() => {
-		if (!agent) return;
-		untrack(() => {
-			loadModelCapabilities()
-				.then((caps) => {
-					if (caps) modelCapabilities = caps;
-				})
-				.catch(() => {
-					// Without the catalog the footer hides the thinking control.
-				});
-		});
-	});
 
 	function readLastConversations(): Record<string, string> {
 		if (!browser) return {};
@@ -6078,34 +5686,7 @@
 										{/snippet}
 
 										{#snippet controls()}
-											<ChatComposerControls
-												bind:open={modelMenuOpen}
-												{isExternalRuntime}
-												{runtimeConfig}
-												{runtimeOptions}
-												{loadingRuntimeOptions}
-												{providerInfoLoaded}
-												{loadingModels}
-												{modelGroups}
-												{modelCapabilities}
-												{activeProvider}
-												{activeModel}
-												{thinkingLevels}
-												{approvalMode}
-												{switchingModel}
-												{switchingThinking}
-												{switchingApproval}
-												onEnsureRuntimeOptions={(force) => {
-													if (agent) void ensureRuntimeOptions(agent, force);
-												}}
-												onSelectRuntimeModel={(model, level) =>
-													void selectRuntimeModel(model, level)}
-												onSelectRuntimePermission={(mode) => void switchRuntimePermission(mode)}
-												onSelectRuntimeSessionMode={(mode) => void switchRuntimeSessionMode(mode)}
-												onSelectModel={(provider, model, level) =>
-													void selectModel(provider, model, level)}
-												onSelectApproval={(mode) => void switchApproval(mode)}
-											/>
+											<AgentComposerControls agent={agent ?? ''} />
 										{/snippet}
 
 										{#snippet footer()}

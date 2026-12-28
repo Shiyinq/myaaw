@@ -31,6 +31,7 @@
 		Users,
 		X
 	} from 'lucide-svelte';
+	import AgentComposerControls from '$lib/components/app/AgentComposerControls.svelte';
 	import ChatComposer from '$lib/components/app/ChatComposer.svelte';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
@@ -1060,6 +1061,7 @@
 						{/snippet}
 
 						{#snippet controls()}
+							<AgentComposerControls agent={selectedQuickBot.name} />
 							<DropdownMenu.Root>
 								<DropdownMenu.Trigger>
 									{#snippet child({ props })}
@@ -1069,7 +1071,7 @@
 											disabled={quickSending}
 											data-bots-composer-agent-trigger
 											aria-label={t('myaaw.bots.lounge_composer_pick_agent')}
-											class="inline-flex h-8 max-w-44 items-center gap-1.5 rounded-full border border-border/70 bg-muted/45 py-1 pr-2 pl-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60"
+											class="inline-flex h-7 max-w-44 shrink-0 items-center gap-1.5 rounded-full bg-muted/60 py-1 pr-2.5 pl-1.5 text-[11px] font-medium text-foreground/90 transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60 sm:h-8"
 										>
 											<span
 												class={[
@@ -1099,35 +1101,47 @@
 								<DropdownMenu.Content
 									align="end"
 									side="top"
-									class="max-h-72 w-max max-w-56 min-w-44 overflow-y-auto"
+									class="max-h-72 w-max max-w-56 min-w-44 overflow-y-auto p-1.5"
 								>
 									{#each composerAgentOptions as bot (bot.name)}
 										{@const itemAccent = groupAccent(bot.agent_color)}
 										{@const selected = bot.name === selectedQuickBot.name}
+										{@const isExternal = Boolean(bot.runtime_type && bot.runtime_type !== 'myaaw')}
+										{@const subLabel = !bot.running
+											? t('myaaw.bots.stopped')
+											: isExternal
+												? runtimeShortLabel(bot)
+												: 'Myaaw'}
 										<DropdownMenu.Item
 											data-bots-composer-agent-option={bot.name}
 											onclick={() => {
 												quickTargetAgent = bot.name;
 												quickTextarea?.focus();
 											}}
-											class="flex items-center gap-2 py-1.5"
+											class="flex items-center gap-2.5 py-2 pr-2.5 pl-2.5"
 										>
 											<span
 												class={[
-													'relative grid h-6 w-6 shrink-0 place-items-center rounded-lg',
+													'relative grid h-8 w-8 shrink-0 place-items-center rounded-xl ring-1 ring-border/40',
 													itemAccent.softBg
 												]}
 											>
 												<Myaaw
-													mood={bot.running ? 'attentif' : 'somnolent'}
-													size={18}
+													mood="attentif"
+													cycle={bot.running ? undefined : 'sleep'}
+													size={26}
 													tight
 													color={colorOf(bot.agent_color)}
+												/>
+												<RuntimeBadge
+													runtimeType={bot.runtime_type}
+													runtimePreset={bot.runtime_preset}
+													size="sm"
 												/>
 												<span
 													aria-hidden="true"
 													class={[
-														'absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-1 ring-card',
+														'absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-card',
 														bot.running ? 'bg-emerald-500' : 'bg-muted-foreground/50'
 													]}
 												></span>
@@ -1135,7 +1149,7 @@
 											<div class="min-w-0 flex-1">
 												<div class="truncate text-xs font-medium text-foreground">{bot.name}</div>
 												<div class="truncate text-[10px] text-muted-foreground">
-													{bot.running ? runtimeShortLabel(bot) : t('myaaw.bots.stopped')}
+													{subLabel}
 												</div>
 											</div>
 											{#if selected}
