@@ -1654,7 +1654,7 @@
 					<div
 						data-desktop-page-body
 						class={[
-							'w-full px-3.5 sm:px-4 lg:px-6',
+							'flex min-h-full w-full flex-col px-3.5 sm:px-4 lg:px-6',
 							mobileTabBarReservesSpace
 								? 'pb-[var(--mobile-tabbar-clearance)] md:pb-4 lg:pb-6'
 								: 'pb-[max(1rem,var(--safe-bottom))] md:pb-4 lg:pb-6',

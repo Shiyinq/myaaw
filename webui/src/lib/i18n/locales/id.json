@@ -2155,7 +2155,13 @@
 			"lounge_view_grid": "Tampilan grid",
 			"lounge_view_list": "Tampilan daftar",
 			"lounge_rooms": "Ruang grup",
-			"lounge_waiting": "Menunggu perhatianmu"
+			"lounge_waiting": "Menunggu perhatianmu",
+			"lounge_focus_hint": "Pilih bot atau grup di sidebar, atau mulai yang baru.",
+			"lounge_browse_all": "Lihat semua bot",
+			"lounge_focus_view": "Tampilan ringkas",
+			"lounge_composer_placeholder": "Kirim pesan ke {name} untuk mulai obrolan baru...",
+			"lounge_composer_pick_agent": "Pilih agen",
+			"lounge_composer_starting": "Menyalakan {name}..."
 		},
 		"focus": {
 			"rail_label": "Navigasi fokus",

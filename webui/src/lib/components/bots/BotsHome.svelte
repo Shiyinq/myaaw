@@ -5,15 +5,21 @@
 	import BotsFiltersSkeleton from './BotsFiltersSkeleton.svelte';
 	import BotsGridSkeleton from './BotsGridSkeleton.svelte';
 	import { tick, untrack } from 'svelte';
+	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import {
 		ArrowUpRight,
 		Bot,
+		Check,
+		ChevronDown,
+		ChevronRight,
 		Ellipsis,
+		FileText,
 		LayoutGrid,
 		List,
 		Loader2,
 		MessageSquarePlus,
+		Minimize2,
 		Play,
 		Plus,
 		RefreshCw,
@@ -25,6 +31,7 @@
 		Users,
 		X
 	} from 'lucide-svelte';
+	import ChatComposer from '$lib/components/app/ChatComposer.svelte';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import RuntimeBadge from '$lib/components/common/RuntimeBadge.svelte';
 	import TopBarActions from '$lib/components/app/TopBarActions.svelte';
@@ -33,7 +40,7 @@
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { groupAccent } from '$lib/components/groups/accent';
 	import { colorOf, type BloubCycle, type BloubMood } from '$lib/bloub';
-	import { agentSelection, groupsStore, toastStore } from '$lib/stores';
+	import { agentSelection, agentsStore, groupsStore, preferences, toastStore } from '$lib/stores';
 	import { createAgentDialog } from '$lib/stores/createAgentDialog.svelte';
 	import { fleetBulk, type FleetBulkKind } from '$lib/stores/fleetBulk.svelte';
 	import {
@@ -48,7 +55,22 @@
 	import { serverStore } from '$lib/stores/server.svelte';
 	import { unreadChats } from '$lib/stores/unreadChats.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
+	import { cn } from '$lib/utils';
 	import { getErrorMessage } from '$lib/utils/api';
+	import { isOverlayOpen, isTypingTarget, matchesShortcut } from '$lib/utils/keys';
+	import {
+		MAX_CHAT_FILES,
+		MAX_CHAT_IMAGES,
+		isSupportedChatAttachment,
+		prepareChatAttachments,
+		type PendingFile,
+		type PendingImage
+	} from '$lib/utils/chatAttachments';
+	import {
+		createSpeechDictation,
+		resolveDictationLanguage
+	} from '$lib/utils/speechDictation.svelte';
+	import { formatSize } from '$lib/utils/format';
 	import { formatChatTimestamp } from '$lib/utils/time';
 	import type { AgentInfo, GroupSummary } from '$lib/types';
 
@@ -59,11 +81,20 @@
 	const { t, locale } = useTranslation();
 
 	const VIEW_STORAGE_KEY = 'myaaw_bots_lounge_view';
+	const WIDE_MEDIA_QUERY = '(min-width: 768px)';
 
 	function loadViewMode(): ViewMode {
 		if (typeof localStorage === 'undefined') return 'grid';
 		return localStorage.getItem(VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid';
 	}
+
+	let wide = $state(
+		typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? window.matchMedia(WIDE_MEDIA_QUERY).matches
+			: false
+	);
+	let showFullCatalog = $state(false);
+	const compactLounge = $derived(wide && !showFullCatalog);
 
 	let query = $state('');
 	let activeTab = $state<LoungeTab>('all');
@@ -72,6 +103,43 @@
 	let busyBot = $state('');
 	let busyBotAction = $state<'' | 'start' | 'stop' | 'restart'>('');
 	let refreshing = $state(false);
+	let quickPrompt = $state('');
+	let quickTargetAgent = $state('');
+	let quickSending = $state(false);
+	let quickStartingAgent = $state('');
+	let quickTextarea = $state<HTMLTextAreaElement | null>(null);
+	let quickFileInput = $state<HTMLInputElement | null>(null);
+	let quickDragOver = $state(false);
+	let quickPendingImages = $state<PendingImage[]>([]);
+	let quickPendingFiles = $state<PendingFile[]>([]);
+
+	const quickDictation = createSpeechDictation({
+		getText: () => quickPrompt,
+		setText: async (value) => {
+			quickPrompt = value;
+			await tick();
+			quickTextarea?.dispatchEvent(new Event('input', { bubbles: true }));
+		},
+		getLanguage: () => resolveDictationLanguage(preferences.value.dictationLang, locale.value),
+		onError: (key) => toastStore.error(t(key))
+	});
+
+	$effect(() => {
+		if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+		const mq = window.matchMedia(WIDE_MEDIA_QUERY);
+		const sync = () => {
+			wide = mq.matches;
+		};
+		sync();
+		mq.addEventListener('change', sync);
+		return () => mq.removeEventListener('change', sync);
+	});
+
+	$effect(() => {
+		if (!wide && showFullCatalog) {
+			showFullCatalog = false;
+		}
+	});
 
 	$effect(() => {
 		if (!isAuthenticated.value) return;
@@ -222,6 +290,38 @@
 		[...agentSelection.agents].filter((bot) => bot.running).sort(compareBots)
 	);
 
+	// Agent options for the Focus Lounge quick composer: running bots first, then
+	// default agent, then alphabetical so active agents are easiest to pick.
+	const composerAgentOptions = $derived(
+		[...agentSelection.agents].sort((a, b) => {
+			if (a.running !== b.running) return a.running ? -1 : 1;
+			if (Boolean(a.default) !== Boolean(b.default)) return a.default ? -1 : 1;
+			return a.name.localeCompare(b.name);
+		})
+	);
+
+	const selectedQuickBot = $derived.by(() => {
+		const list = composerAgentOptions;
+		if (list.length === 0) return null;
+		if (quickTargetAgent) {
+			const explicit = list.find((bot) => bot.name === quickTargetAgent);
+			if (explicit) return explicit;
+		}
+		if (agentSelection.current?.running) return agentSelection.current;
+		if (onlineAgents.length > 0) return onlineAgents[0];
+		return agentSelection.current ?? list[0];
+	});
+
+	const canSendQuick = $derived(
+		Boolean(
+			selectedQuickBot &&
+			(quickPrompt.trim().length > 0 ||
+				quickPendingImages.length > 0 ||
+				quickPendingFiles.length > 0) &&
+			!quickSending
+		)
+	);
+
 	function matchesBotSearch(bot: AgentInfo): boolean {
 		if (!searchTerm) return true;
 		const nameMatch = bot.name.toLowerCase().includes(searchTerm);
@@ -286,35 +386,39 @@
 		)
 	);
 
-	// Items temporarily lifted into "Needs your attention" are excluded from the
-	// regular sections below so each bot/group card appears in exactly one place.
+	// On the "All" tab, items lifted into "Needs your attention" are excluded from
+	// the regular sections below so each card appears in one place. Other filter
+	// tabs (Running, Stopped, Groups, custom sections) operate on the full roster
+	// so their counts match the status summary.
 	const regularBots = $derived(
 		agentSelection.agents.filter((bot) => !attentionAgentNames.has(bot.name))
 	);
 	const regularGroups = $derived(
 		groupsStore.groups.filter((grp) => !attentionGroupIds.has(grp.id))
 	);
-	const tabAllCount = $derived(regularBots.length + regularGroups.length);
-	const tabRunningCount = $derived(regularBots.filter((bot) => bot.running).length);
-	const tabStoppedCount = $derived(regularBots.filter((bot) => !bot.running).length);
-	const tabGroupsCount = $derived(regularGroups.length);
+	const tabAllCount = $derived(agentSelection.agents.length + groupsStore.groups.length);
+	const tabRunningCount = $derived(runningCount);
+	const tabStoppedCount = $derived(stoppedCount);
+	const tabGroupsCount = $derived(groupsStore.groups.length);
 
 	function tabSectionCount(sectionId: string): number {
 		let count = 0;
-		for (const bot of regularBots) {
+		for (const bot of agentSelection.agents) {
 			if (botsSidebarStore.homeSectionOf('agent', bot.name) === sectionId) count += 1;
 		}
-		for (const grp of regularGroups) {
+		for (const grp of groupsStore.groups) {
 			if (botsSidebarStore.homeSectionOf('group', grp.id) === sectionId) count += 1;
 		}
 		return count;
 	}
 
 	const selectedCustomSectionId = $derived(activeTab.startsWith('sec:') ? activeTab.slice(4) : '');
+	const showAttentionBlock = $derived(visibleAttentionCount > 0 && activeTab === 'all');
 
 	const filteredBots = $derived.by(() => {
 		if (activeTab === 'groups') return [];
-		return [...regularBots]
+		const source = activeTab === 'all' ? regularBots : agentSelection.agents;
+		return [...source]
 			.filter((bot) => {
 				if (!matchesBotSearch(bot)) return false;
 				if (activeTab === 'running' && !bot.running) return false;
@@ -332,7 +436,8 @@
 
 	const filteredGroups = $derived.by(() => {
 		if (activeTab === 'running' || activeTab === 'stopped') return [];
-		return [...regularGroups]
+		const source = activeTab === 'all' ? regularGroups : groupsStore.groups;
+		return [...source]
 			.filter((grp) => {
 				if (!matchesGroupSearch(grp)) return false;
 				if (
@@ -347,9 +452,7 @@
 	});
 
 	const showEmptyState = $derived(
-		filteredGroups.length === 0 &&
-			filteredBots.length === 0 &&
-			(visibleAttentionCount === 0 || activeTab !== 'all')
+		filteredGroups.length === 0 && filteredBots.length === 0 && !showAttentionBlock
 	);
 
 	const initialLoading = $derived(
@@ -448,6 +551,194 @@
 		await goto('/app/chat?new=1');
 	}
 
+	async function waitForAgentRunning(name: string): Promise<boolean> {
+		for (let attempt = 0; attempt < 25; attempt += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 250));
+			try {
+				const list = await agentsStore.reload();
+				if (list.some((entry) => entry.name === name && entry.running)) return true;
+			} catch {
+				// Transient errors while the agent daemon is booting; keep polling.
+			}
+		}
+		return false;
+	}
+
+	async function addQuickFiles(files: FileList | File[] | null | undefined) {
+		const { images, files: docs } = await prepareChatAttachments(
+			files,
+			quickPendingImages,
+			quickPendingFiles,
+			(key, params) => toastStore.error(t(key, params))
+		);
+		if (images.length > 0) quickPendingImages = [...quickPendingImages, ...images];
+		if (docs.length > 0) quickPendingFiles = [...quickPendingFiles, ...docs];
+	}
+
+	function onQuickFileInput(event: Event) {
+		const el = event.currentTarget as HTMLInputElement;
+		void addQuickFiles(el.files);
+		el.value = '';
+	}
+
+	function onQuickPaste(event: ClipboardEvent) {
+		const files = Array.from(event.clipboardData?.files ?? []);
+		if (files.length === 0) return;
+		if (files.some(isSupportedChatAttachment)) {
+			event.preventDefault();
+		}
+		void addQuickFiles(files);
+	}
+
+	function removeQuickImage(id: string) {
+		quickPendingImages = quickPendingImages.filter((item) => item.id !== id);
+	}
+
+	function removeQuickFile(id: string) {
+		quickPendingFiles = quickPendingFiles.filter((item) => item.id !== id);
+	}
+
+	async function sendQuickChat() {
+		quickDictation.stop();
+		const targetBot = selectedQuickBot;
+		const text = quickPrompt.trim();
+		const imagesToSend = quickPendingImages;
+		const filesToSend = quickPendingFiles;
+		if (
+			!targetBot ||
+			(!text && imagesToSend.length === 0 && filesToSend.length === 0) ||
+			quickSending
+		)
+			return;
+
+		quickSending = true;
+		try {
+			if (!targetBot.running) {
+				quickStartingAgent = targetBot.name;
+				agentSelection.setRunning(targetBot.name, true);
+				try {
+					await serverStore.start(targetBot.name);
+					await waitForAgentRunning(targetBot.name);
+				} catch (err) {
+					agentSelection.clearOptimisticRunning(targetBot.name);
+					await agentSelection.load(true);
+					toastStore.error(getErrorMessage(err));
+					return;
+				} finally {
+					quickStartingAgent = '';
+				}
+			}
+
+			clearLastConversation(targetBot.name);
+			agentSelection.select(targetBot.name);
+			quickPrompt = '';
+			quickPendingImages = [];
+			quickPendingFiles = [];
+			if (quickTextarea) quickTextarea.style.height = '';
+			if (quickFileInput) quickFileInput.value = '';
+
+			const run = chatRuns.start({
+				agent: targetBot.name,
+				conversationId: '',
+				text,
+				images: imagesToSend.map((item) => item.base64),
+				imagesDisplay: imagesToSend.map((item) => item.dataUrl),
+				files: filesToSend.map((item) => ({
+					name: item.name,
+					mime_type: item.mimeType || undefined,
+					data_base64: item.base64
+				})),
+				uploads: filesToSend.map((item) => ({
+					name: item.name,
+					path: '',
+					mime_type: item.mimeType,
+					size: item.size
+				}))
+			});
+
+			// Attach a lightweight redirect callback in case the server emits the new
+			// conversation ID before /app/chat mounts and installs its own view.
+			run.view = {
+				onConversation: (id) => {
+					void goto(`/app/chat/${encodeURIComponent(id)}`, { replaceState: true, noScroll: true });
+				}
+			};
+
+			const initialTarget = run.conversationId
+				? `/app/chat/${encodeURIComponent(run.conversationId)}`
+				: '/app/chat?new=1';
+			await goto(initialTarget);
+
+			if (
+				run.conversationId &&
+				typeof window !== 'undefined' &&
+				!window.location.pathname.includes(run.conversationId)
+			) {
+				await goto(`/app/chat/${encodeURIComponent(run.conversationId)}`, {
+					replaceState: true,
+					noScroll: true
+				});
+			}
+		} finally {
+			quickSending = false;
+			quickStartingAgent = '';
+		}
+	}
+
+	function onQuickKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+		const withModifier = event.metaKey || event.ctrlKey;
+		if (preferences.value.sendKey === 'mod-enter' && !withModifier) return;
+		event.preventDefault();
+		void sendQuickChat();
+	}
+
+	// Match DM & group chat composer shortcuts while the Focus Lounge composer is on screen:
+	// - /: focus composer
+	// - Mod+Enter: send message
+	// - Mod+Shift+F: attach file/image
+	// - Mod+Shift+Space: toggle voice dictation
+	$effect(() => {
+		if (!browser || !compactLounge || !selectedQuickBot) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.defaultPrevented || event.isComposing || isOverlayOpen()) return;
+			if (event.key === 'Escape' && quickDictation.listening) {
+				event.preventDefault();
+				quickDictation.stop();
+				return;
+			}
+			if (matchesShortcut(event, 'mod+enter')) {
+				event.preventDefault();
+				void sendQuickChat();
+				return;
+			}
+			if (matchesShortcut(event, 'mod+shift+space')) {
+				event.preventDefault();
+				quickDictation.toggle();
+				return;
+			}
+			if (matchesShortcut(event, 'mod+shift+f')) {
+				event.preventDefault();
+				if (
+					!(
+						quickPendingImages.length >= MAX_CHAT_IMAGES &&
+						quickPendingFiles.length >= MAX_CHAT_FILES
+					)
+				) {
+					quickFileInput?.click();
+				}
+				return;
+			}
+			if (isTypingTarget(event.target)) return;
+			if (matchesShortcut(event, '/')) {
+				event.preventDefault();
+				quickTextarea?.focus();
+			}
+		};
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	});
+
 	async function runBotServerAction(bot: AgentInfo, kind: 'start' | 'stop' | 'restart') {
 		if (busyBot || fleetBulk.busy) return;
 		busyBot = bot.name;
@@ -504,6 +795,13 @@
 
 <TopBarActions id="bots-home-actions">
 	{#snippet children()}
+		{#if wide && showFullCatalog}
+			<TopBarButton
+				label={t('myaaw.bots.lounge_focus_view')}
+				icon={Minimize2}
+				onclick={() => (showFullCatalog = false)}
+			/>
+		{/if}
 		<TopBarButton
 			label={t('common.refresh')}
 			icon={RefreshCw}
@@ -513,101 +811,90 @@
 	{/snippet}
 </TopBarActions>
 
-<div class="mx-auto flex w-full max-w-6xl flex-col gap-5 pb-8">
-	<!-- Living Lounge Hero Banner -->
-	{#if initialLoading}
-		<BotsOverviewSkeleton />
-	{:else}
-		<section
-			class="relative overflow-hidden rounded-[1.5rem] border bg-linear-to-br from-card via-card to-muted/35 p-4 sm:rounded-3xl sm:p-6"
-		>
-			<div
-				aria-hidden="true"
-				class="pointer-events-none absolute inset-0 rounded-[inherit]"
-				style="background: radial-gradient(240px circle at calc(100% - 3rem) 2rem, color-mix(in oklab, var(--primary) 6%, transparent), transparent 72%);"
-			></div>
-
-			<div class="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-				<div class="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-					<!-- Overlapping live mascot parade -->
-					{#if !agentSelection.loaded && !agentSelection.error}
-						<BotsMascotSkeleton />
-					{:else if onlineAgents.length > 0}
-						<div class="flex shrink-0 items-center -space-x-2.5">
-							{#each onlineAgents.slice(0, 5) as bot (bot.name)}
-								{@const accent = groupAccent(bot.agent_color)}
-								<button
-									type="button"
-									onclick={() => openBotChat(bot)}
-									title={bot.name}
-									aria-label={bot.name}
-									class={[
-										'relative grid h-11 w-11 place-items-center rounded-2xl border border-card shadow-xs ring-2 ring-card transition-transform hover:z-20 hover:-translate-y-1 hover:scale-105',
-										accent.softBg
-									]}
-								>
-									<Myaaw
-										mood={isStreaming(bot.name) ? 'attentif' : 'heureux'}
-										cycle={isStreaming(bot.name) ? 'loading' : undefined}
-										size={34}
-										eager
-										tight
-										color={colorOf(bot.agent_color)}
-									/>
-								</button>
-							{/each}
-							{#if onlineAgents.length > 5}
-								<span
-									class="grid h-11 min-w-11 place-items-center rounded-2xl border border-border/60 bg-muted px-2 text-xs font-semibold text-muted-foreground ring-2 ring-card tabular-nums"
-								>
-									+{onlineAgents.length - 5}
-								</span>
-							{/if}
-						</div>
-					{:else}
-						<div
-							class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-muted/70 ring-1 ring-border/50"
-						>
-							<Myaaw mood="somnolent" size={38} eager tight />
-						</div>
-					{/if}
-
-					<div class="min-w-0 space-y-1">
-						<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-							<span
-								class="inline-flex items-center gap-1.5 text-[15px] font-semibold text-foreground sm:text-sm"
+{#if compactLounge}
+	<!-- Messaging-style Quiet Focus Lounge when the desktop Bots sidebar already lists every bot & group -->
+	<div
+		data-bots-lounge-mode="focus"
+		class="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-6 py-6"
+	>
+		{#if initialLoading}
+			<div class="w-full max-w-2xl">
+				<BotsOverviewSkeleton />
+			</div>
+		{:else}
+			<section class="flex w-full max-w-2xl flex-col items-center gap-4 text-center">
+				{#if onlineAgents.length > 0}
+					<div class="flex items-center justify-center -space-x-2.5">
+						{#each onlineAgents.slice(0, 5) as bot (bot.name)}
+							{@const accent = groupAccent(bot.agent_color)}
+							<button
+								type="button"
+								onclick={() => openBotChat(bot)}
+								title={bot.name}
+								aria-label={bot.name}
+								class={[
+									'relative grid h-12 w-12 place-items-center rounded-2xl border border-card shadow-xs ring-2 ring-card transition-transform hover:z-20 hover:-translate-y-1 hover:scale-105',
+									accent.softBg
+								]}
 							>
-								<span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-								<span class="tabular-nums">{runningCount}</span>
-								{t('myaaw.bots.filter_running')}
+								<Myaaw
+									mood={isStreaming(bot.name) ? 'attentif' : 'heureux'}
+									cycle={isStreaming(bot.name) ? 'loading' : undefined}
+									size={36}
+									eager
+									tight
+									color={colorOf(bot.agent_color)}
+								/>
+							</button>
+						{/each}
+						{#if onlineAgents.length > 5}
+							<span
+								class="grid h-12 min-w-12 place-items-center rounded-2xl border border-border/60 bg-muted px-2 text-xs font-semibold text-muted-foreground ring-2 ring-card tabular-nums"
+							>
+								+{onlineAgents.length - 5}
 							</span>
-							{#if stoppedCount > 0}
-								<span class="text-[13px] text-muted-foreground sm:text-xs">
-									· <span class="font-medium text-foreground/80 tabular-nums">{stoppedCount}</span>
-									{t('myaaw.bots.filter_stopped')}
-								</span>
-							{/if}
-							{#if groupsStore.groups.length > 0}
-								<span class="text-[13px] text-muted-foreground sm:text-xs">
-									· <span class="font-medium text-foreground/80 tabular-nums">
-										{groupsStore.groups.length}
-									</span>
-									{t('myaaw.groups.section_groups')}
-								</span>
-							{/if}
-						</div>
-						<p class="text-[length:var(--mobile-subhead)] text-muted-foreground sm:text-sm">
-							{t('myaaw.home.bots_subtitle')}
-						</p>
+						{/if}
 					</div>
+				{:else}
+					<div
+						class="grid h-14 w-14 place-items-center rounded-2xl bg-card/80 ring-1 ring-border/60"
+					>
+						<Myaaw mood="somnolent" size={44} eager tight />
+					</div>
+				{/if}
+
+				<div class="flex flex-col items-center gap-2">
+					<div
+						class="inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-full border border-border/60 bg-card/75 px-3.5 py-1 text-xs backdrop-blur-xs"
+					>
+						<span class="inline-flex items-center gap-1.5 font-medium text-foreground">
+							<span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+							<span class="tabular-nums">{runningCount}</span>
+							{t('myaaw.bots.filter_running')}
+						</span>
+						{#if stoppedCount > 0}
+							<span class="text-muted-foreground">
+								· <span class="font-medium text-foreground/80 tabular-nums">{stoppedCount}</span>
+								{t('myaaw.bots.filter_stopped')}
+							</span>
+						{/if}
+						{#if groupsStore.groups.length > 0}
+							<span class="text-muted-foreground">
+								· <span class="font-medium text-foreground/80 tabular-nums">
+									{groupsStore.groups.length}
+								</span>
+								{t('myaaw.groups.section_groups')}
+							</span>
+						{/if}
+					</div>
+
+					<p class="max-w-md text-sm text-muted-foreground">
+						{t('myaaw.bots.lounge_focus_hint')}
+					</p>
 				</div>
 
-				<div class="flex shrink-0 flex-wrap items-center gap-2">
-					<Button
-						size="sm"
-						onclick={openNewAgentModal}
-						class="mobile-press h-9 gap-1.5 rounded-xl px-3.5 text-[13px] sm:h-8 sm:px-3"
-					>
+				<div class="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+					<Button size="sm" onclick={openNewAgentModal} class="h-8.5 gap-1.5 rounded-xl px-3.5">
 						<Bot class="h-3.5 w-3.5" />
 						{t('myaaw.groups.new_agent')}
 					</Button>
@@ -615,392 +902,934 @@
 						size="sm"
 						variant="outline"
 						onclick={() => groupsStore.openCreateDialog()}
-						class="mobile-press h-9 gap-1.5 rounded-xl bg-background/70 px-3.5 text-[13px] sm:h-8 sm:px-3"
+						class="h-8.5 gap-1.5 rounded-xl bg-card/70 px-3.5"
 					>
 						<Users class="h-3.5 w-3.5" />
 						{t('myaaw.groups.create_group')}
 					</Button>
-					<DropdownMenu.Root>
-						<DropdownMenu.Trigger>
-							{#snippet child({ props })}
-								<Button
-									{...props}
-									variant="outline"
-									size="icon-sm"
-									aria-label={t('myaaw.home.fleet_actions')}
-									title={t('myaaw.home.fleet_actions')}
-									class="rounded-xl bg-background/70"
-								>
-									{#if fleetBulk.busy}
-										<Loader2 class="h-4 w-4 animate-spin" />
-									{:else}
-										<Ellipsis class="h-4 w-4" />
-									{/if}
-								</Button>
-							{/snippet}
-						</DropdownMenu.Trigger>
-						<DropdownMenu.Content align="end" class="w-60">
-							<DropdownMenu.Item
-								disabled={fleetBulk.busy !== '' ||
-									Boolean(busyBot) ||
-									runningCount === agentSelection.agents.length}
-								onclick={() => void runFleetAction('start')}
-							>
-								{#if fleetBulk.busy === 'start'}
-									<Loader2 class="mr-2 h-4 w-4 animate-spin" />
-								{:else}
-									<Play class="mr-2 h-4 w-4" />
-								{/if}
-								{t('myaaw.server.start_all')}
-							</DropdownMenu.Item>
-							<DropdownMenu.Item
-								disabled={fleetBulk.busy !== '' || Boolean(busyBot) || runningCount === 0}
-								onclick={() => void runFleetAction('restart')}
-							>
-								{#if fleetBulk.busy === 'restart'}
-									<Loader2 class="mr-2 h-4 w-4 animate-spin" />
-								{:else}
-									<RotateCw class="mr-2 h-4 w-4" />
-								{/if}
-								{t('myaaw.server.restart_all')}
-							</DropdownMenu.Item>
-							<DropdownMenu.Item
-								disabled={fleetBulk.busy !== '' || Boolean(busyBot) || runningCount === 0}
-								onclick={() => void runFleetAction('stop')}
-							>
-								{#if fleetBulk.busy === 'stop'}
-									<Loader2 class="mr-2 h-4 w-4 animate-spin" />
-								{:else}
-									<Square class="mr-2 h-4 w-4" />
-								{/if}
-								{t('myaaw.server.stop_all')}
-							</DropdownMenu.Item>
-						</DropdownMenu.Content>
-					</DropdownMenu.Root>
+					{@render fleetActionsMenu()}
 				</div>
-			</div>
-		</section>
-	{/if}
+			</section>
 
-	<!-- Pinned Attention Section: unread & pending-approval cards move here temporarily -->
-	{#if visibleAttentionCount > 0}
-		<section
-			aria-label={t('myaaw.bots.lounge_waiting')}
-			class={[
-				'space-y-3 rounded-3xl border p-4',
-				hasPendingApprovals
-					? 'border-amber-500/35 bg-amber-500/6'
-					: 'border-primary/25 bg-primary/4'
-			]}
-		>
-			<div class="flex items-center justify-between gap-2 px-0.5">
-				<div class="flex items-center gap-2">
-					{#if hasPendingApprovals}
-						<ShieldAlert class="h-4 w-4 text-amber-600 dark:text-amber-400" />
-					{:else}
-						<span class="h-2 w-2 animate-pulse rounded-full bg-primary"></span>
-					{/if}
-					<h2 class="text-[11px] font-semibold tracking-widest text-foreground uppercase">
-						{t('myaaw.bots.lounge_waiting')}
-					</h2>
-					<span
-						class={[
-							'grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-semibold tabular-nums',
-							hasPendingApprovals ? 'bg-amber-500 text-white' : 'bg-primary text-primary-foreground'
-						]}
-					>
-						{visibleAttentionCount}
-					</span>
-				</div>
-			</div>
-
-			{#if viewMode === 'grid'}
-				<div class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-					{#each visibleAttentionItems as item (item.kind === 'group' ? `g:${item.group.id}` : `b:${item.bot.name}`)}
-						{#if item.kind === 'group'}
-							{@render groupCard(item.group, true)}
-						{:else}
-							{@render botGridCard(item.bot)}
-						{/if}
-					{/each}
-				</div>
-			{:else}
-				<div class="divide-y overflow-hidden rounded-2xl border bg-card">
-					{#each visibleAttentionItems as item (item.kind === 'group' ? `g:${item.group.id}` : `b:${item.bot.name}`)}
-						{#if item.kind === 'group'}
-							{@render groupListRow(item.group)}
-						{:else}
-							{@render botListRow(item.bot)}
-						{/if}
-					{/each}
+			{#if agentSelection.error}
+				<div
+					role="alert"
+					class="w-full max-w-2xl rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm text-destructive"
+				>
+					{agentSelection.error}
 				</div>
 			{/if}
-		</section>
-	{/if}
 
-	<!-- Filter Pills + Search + View Switcher -->
-	{#if initialLoading}
-		<BotsFiltersSkeleton />
-	{:else}
-		<div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-			<div
-				role="tablist"
-				aria-label={t('myaaw.bots.filter_label')}
-				class="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-			>
-				<button
-					type="button"
-					role="tab"
-					aria-selected={activeTab === 'all'}
-					onclick={() => (activeTab = 'all')}
-					class={[
-						'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-						activeTab === 'all'
-							? 'border-foreground bg-foreground text-background'
-							: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
-					]}
+			{#if groupsStore.error}
+				<div
+					role="alert"
+					class="w-full max-w-2xl rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm text-destructive"
 				>
-					{t('myaaw.bots.filter_all')}
-					<span class="text-[11px] opacity-75 tabular-nums">{tabAllCount}</span>
-				</button>
-
-				<button
-					type="button"
-					role="tab"
-					aria-selected={activeTab === 'running'}
-					onclick={() => (activeTab = 'running')}
-					class={[
-						'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-						activeTab === 'running'
-							? 'border-foreground bg-foreground text-background'
-							: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
-					]}
-				>
-					<span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-					{t('myaaw.bots.filter_running')}
-					<span class="text-[11px] opacity-75 tabular-nums">{tabRunningCount}</span>
-				</button>
-
-				{#if tabStoppedCount > 0 || activeTab === 'stopped'}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeTab === 'stopped'}
-						onclick={() => (activeTab = 'stopped')}
-						class={[
-							'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-							activeTab === 'stopped'
-								? 'border-foreground bg-foreground text-background'
-								: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
-						]}
-					>
-						{t('myaaw.bots.filter_stopped')}
-						<span class="text-[11px] opacity-75 tabular-nums">{tabStoppedCount}</span>
-					</button>
-				{/if}
-
-				{#if tabGroupsCount > 0 || activeTab === 'groups'}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeTab === 'groups'}
-						onclick={() => (activeTab = 'groups')}
-						class={[
-							'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-							activeTab === 'groups'
-								? 'border-foreground bg-foreground text-background'
-								: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
-						]}
-					>
-						{t('myaaw.groups.section_groups')}
-						<span class="text-[11px] opacity-75 tabular-nums">{tabGroupsCount}</span>
-					</button>
-				{/if}
-
-				{#each customSections as sec (sec.id)}
-					{@const tabKey = `sec:${sec.id}` as LoungeTab}
-					{@const secCount = tabSectionCount(sec.id)}
-					<button
-						type="button"
-						role="tab"
-						aria-selected={activeTab === tabKey}
-						onclick={() => (activeTab = tabKey)}
-						class={[
-							'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-							activeTab === tabKey
-								? 'border-foreground bg-foreground text-background'
-								: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
-						]}
-					>
-						<span class="max-w-28 truncate">{sec.name}</span>
-						<span class="text-[11px] opacity-75 tabular-nums">{secCount}</span>
-					</button>
-				{/each}
-			</div>
-
-			<div class="flex shrink-0 items-center gap-2">
-				<div class="relative min-w-0 flex-1 md:w-56 md:flex-initial">
-					<Search
-						class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-					/>
-					<input
-						type="text"
-						inputmode="search"
-						role="searchbox"
-						bind:value={query}
-						placeholder={t('myaaw.bots.search')}
-						aria-label={t('myaaw.bots.search')}
-						class="h-8.5 w-full rounded-xl border bg-card pr-8 pl-8.5 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30"
-					/>
-					{#if query}
-						<button
-							type="button"
-							onclick={() => (query = '')}
-							aria-label={t('myaaw.conversations.clear_search')}
-							class="absolute top-1/2 right-2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-						>
-							<X class="h-3 w-3" />
-						</button>
-					{/if}
+					{groupsStore.error}
 				</div>
+			{/if}
 
-				<div class="inline-flex shrink-0 items-center rounded-xl border bg-card p-0.5">
+			{#if visibleAttentionCount > 0}
+				<section
+					aria-label={t('myaaw.bots.lounge_waiting')}
+					class={[
+						'w-full max-w-2xl overflow-hidden rounded-2xl border bg-card/95 shadow-xs',
+						hasPendingApprovals ? 'border-amber-500/35' : 'border-border/80'
+					]}
+				>
+					<div
+						class={[
+							'flex items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5',
+							hasPendingApprovals ? 'bg-amber-500/8' : 'bg-muted/25'
+						]}
+					>
+						<div class="flex items-center gap-2">
+							{#if hasPendingApprovals}
+								<ShieldAlert class="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+							{:else}
+								<span class="h-2 w-2 animate-pulse rounded-full bg-primary"></span>
+							{/if}
+							<h2 class="text-[11px] font-semibold tracking-widest text-foreground uppercase">
+								{t('myaaw.bots.lounge_waiting')}
+							</h2>
+							<span
+								class={[
+									'grid h-4.5 min-w-4.5 place-items-center rounded-full px-1.5 text-[10px] font-semibold tabular-nums',
+									hasPendingApprovals
+										? 'bg-amber-500 text-white'
+										: 'bg-primary text-primary-foreground'
+								]}
+							>
+								{visibleAttentionCount}
+							</span>
+						</div>
+					</div>
+
+					<div class="max-h-56 divide-y divide-border/50 overflow-y-auto overscroll-y-contain">
+						{#each visibleAttentionItems as item (item.kind === 'group' ? `g:${item.group.id}` : `b:${item.bot.name}`)}
+							{@render focusAttentionRow(item)}
+						{/each}
+					</div>
+				</section>
+			{/if}
+
+			{#if selectedQuickBot}
+				{@const quickAccent = groupAccent(selectedQuickBot.agent_color)}
+				<section data-bots-quick-composer aria-label={t('myaaw.chat.new')} class="w-full">
+					<ChatComposer
+						bind:value={quickPrompt}
+						bind:textarea={quickTextarea}
+						bind:fileInput={quickFileInput}
+						bind:dragOver={quickDragOver}
+						attachDisabled={quickPendingImages.length >= MAX_CHAT_IMAGES &&
+							quickPendingFiles.length >= MAX_CHAT_FILES}
+						showTray={quickPendingImages.length > 0 ||
+							quickPendingFiles.length > 0 ||
+							quickDragOver}
+						trayFullWidth={quickDragOver}
+						placeholder={t('myaaw.bots.lounge_composer_placeholder', {
+							name: selectedQuickBot.name
+						})}
+						canSend={canSendQuick}
+						sending={quickSending}
+						listening={quickDictation.listening}
+						onFilesDrop={(files) => void addQuickFiles(files)}
+						onFileInput={onQuickFileInput}
+						onPaste={onQuickPaste}
+						onKeydown={onQuickKeydown}
+						onSend={() => void sendQuickChat()}
+						onToggleSpeech={quickDictation.toggle}
+					>
+						{#snippet tray()}
+							{#if quickPendingImages.length > 0}
+								<div class="flex flex-wrap items-center gap-2 p-2.5">
+									{#each quickPendingImages as image (image.id)}
+										<div class="relative">
+											<img
+												src={image.dataUrl}
+												alt={image.name}
+												class="h-16 w-16 rounded-lg border object-cover"
+											/>
+											<button
+												type="button"
+												class="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
+												onclick={() => removeQuickImage(image.id)}
+												aria-label={t('myaaw.chat.remove_image')}
+												title={t('myaaw.chat.remove_image')}
+											>
+												<X class="h-3 w-3" />
+											</button>
+										</div>
+									{/each}
+								</div>
+							{/if}
+							{#if quickPendingFiles.length > 0}
+								<div
+									class={cn(
+										'flex flex-wrap items-center gap-2 p-2.5',
+										quickPendingImages.length > 0 && 'pt-0'
+									)}
+								>
+									{#each quickPendingFiles as file (file.id)}
+										<div
+											class="flex max-w-64 items-center gap-2 rounded-lg border bg-muted/40 px-2 py-1.5"
+										>
+											<FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
+											<span class="min-w-0 flex-1 truncate text-xs">{file.name}</span>
+											<span class="shrink-0 text-[10px] text-muted-foreground">
+												{formatSize(file.size)}
+											</span>
+											<button
+												type="button"
+												class="shrink-0 rounded-full p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+												onclick={() => removeQuickFile(file.id)}
+												aria-label={t('myaaw.chat.remove_image')}
+												title={t('myaaw.chat.remove_image')}
+											>
+												<X class="h-3 w-3" />
+											</button>
+										</div>
+									{/each}
+								</div>
+							{/if}
+							{#if quickDragOver}
+								<p class="px-3.5 py-2 text-[11px] font-medium text-foreground">
+									{t('myaaw.chat.drop_files')}
+								</p>
+							{/if}
+						{/snippet}
+
+						{#snippet controls()}
+							<DropdownMenu.Root>
+								<DropdownMenu.Trigger>
+									{#snippet child({ props })}
+										<button
+											{...props}
+											type="button"
+											disabled={quickSending}
+											data-bots-composer-agent-trigger
+											aria-label={t('myaaw.bots.lounge_composer_pick_agent')}
+											class="inline-flex h-8 max-w-44 items-center gap-1.5 rounded-full border border-border/70 bg-muted/45 py-1 pr-2 pl-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-60"
+										>
+											<span
+												class={[
+													'relative grid h-5 w-5 shrink-0 place-items-center rounded-full',
+													quickAccent.softBg
+												]}
+											>
+												<Myaaw
+													mood={selectedQuickBot.running ? 'attentif' : 'somnolent'}
+													size={16}
+													tight
+													color={colorOf(selectedQuickBot.agent_color)}
+												/>
+												<span
+													aria-hidden="true"
+													class={[
+														'absolute -right-0.5 -bottom-0.5 h-1.5 w-1.5 rounded-full ring-1 ring-card',
+														selectedQuickBot.running ? 'bg-emerald-500' : 'bg-muted-foreground/50'
+													]}
+												></span>
+											</span>
+											<span class="truncate">{selectedQuickBot.name}</span>
+											<ChevronDown class="h-3 w-3 shrink-0 text-muted-foreground" />
+										</button>
+									{/snippet}
+								</DropdownMenu.Trigger>
+								<DropdownMenu.Content align="end" side="top" class="max-h-72 w-64 overflow-y-auto">
+									{#each composerAgentOptions as bot (bot.name)}
+										{@const itemAccent = groupAccent(bot.agent_color)}
+										{@const selected = bot.name === selectedQuickBot.name}
+										<DropdownMenu.Item
+											data-bots-composer-agent-option={bot.name}
+											onclick={() => {
+												quickTargetAgent = bot.name;
+												quickTextarea?.focus();
+											}}
+											class="flex items-center gap-2.5 py-2"
+										>
+											<span
+												class={[
+													'relative grid h-6 w-6 shrink-0 place-items-center rounded-lg',
+													itemAccent.softBg
+												]}
+											>
+												<Myaaw
+													mood={bot.running ? 'attentif' : 'somnolent'}
+													size={18}
+													tight
+													color={colorOf(bot.agent_color)}
+												/>
+												<span
+													aria-hidden="true"
+													class={[
+														'absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full ring-1 ring-card',
+														bot.running ? 'bg-emerald-500' : 'bg-muted-foreground/50'
+													]}
+												></span>
+											</span>
+											<div class="min-w-0 flex-1">
+												<div class="truncate text-xs font-medium text-foreground">{bot.name}</div>
+												<div class="truncate text-[10px] text-muted-foreground">
+													{bot.running ? runtimeShortLabel(bot) : t('myaaw.bots.stopped')}
+												</div>
+											</div>
+											{#if selected}
+												<Check class="h-3.5 w-3.5 shrink-0 text-primary" />
+											{/if}
+										</DropdownMenu.Item>
+									{/each}
+								</DropdownMenu.Content>
+							</DropdownMenu.Root>
+						{/snippet}
+						{#snippet footer()}
+							{#if quickStartingAgent}
+								<p
+									class="mt-1.5 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground"
+								>
+									<Loader2 class="h-3 w-3 animate-spin" />
+									{t('myaaw.bots.lounge_composer_starting', { name: quickStartingAgent })}
+								</p>
+							{/if}
+						{/snippet}
+					</ChatComposer>
+				</section>
+			{/if}
+
+			{#if agentSelection.agents.length > 0 || groupsStore.groups.length > 0}
+				<div class="flex justify-center">
 					<button
 						type="button"
-						onclick={() => setViewMode('grid')}
-						aria-pressed={viewMode === 'grid'}
-						title={t('myaaw.bots.lounge_view_grid')}
-						aria-label={t('myaaw.bots.lounge_view_grid')}
-						class={[
-							'grid h-7 w-7 place-items-center rounded-lg transition-colors',
-							viewMode === 'grid'
-								? 'bg-muted text-foreground'
-								: 'text-muted-foreground hover:text-foreground'
-						]}
+						data-bots-browse-all
+						onclick={() => (showFullCatalog = true)}
+						class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
 					>
 						<LayoutGrid class="h-3.5 w-3.5" />
-					</button>
-					<button
-						type="button"
-						onclick={() => setViewMode('list')}
-						aria-pressed={viewMode === 'list'}
-						title={t('myaaw.bots.lounge_view_list')}
-						aria-label={t('myaaw.bots.lounge_view_list')}
-						class={[
-							'grid h-7 w-7 place-items-center rounded-lg transition-colors',
-							viewMode === 'list'
-								? 'bg-muted text-foreground'
-								: 'text-muted-foreground hover:text-foreground'
-						]}
-					>
-						<List class="h-3.5 w-3.5" />
+						{t('myaaw.bots.lounge_browse_all')}
 					</button>
 				</div>
-			</div>
-		</div>
-	{/if}
-
-	{#if agentSelection.error}
-		<div
-			role="alert"
-			class="rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm text-destructive"
-		>
-			{agentSelection.error}
-		</div>
-	{/if}
-
-	{#if groupsStore.error}
-		<div
-			role="alert"
-			class="rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm text-destructive"
-		>
-			{groupsStore.error}
-		</div>
-	{/if}
-
-	<!-- Empty search/filter state -->
-	{#if showEmptyState && initialLoading}
-		<BotsGridSkeleton />
-	{:else if showEmptyState && !agentSelection.error && !groupsStore.error}
-		<div
-			class="flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed bg-card/40 px-6 py-14 text-center"
-		>
-			<EmptyMascot />
-			<div class="space-y-1">
-				<p class="text-sm font-semibold text-foreground">
-					{searchTerm ? t('myaaw.bots.no_matches') : t('myaaw.bots.empty_filter')}
-				</p>
-				<p class="text-xs text-muted-foreground">{t('myaaw.home.new_agent_desc')}</p>
-			</div>
-			{#if searchTerm || activeTab !== 'all'}
-				<Button
-					size="sm"
-					variant="outline"
-					onclick={() => {
-						query = '';
-						activeTab = 'all';
-					}}
-				>
-					{t('myaaw.bots.filter_all')}
-				</Button>
-			{:else}
-				<Button size="sm" onclick={openNewAgentModal}>
-					<Plus class="mr-1.5 h-3.5 w-3.5" />
-					{t('myaaw.groups.new_agent')}
-				</Button>
 			{/if}
-		</div>
-	{:else}
-		<!-- Group Rooms Showcase -->
-		{#if filteredGroups.length > 0}
-			<section class="space-y-2.5">
-				<div class="flex items-center justify-between px-0.5">
-					<h2 class="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">
-						{t('myaaw.bots.lounge_rooms')}
-					</h2>
-					<span class="text-[11px] font-medium text-muted-foreground tabular-nums">
-						{filteredGroups.length}
-					</span>
-				</div>
+		{/if}
+	</div>
+{:else}
+	<div data-bots-lounge-mode="full" class="mx-auto flex w-full max-w-6xl flex-col gap-5 pb-8">
+		<!-- Living Lounge Hero Banner -->
+		{#if initialLoading}
+			<BotsOverviewSkeleton />
+		{:else}
+			<section
+				class="relative overflow-hidden rounded-[1.5rem] border bg-linear-to-br from-card via-card to-muted/35 p-4 sm:rounded-3xl sm:p-6"
+			>
+				<div
+					aria-hidden="true"
+					class="pointer-events-none absolute inset-0 rounded-[inherit]"
+					style="background: radial-gradient(240px circle at calc(100% - 3rem) 2rem, color-mix(in oklab, var(--primary) 6%, transparent), transparent 72%);"
+				></div>
 
-				<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-					{#each filteredGroups as grp (grp.id)}
-						{@render groupCard(grp)}
-					{/each}
+				<div class="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+					<div class="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+						<!-- Overlapping live mascot parade -->
+						{#if !agentSelection.loaded && !agentSelection.error}
+							<BotsMascotSkeleton />
+						{:else if onlineAgents.length > 0}
+							<div class="flex shrink-0 items-center -space-x-2.5">
+								{#each onlineAgents.slice(0, 5) as bot (bot.name)}
+									{@const accent = groupAccent(bot.agent_color)}
+									<button
+										type="button"
+										onclick={() => openBotChat(bot)}
+										title={bot.name}
+										aria-label={bot.name}
+										class={[
+											'relative grid h-11 w-11 place-items-center rounded-2xl border border-card shadow-xs ring-2 ring-card transition-transform hover:z-20 hover:-translate-y-1 hover:scale-105',
+											accent.softBg
+										]}
+									>
+										<Myaaw
+											mood={isStreaming(bot.name) ? 'attentif' : 'heureux'}
+											cycle={isStreaming(bot.name) ? 'loading' : undefined}
+											size={34}
+											eager
+											tight
+											color={colorOf(bot.agent_color)}
+										/>
+									</button>
+								{/each}
+								{#if onlineAgents.length > 5}
+									<span
+										class="grid h-11 min-w-11 place-items-center rounded-2xl border border-border/60 bg-muted px-2 text-xs font-semibold text-muted-foreground ring-2 ring-card tabular-nums"
+									>
+										+{onlineAgents.length - 5}
+									</span>
+								{/if}
+							</div>
+						{:else}
+							<div
+								class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-muted/70 ring-1 ring-border/50"
+							>
+								<Myaaw mood="somnolent" size={38} eager tight />
+							</div>
+						{/if}
+
+						<div class="min-w-0 space-y-1">
+							<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+								<span
+									class="inline-flex items-center gap-1.5 text-[15px] font-semibold text-foreground sm:text-sm"
+								>
+									<span class="h-2 w-2 rounded-full bg-emerald-500"></span>
+									<span class="tabular-nums">{runningCount}</span>
+									{t('myaaw.bots.filter_running')}
+								</span>
+								{#if stoppedCount > 0}
+									<span class="text-[13px] text-muted-foreground sm:text-xs">
+										· <span class="font-medium text-foreground/80 tabular-nums">{stoppedCount}</span
+										>
+										{t('myaaw.bots.filter_stopped')}
+									</span>
+								{/if}
+								{#if groupsStore.groups.length > 0}
+									<span class="text-[13px] text-muted-foreground sm:text-xs">
+										· <span class="font-medium text-foreground/80 tabular-nums">
+											{groupsStore.groups.length}
+										</span>
+										{t('myaaw.groups.section_groups')}
+									</span>
+								{/if}
+							</div>
+							<p class="text-[length:var(--mobile-subhead)] text-muted-foreground sm:text-sm">
+								{t('myaaw.home.bots_subtitle')}
+							</p>
+						</div>
+					</div>
+
+					<div class="flex shrink-0 flex-wrap items-center gap-2">
+						<Button
+							size="sm"
+							onclick={openNewAgentModal}
+							class="mobile-press h-9 gap-1.5 rounded-xl px-3.5 text-[13px] sm:h-8 sm:px-3"
+						>
+							<Bot class="h-3.5 w-3.5" />
+							{t('myaaw.groups.new_agent')}
+						</Button>
+						<Button
+							size="sm"
+							variant="outline"
+							onclick={() => groupsStore.openCreateDialog()}
+							class="mobile-press h-9 gap-1.5 rounded-xl bg-background/70 px-3.5 text-[13px] sm:h-8 sm:px-3"
+						>
+							<Users class="h-3.5 w-3.5" />
+							{t('myaaw.groups.create_group')}
+						</Button>
+						{@render fleetActionsMenu()}
+					</div>
 				</div>
 			</section>
 		{/if}
 
-		<!-- Agents Gallery or Compact List -->
-		{#if filteredBots.length > 0}
-			<section class="space-y-2.5">
-				<div class="flex items-center justify-between px-0.5">
-					<h2 class="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">
-						{t('myaaw.bots.section_all')}
-					</h2>
-					<span class="text-[11px] font-medium text-muted-foreground tabular-nums">
-						{filteredBots.length}
-					</span>
+		<!-- Pinned Attention Section: unread & pending-approval cards move here temporarily -->
+		{#if showAttentionBlock}
+			<section
+				aria-label={t('myaaw.bots.lounge_waiting')}
+				class={[
+					'space-y-3 rounded-3xl border p-4',
+					hasPendingApprovals
+						? 'border-amber-500/35 bg-amber-500/6'
+						: 'border-primary/25 bg-primary/4'
+				]}
+			>
+				<div class="flex items-center justify-between gap-2 px-0.5">
+					<div class="flex items-center gap-2">
+						{#if hasPendingApprovals}
+							<ShieldAlert class="h-4 w-4 text-amber-600 dark:text-amber-400" />
+						{:else}
+							<span class="h-2 w-2 animate-pulse rounded-full bg-primary"></span>
+						{/if}
+						<h2 class="text-[11px] font-semibold tracking-widest text-foreground uppercase">
+							{t('myaaw.bots.lounge_waiting')}
+						</h2>
+						<span
+							class={[
+								'grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-semibold tabular-nums',
+								hasPendingApprovals
+									? 'bg-amber-500 text-white'
+									: 'bg-primary text-primary-foreground'
+							]}
+						>
+							{visibleAttentionCount}
+						</span>
+					</div>
 				</div>
 
 				{#if viewMode === 'grid'}
 					<div class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-						{#each filteredBots as bot (bot.name)}
-							{@render botGridCard(bot)}
+						{#each visibleAttentionItems as item (item.kind === 'group' ? `g:${item.group.id}` : `b:${item.bot.name}`)}
+							{#if item.kind === 'group'}
+								{@render groupCard(item.group, true)}
+							{:else}
+								{@render botGridCard(item.bot)}
+							{/if}
 						{/each}
 					</div>
 				{:else}
-					<!-- Sleek Dense List View -->
 					<div class="divide-y overflow-hidden rounded-2xl border bg-card">
-						{#each filteredBots as bot (bot.name)}
-							{@render botListRow(bot)}
+						{#each visibleAttentionItems as item (item.kind === 'group' ? `g:${item.group.id}` : `b:${item.bot.name}`)}
+							{#if item.kind === 'group'}
+								{@render groupListRow(item.group)}
+							{:else}
+								{@render botListRow(item.bot)}
+							{/if}
 						{/each}
 					</div>
 				{/if}
 			</section>
 		{/if}
+
+		<!-- Filter Pills + Search + View Switcher -->
+		{#if initialLoading}
+			<BotsFiltersSkeleton />
+		{:else}
+			<div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+				<div
+					role="tablist"
+					aria-label={t('myaaw.bots.filter_label')}
+					class="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+				>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTab === 'all'}
+						onclick={() => (activeTab = 'all')}
+						class={[
+							'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+							activeTab === 'all'
+								? 'border-foreground bg-foreground text-background'
+								: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
+						]}
+					>
+						{t('myaaw.bots.filter_all')}
+						<span class="text-[11px] opacity-75 tabular-nums">{tabAllCount}</span>
+					</button>
+
+					<button
+						type="button"
+						role="tab"
+						aria-selected={activeTab === 'running'}
+						onclick={() => (activeTab = 'running')}
+						class={[
+							'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+							activeTab === 'running'
+								? 'border-foreground bg-foreground text-background'
+								: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
+						]}
+					>
+						<span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+						{t('myaaw.bots.filter_running')}
+						<span class="text-[11px] opacity-75 tabular-nums">{tabRunningCount}</span>
+					</button>
+
+					{#if tabStoppedCount > 0 || activeTab === 'stopped'}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeTab === 'stopped'}
+							onclick={() => (activeTab = 'stopped')}
+							class={[
+								'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+								activeTab === 'stopped'
+									? 'border-foreground bg-foreground text-background'
+									: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
+							]}
+						>
+							{t('myaaw.bots.filter_stopped')}
+							<span class="text-[11px] opacity-75 tabular-nums">{tabStoppedCount}</span>
+						</button>
+					{/if}
+
+					{#if tabGroupsCount > 0 || activeTab === 'groups'}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeTab === 'groups'}
+							onclick={() => (activeTab = 'groups')}
+							class={[
+								'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+								activeTab === 'groups'
+									? 'border-foreground bg-foreground text-background'
+									: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
+							]}
+						>
+							{t('myaaw.groups.section_groups')}
+							<span class="text-[11px] opacity-75 tabular-nums">{tabGroupsCount}</span>
+						</button>
+					{/if}
+
+					{#each customSections as sec (sec.id)}
+						{@const tabKey = `sec:${sec.id}` as LoungeTab}
+						{@const secCount = tabSectionCount(sec.id)}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={activeTab === tabKey}
+							onclick={() => (activeTab = tabKey)}
+							class={[
+								'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+								activeTab === tabKey
+									? 'border-foreground bg-foreground text-background'
+									: 'border-border/80 bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
+							]}
+						>
+							<span class="max-w-28 truncate">{sec.name}</span>
+							<span class="text-[11px] opacity-75 tabular-nums">{secCount}</span>
+						</button>
+					{/each}
+				</div>
+
+				<div class="flex shrink-0 items-center gap-2">
+					<div class="relative min-w-0 flex-1 md:w-56 md:flex-initial">
+						<Search
+							class="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+						/>
+						<input
+							type="text"
+							inputmode="search"
+							role="searchbox"
+							bind:value={query}
+							placeholder={t('myaaw.bots.search')}
+							aria-label={t('myaaw.bots.search')}
+							class="h-8.5 w-full rounded-xl border bg-card pr-8 pl-8.5 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30"
+						/>
+						{#if query}
+							<button
+								type="button"
+								onclick={() => (query = '')}
+								aria-label={t('myaaw.conversations.clear_search')}
+								class="absolute top-1/2 right-2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+							>
+								<X class="h-3 w-3" />
+							</button>
+						{/if}
+					</div>
+
+					<div class="inline-flex shrink-0 items-center rounded-xl border bg-card p-0.5">
+						<button
+							type="button"
+							onclick={() => setViewMode('grid')}
+							aria-pressed={viewMode === 'grid'}
+							title={t('myaaw.bots.lounge_view_grid')}
+							aria-label={t('myaaw.bots.lounge_view_grid')}
+							class={[
+								'grid h-7 w-7 place-items-center rounded-lg transition-colors',
+								viewMode === 'grid'
+									? 'bg-muted text-foreground'
+									: 'text-muted-foreground hover:text-foreground'
+							]}
+						>
+							<LayoutGrid class="h-3.5 w-3.5" />
+						</button>
+						<button
+							type="button"
+							onclick={() => setViewMode('list')}
+							aria-pressed={viewMode === 'list'}
+							title={t('myaaw.bots.lounge_view_list')}
+							aria-label={t('myaaw.bots.lounge_view_list')}
+							class={[
+								'grid h-7 w-7 place-items-center rounded-lg transition-colors',
+								viewMode === 'list'
+									? 'bg-muted text-foreground'
+									: 'text-muted-foreground hover:text-foreground'
+							]}
+						>
+							<List class="h-3.5 w-3.5" />
+						</button>
+					</div>
+				</div>
+			</div>
+		{/if}
+
+		{#if agentSelection.error}
+			<div
+				role="alert"
+				class="rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm text-destructive"
+			>
+				{agentSelection.error}
+			</div>
+		{/if}
+
+		{#if groupsStore.error}
+			<div
+				role="alert"
+				class="rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm text-destructive"
+			>
+				{groupsStore.error}
+			</div>
+		{/if}
+
+		<!-- Empty search/filter state -->
+		{#if showEmptyState && initialLoading}
+			<BotsGridSkeleton />
+		{:else if showEmptyState && !agentSelection.error && !groupsStore.error}
+			<div
+				class="flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed bg-card/40 px-6 py-14 text-center"
+			>
+				<EmptyMascot />
+				<div class="space-y-1">
+					<p class="text-sm font-semibold text-foreground">
+						{searchTerm ? t('myaaw.bots.no_matches') : t('myaaw.bots.empty_filter')}
+					</p>
+					<p class="text-xs text-muted-foreground">{t('myaaw.home.new_agent_desc')}</p>
+				</div>
+				{#if searchTerm || activeTab !== 'all'}
+					<Button
+						size="sm"
+						variant="outline"
+						onclick={() => {
+							query = '';
+							activeTab = 'all';
+						}}
+					>
+						{t('myaaw.bots.filter_all')}
+					</Button>
+				{:else}
+					<Button size="sm" onclick={openNewAgentModal}>
+						<Plus class="mr-1.5 h-3.5 w-3.5" />
+						{t('myaaw.groups.new_agent')}
+					</Button>
+				{/if}
+			</div>
+		{:else}
+			<!-- Group Rooms Showcase -->
+			{#if filteredGroups.length > 0}
+				<section class="space-y-2.5">
+					<div class="flex items-center justify-between px-0.5">
+						<h2 class="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">
+							{t('myaaw.bots.lounge_rooms')}
+						</h2>
+						<span class="text-[11px] font-medium text-muted-foreground tabular-nums">
+							{filteredGroups.length}
+						</span>
+					</div>
+
+					<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+						{#each filteredGroups as grp (grp.id)}
+							{@render groupCard(grp)}
+						{/each}
+					</div>
+				</section>
+			{/if}
+
+			<!-- Agents Gallery or Compact List -->
+			{#if filteredBots.length > 0}
+				<section class="space-y-2.5">
+					<div class="flex items-center justify-between px-0.5">
+						<h2 class="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">
+							{t('myaaw.bots.section_all')}
+						</h2>
+						<span class="text-[11px] font-medium text-muted-foreground tabular-nums">
+							{filteredBots.length}
+						</span>
+					</div>
+
+					{#if viewMode === 'grid'}
+						<div class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+							{#each filteredBots as bot (bot.name)}
+								{@render botGridCard(bot)}
+							{/each}
+						</div>
+					{:else}
+						<!-- Sleek Dense List View -->
+						<div class="divide-y overflow-hidden rounded-2xl border bg-card">
+							{#each filteredBots as bot (bot.name)}
+								{@render botListRow(bot)}
+							{/each}
+						</div>
+					{/if}
+				</section>
+			{/if}
+		{/if}
+	</div>
+{/if}
+
+{#snippet fleetActionsMenu()}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					variant="outline"
+					size="icon-sm"
+					aria-label={t('myaaw.home.fleet_actions')}
+					title={t('myaaw.home.fleet_actions')}
+					class="rounded-xl bg-background/70"
+				>
+					{#if fleetBulk.busy}
+						<Loader2 class="h-4 w-4 animate-spin" />
+					{:else}
+						<Ellipsis class="h-4 w-4" />
+					{/if}
+				</Button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="end" class="w-60">
+			<DropdownMenu.Item
+				disabled={fleetBulk.busy !== '' ||
+					Boolean(busyBot) ||
+					runningCount === agentSelection.agents.length}
+				onclick={() => void runFleetAction('start')}
+			>
+				{#if fleetBulk.busy === 'start'}
+					<Loader2 class="mr-2 h-4 w-4 animate-spin" />
+				{:else}
+					<Play class="mr-2 h-4 w-4" />
+				{/if}
+				{t('myaaw.server.start_all')}
+			</DropdownMenu.Item>
+			<DropdownMenu.Item
+				disabled={fleetBulk.busy !== '' || Boolean(busyBot) || runningCount === 0}
+				onclick={() => void runFleetAction('restart')}
+			>
+				{#if fleetBulk.busy === 'restart'}
+					<Loader2 class="mr-2 h-4 w-4 animate-spin" />
+				{:else}
+					<RotateCw class="mr-2 h-4 w-4" />
+				{/if}
+				{t('myaaw.server.restart_all')}
+			</DropdownMenu.Item>
+			<DropdownMenu.Item
+				disabled={fleetBulk.busy !== '' || Boolean(busyBot) || runningCount === 0}
+				onclick={() => void runFleetAction('stop')}
+			>
+				{#if fleetBulk.busy === 'stop'}
+					<Loader2 class="mr-2 h-4 w-4 animate-spin" />
+				{:else}
+					<Square class="mr-2 h-4 w-4" />
+				{/if}
+				{t('myaaw.server.stop_all')}
+			</DropdownMenu.Item>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+{/snippet}
+
+{#snippet focusAttentionRow(item: AttentionItem)}
+	{#if item.kind === 'bot'}
+		{@const bot = item.bot}
+		{@const streaming = isStreaming(bot.name)}
+		{@const approvals = approvalCount(bot.name)}
+		{@const unreads = unreadCount(bot.name)}
+		{@const timeLabel = previewTime(bot)}
+		{@const accent = groupAccent(bot.agent_color)}
+		{@const bloub = botBloubState(bot, hoveredBot === bot.name)}
+		{@const secBadge = customSectionBadge('agent', bot.name)}
+		<button
+			type="button"
+			onmouseenter={() => (hoveredBot = bot.name)}
+			onmouseleave={() => {
+				if (hoveredBot === bot.name) hoveredBot = '';
+			}}
+			onclick={() => openBotChat(bot)}
+			class="group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/45"
+		>
+			<span
+				class={[
+					'relative grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1',
+					accent.softBg,
+					accent.ring
+				]}
+			>
+				<Myaaw
+					mood={bloub.mood}
+					cycle={bloub.cycle}
+					size={28}
+					tight
+					color={colorOf(bot.agent_color)}
+				/>
+				<RuntimeBadge runtimeType={bot.runtime_type} runtimePreset={bot.runtime_preset} />
+				<span
+					aria-hidden="true"
+					class={[
+						'absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-card',
+						streaming
+							? 'animate-pulse bg-primary'
+							: bot.running
+								? 'bg-emerald-500'
+								: 'bg-muted-foreground/40'
+					]}
+				></span>
+			</span>
+
+			<div class="min-w-0 flex-1">
+				<div class="flex items-center gap-2">
+					<span class="truncate text-sm font-semibold text-foreground">{bot.name}</span>
+					{#if secBadge}
+						<span class="truncate text-[11px] text-muted-foreground">{secBadge}</span>
+					{/if}
+				</div>
+				<p
+					class={[
+						'mt-0.5 truncate text-xs',
+						streaming ? 'font-medium text-primary' : 'text-muted-foreground'
+					]}
+				>
+					{previewLine(bot)}
+				</p>
+			</div>
+
+			<div class="flex shrink-0 items-center gap-2">
+				{#if timeLabel}
+					<span class="text-[11px] text-muted-foreground tabular-nums">{timeLabel}</span>
+				{/if}
+				{#if approvals > 0}
+					<span
+						title={t('myaaw.chat.need_approval')}
+						class="inline-flex h-5 items-center gap-0.5 rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white tabular-nums"
+					>
+						<ShieldAlert class="h-2.5 w-2.5" />
+						{approvals}
+					</span>
+				{/if}
+				{#if unreads > 0}
+					<span
+						class="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground tabular-nums"
+					>
+						{unreads}
+					</span>
+				{/if}
+				<ChevronRight
+					class="h-4 w-4 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+				/>
+			</div>
+		</button>
+	{:else}
+		{@const grp = item.group}
+		{@const approvals = groupApprovals(grp)}
+		{@const unreads = groupUnreads(grp)}
+		{@const timeLabel = groupPreviewTime(grp)}
+		<button
+			type="button"
+			onclick={() => openGroupRoom(grp)}
+			class="group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/45"
+		>
+			<span class="flex shrink-0 items-center -space-x-2">
+				{#if grp.members.length > 0}
+					{#each grp.members.slice(0, 2) as member (member.name)}
+						<span
+							class={[
+								'grid h-8 w-8 place-items-center rounded-full ring-2 ring-card',
+								groupAccent(member.agent_color).softBg
+							]}
+						>
+							<Myaaw mood="attentif" size={22} tight color={colorOf(member.agent_color)} />
+						</span>
+					{/each}
+				{:else}
+					<span class="grid h-8 w-8 place-items-center rounded-full bg-muted">
+						<Users class="h-4 w-4 text-muted-foreground" />
+					</span>
+				{/if}
+			</span>
+
+			<div class="min-w-0 flex-1">
+				<div class="flex items-center gap-2">
+					<span class="truncate text-sm font-semibold text-foreground">{grp.name}</span>
+					<span class="truncate text-[11px] text-muted-foreground">
+						{t('myaaw.groups.members_count', { count: grp.member_count || grp.members.length })}
+					</span>
+				</div>
+				<p
+					class={[
+						'mt-0.5 truncate text-xs',
+						grp.running ? 'font-medium text-primary' : 'text-muted-foreground'
+					]}
+				>
+					{groupPreviewLine(grp)}
+				</p>
+			</div>
+
+			<div class="flex shrink-0 items-center gap-2">
+				{#if timeLabel}
+					<span class="text-[11px] text-muted-foreground tabular-nums">{timeLabel}</span>
+				{/if}
+				{#if approvals > 0}
+					<span
+						class="inline-flex h-5 items-center gap-0.5 rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white tabular-nums"
+					>
+						<ShieldAlert class="h-2.5 w-2.5" />
+						{approvals}
+					</span>
+				{/if}
+				{#if unreads > 0}
+					<span
+						class="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground tabular-nums"
+					>
+						{unreads}
+					</span>
+				{/if}
+				<ChevronRight
+					class="h-4 w-4 text-muted-foreground/45 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground"
+				/>
+			</div>
+		</button>
 	{/if}
-</div>
+{/snippet}
 
 {#snippet groupCard(grp: GroupSummary, featured = false)}
 	{@const approvals = groupApprovals(grp)}

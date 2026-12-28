@@ -2155,7 +2155,13 @@
 			"lounge_view_grid": "Grid view",
 			"lounge_view_list": "List view",
 			"lounge_rooms": "Group rooms",
-			"lounge_waiting": "Needs your attention"
+			"lounge_waiting": "Needs your attention",
+			"lounge_focus_hint": "Pick a bot or group from the sidebar, or start something new.",
+			"lounge_browse_all": "Browse all bots",
+			"lounge_focus_view": "Quiet view",
+			"lounge_composer_placeholder": "Message {name} to start a new chat...",
+			"lounge_composer_pick_agent": "Choose agent",
+			"lounge_composer_starting": "Starting {name}..."
 		},
 		"focus": {
 			"rail_label": "Focus navigation",
