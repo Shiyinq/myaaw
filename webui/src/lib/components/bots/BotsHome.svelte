@@ -1096,7 +1096,11 @@
 										</button>
 									{/snippet}
 								</DropdownMenu.Trigger>
-								<DropdownMenu.Content align="end" side="top" class="max-h-72 w-64 overflow-y-auto">
+								<DropdownMenu.Content
+									align="end"
+									side="top"
+									class="max-h-72 w-max max-w-56 min-w-44 overflow-y-auto"
+								>
 									{#each composerAgentOptions as bot (bot.name)}
 										{@const itemAccent = groupAccent(bot.agent_color)}
 										{@const selected = bot.name === selectedQuickBot.name}
@@ -1106,7 +1110,7 @@
 												quickTargetAgent = bot.name;
 												quickTextarea?.focus();
 											}}
-											class="flex items-center gap-2.5 py-2"
+											class="flex items-center gap-2 py-1.5"
 										>
 											<span
 												class={[
@@ -1135,7 +1139,7 @@
 												</div>
 											</div>
 											{#if selected}
-												<Check class="h-3.5 w-3.5 shrink-0 text-primary" />
+												<Check class="ml-2 h-3.5 w-3.5 shrink-0 text-primary" />
 											{/if}
 										</DropdownMenu.Item>
 									{/each}
