@@ -2,6 +2,8 @@
 	import EmptyMascot from '$lib/components/common/EmptyMascot.svelte';
 	import { untrack } from 'svelte';
 	import {
+		Check,
+		Copy,
 		Download,
 		File as FileIcon,
 		FileCode,
@@ -13,6 +15,7 @@
 		Layers,
 		LayoutGrid,
 		List,
+		MoreVertical,
 		Music,
 		Play,
 		RefreshCw,
@@ -26,6 +29,7 @@
 	import { askConfirm } from '$lib/stores/confirm.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { getErrorMessage } from '$lib/utils/api';
+	import { copyText } from '$lib/utils/clipboard';
 	import { detectPreview, type FilePreview } from '$lib/utils/filePreview';
 	import { formatShortDate, formatSize } from '$lib/utils/format';
 	import { videoPreviewSrc } from '$lib/utils/media';
@@ -34,6 +38,7 @@
 	import LightBox from '$lib/components/app/LightBox.svelte';
 	import ProjectDrawer from '$lib/components/app/ProjectDrawer.svelte';
 	import EmptyState from '$lib/components/common/EmptyState.svelte';
+	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { Button } from '$lib/components/ui/button';
 	import ArtifactGridSkeleton from './ArtifactGridSkeleton.svelte';
 	import type { FileEntry, LightboxImage } from '$lib/types';
@@ -48,6 +53,7 @@
 		id: string;
 		name: string;
 		path: string;
+		hostPath: string;
 		size: number;
 		modTime: string;
 		timestamp: number;
@@ -91,6 +97,9 @@
 	let lightboxIndex = $state(0);
 	let activeProject = $state<ArtifactItem | null>(null);
 	let failedThumbs = $state<Record<string, boolean>>({});
+	let copiedPath = $state<string | null>(null);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+	let openCardMenuId = $state<string | null>(null);
 	let generation = 0;
 
 	function isHiddenOrIgnoredFile(name: string): boolean {
@@ -132,6 +141,7 @@
 			id: entry.path,
 			name: entry.name,
 			path: entry.path,
+			hostPath: entry.host_path || entry.path,
 			size: entry.size ?? 0,
 			modTime: entry.mod_time ?? '',
 			timestamp: Number.isNaN(parsed) ? 0 : parsed,
@@ -149,6 +159,7 @@
 			id: entry.path,
 			name: entry.name,
 			path: entry.path,
+			hostPath: entry.host_path || entry.path,
 			size: entry.size ?? 0,
 			modTime: entry.mod_time ?? '',
 			timestamp: Number.isNaN(parsed) ? 0 : parsed,
@@ -344,6 +355,8 @@
 			if (!searchTerm) return true;
 			return (
 				item.name.toLowerCase().includes(searchTerm) ||
+				item.path.toLowerCase().includes(searchTerm) ||
+				item.hostPath.toLowerCase().includes(searchTerm) ||
 				(item.preview?.label.toLowerCase().includes(searchTerm) ?? false) ||
 				bucketLabel(item.bucket).toLowerCase().includes(searchTerm)
 			);
@@ -417,6 +430,7 @@
 						label: item.preview?.label,
 						agent,
 						path: item.path,
+						hostPath: item.hostPath,
 						size: item.size,
 						meta: bucketLabel(item.bucket)
 					};
@@ -579,6 +593,22 @@
 		event?.stopPropagation();
 		if (!agent || item.isProject) return;
 		void filesStore.download(agent, item.path);
+	}
+
+	async function copyArtifactPath(item: ArtifactItem, event?: MouseEvent) {
+		event?.stopPropagation();
+		const target = item.hostPath || item.path;
+		const ok = await copyText(target);
+		if (ok) {
+			copiedPath = item.path;
+			clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => {
+				if (copiedPath === item.path) copiedPath = null;
+			}, 1500);
+			toastStore.success(t('myaaw.artifacts.path_copied'));
+		} else {
+			toastStore.error(t('myaaw.artifacts.copy_path_failed'));
+		}
 	}
 
 	function refresh() {
@@ -828,30 +858,126 @@
 									</div>
 								{/if}
 							</div>
+						</button>
 
-							<div class="flex min-w-0 flex-col gap-1 p-3">
-								<p class="truncate text-sm font-medium text-foreground" title={item.name}>
-									{item.name}
-								</p>
-								<div
-									class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground"
+						<div class="flex min-w-0 flex-col gap-1 p-3">
+							<div class="flex min-w-0 items-center gap-1">
+								<button
+									type="button"
+									onclick={() => void openArtifact(item)}
+									class="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 								>
-									<span class="rounded-full bg-muted/70 px-1.5 py-px text-[10px] font-medium">
-										{bucketLabel(item.bucket)}
-									</span>
-									{#if item.modTime}
-										<span>{formatShortDate(item.modTime)}</span>
-									{/if}
-									{#if !item.isProject && item.size > 0}
-										<span>· {formatSize(item.size)}</span>
+									<p class="truncate text-sm font-medium text-foreground" title={item.name}>
+										{item.name}
+									</p>
+								</button>
+
+								<!-- Touch-only subtle overflow menu inline with the filename (keeps thumbnails unobstructed) -->
+								<div class="-mr-1 hidden shrink-0 [@media(hover:none)]:flex">
+									{#if openCardMenuId === item.id}
+										<DropdownMenu.Root
+											open={true}
+											onOpenChange={(next) => {
+												if (!next && openCardMenuId === item.id) openCardMenuId = null;
+											}}
+										>
+											<DropdownMenu.Trigger
+												data-artifact-card-menu={item.id}
+												aria-label={t('myaaw.artifacts.actions')}
+												class="grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+											>
+												<MoreVertical class="size-3.5" />
+											</DropdownMenu.Trigger>
+											<DropdownMenu.Content align="end" class="w-44">
+												<DropdownMenu.Item
+													data-artifact-copy-path={item.hostPath}
+													onclick={() => {
+														openCardMenuId = null;
+														void copyArtifactPath(item);
+													}}
+												>
+													<Copy class="size-3.5" />
+													<span>{t('myaaw.artifacts.copy_path')}</span>
+												</DropdownMenu.Item>
+												{#if !item.isProject}
+													<DropdownMenu.Item
+														onclick={() => {
+															openCardMenuId = null;
+															downloadArtifact(item);
+														}}
+													>
+														<Download class="size-3.5" />
+														<span>{t('myaaw.files.download')}</span>
+													</DropdownMenu.Item>
+												{/if}
+												<DropdownMenu.Separator />
+												<DropdownMenu.Item
+													variant="destructive"
+													onclick={() => {
+														openCardMenuId = null;
+														void removeArtifact(item);
+													}}
+												>
+													<Trash2 class="size-3.5" />
+													<span>{t('common.delete')}</span>
+												</DropdownMenu.Item>
+											</DropdownMenu.Content>
+										</DropdownMenu.Root>
+									{:else}
+										<button
+											type="button"
+											data-artifact-card-menu={item.id}
+											aria-haspopup="menu"
+											aria-expanded="false"
+											aria-label={t('myaaw.artifacts.actions')}
+											onclick={(event) => {
+												event.stopPropagation();
+												openCardMenuId = item.id;
+											}}
+											class="grid size-6 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+										>
+											<MoreVertical class="size-3.5" />
+										</button>
 									{/if}
 								</div>
 							</div>
-						</button>
+
+							<button
+								type="button"
+								onclick={() => void openArtifact(item)}
+								class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-left text-[11px] text-muted-foreground"
+							>
+								<span class="rounded-full bg-muted/70 px-1.5 py-px text-[10px] font-medium">
+									{bucketLabel(item.bucket)}
+								</span>
+								{#if item.modTime}
+									<span>{formatShortDate(item.modTime)}</span>
+								{/if}
+								{#if !item.isProject && item.size > 0}
+									<span>· {formatSize(item.size)}</span>
+								{/if}
+							</button>
+						</div>
 
 						<div
-							class="pointer-events-none absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+							class="pointer-events-none absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 [@media(hover:none)]:hidden"
 						>
+							<button
+								type="button"
+								data-artifact-copy-path={item.hostPath}
+								onclick={(event) => void copyArtifactPath(item, event)}
+								title={copiedPath === item.path
+									? t('myaaw.artifacts.path_copied')
+									: `${t('myaaw.artifacts.copy_path')} (${item.hostPath})`}
+								aria-label={t('myaaw.artifacts.copy_path')}
+								class="grid h-7 w-7 place-items-center rounded-full bg-background/95 text-foreground shadow-xs ring-1 ring-border/60 transition-colors hover:bg-background"
+							>
+								{#if copiedPath === item.path}
+									<Check class="h-3.5 w-3.5 text-emerald-500" />
+								{:else}
+									<Copy class="h-3.5 w-3.5" />
+								{/if}
+							</button>
 							{#if !item.isProject}
 								<button
 									type="button"
@@ -945,6 +1071,23 @@
 						</button>
 
 						<div class="flex shrink-0 items-center gap-1">
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								data-artifact-copy-path={item.hostPath}
+								class="rounded-full text-muted-foreground hover:text-foreground"
+								onclick={(event) => void copyArtifactPath(item, event)}
+								title={copiedPath === item.path
+									? t('myaaw.artifacts.path_copied')
+									: `${t('myaaw.artifacts.copy_path')} (${item.hostPath})`}
+								aria-label={t('myaaw.artifacts.copy_path')}
+							>
+								{#if copiedPath === item.path}
+									<Check class="h-4 w-4 text-emerald-500" />
+								{:else}
+									<Copy class="h-4 w-4" />
+								{/if}
+							</Button>
 							{#if !item.isProject}
 								<Button
 									variant="ghost"
@@ -989,6 +1132,7 @@
 	<ProjectDrawer
 		{agent}
 		path={activeProject.path}
+		hostPath={activeProject.hostPath}
 		name={activeProject.name}
 		onClose={() => (activeProject = null)}
 	/>

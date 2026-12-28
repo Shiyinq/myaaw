@@ -1524,6 +1524,12 @@
 			"no_matches_desc": "Try a different keyword or filter.",
 			"delete_confirm": "Delete \"{name}\"?",
 			"deleted": "Artifact deleted",
+			"copy_path": "Copy path",
+			"path_copied": "Path copied",
+			"copy_path_failed": "Failed to copy path",
+			"actions": "Artifact actions",
+			"play_video": "Play video",
+			"pause_video": "Pause video",
 			"too_large": "This file is too large to preview here.",
 			"no_preview": "Preview is not available for this file type.",
 			"csv_truncated": "Showing the first 500 of {count} rows."

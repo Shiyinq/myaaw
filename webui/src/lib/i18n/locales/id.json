@@ -1524,6 +1524,12 @@
 			"no_matches_desc": "Coba kata kunci atau filter lain.",
 			"delete_confirm": "Hapus \"{name}\"?",
 			"deleted": "Artifak dihapus",
+			"copy_path": "Salin path",
+			"path_copied": "Path disalin",
+			"copy_path_failed": "Gagal menyalin path",
+			"actions": "Aksi artifak",
+			"play_video": "Putar video",
+			"pause_video": "Jeda video",
 			"too_large": "Berkas ini terlalu besar untuk dipratinjau di sini.",
 			"no_preview": "Pratinjau belum tersedia untuk jenis berkas ini.",
 			"csv_truncated": "Menampilkan 500 baris pertama dari {count} baris."

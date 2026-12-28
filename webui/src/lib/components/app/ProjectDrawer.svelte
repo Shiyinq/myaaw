@@ -1,17 +1,30 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { AlertTriangle, ExternalLink, FolderOpen, Loader2, RefreshCw, X } from 'lucide-svelte';
+	import {
+		AlertTriangle,
+		Check,
+		Copy,
+		ExternalLink,
+		FolderOpen,
+		Loader2,
+		RefreshCw,
+		X
+	} from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { portal } from '$lib/actions/portal';
 	import { projectsStore } from '$lib/stores/projects.svelte';
+	import { toastStore } from '$lib/stores/toast.svelte';
 	import { getRequestBase } from '$lib/constants';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { getErrorMessage } from '$lib/utils/api';
+	import { copyText } from '$lib/utils/clipboard';
 	import type { ProjectStatus } from '$lib/types';
 
 	interface Props {
 		agent: string;
 		path: string;
+		/** Optional full host filesystem path (used when copying the path). */
+		hostPath?: string;
 		name: string;
 		projectType?: string;
 		/** Renders inline inside a workspace tab instead of as a full-screen overlay. */
@@ -19,15 +32,40 @@
 		onClose: () => void;
 	}
 
-	let { agent, path, name, projectType = '', embedded = false, onClose }: Props = $props();
+	let {
+		agent,
+		path,
+		hostPath = '',
+		name,
+		projectType = '',
+		embedded = false,
+		onClose
+	}: Props = $props();
 
 	const { t } = useTranslation();
 
 	let status = $state<ProjectStatus | null>(null);
 	let error = $state('');
 	let loading = $state(true);
+	let copied = $state(false);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let disposed = false;
+
+	const fullPath = $derived(hostPath || path);
+
+	async function copyProjectPath() {
+		if (!fullPath) return;
+		const ok = await copyText(fullPath);
+		if (ok) {
+			copied = true;
+			clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => (copied = false), 1500);
+			toastStore.success(t('myaaw.artifacts.path_copied'));
+		} else {
+			toastStore.error(t('myaaw.artifacts.copy_path_failed'));
+		}
+	}
 
 	const type = $derived(status?.type || projectType);
 
@@ -143,6 +181,24 @@
 				<span class="truncate">{path}</span>
 			</p>
 		</div>
+		{#if fullPath}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				data-project-copy-path={fullPath}
+				onclick={() => void copyProjectPath()}
+				aria-label={t('myaaw.artifacts.copy_path')}
+				title={copied
+					? t('myaaw.artifacts.path_copied')
+					: `${t('myaaw.artifacts.copy_path')} (${fullPath})`}
+			>
+				{#if copied}
+					<Check class="h-4 w-4 text-emerald-500" />
+				{:else}
+					<Copy class="h-4 w-4" />
+				{/if}
+			</Button>
+		{/if}
 		{#if status?.state === 'ready' && status.url}
 			<a
 				href={absoluteUrl(status.url)}

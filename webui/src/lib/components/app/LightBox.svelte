@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import {
+		Check,
 		ChevronLeft,
 		ChevronRight,
+		Copy,
 		Download,
 		ExternalLink,
 		File as FileIcon,
@@ -16,7 +18,9 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { filesStore } from '$lib/stores/files.svelte';
 	import { ensureSigned } from '$lib/stores/mediaSign.svelte';
+	import { toastStore } from '$lib/stores/toast.svelte';
 	import { getErrorMessage } from '$lib/utils/api';
+	import { copyText } from '$lib/utils/clipboard';
 	import { stripFrontmatter, type FilePreviewKind } from '$lib/utils/filePreview';
 	import { parseCsv } from '$lib/utils/csv';
 	import { formatSize } from '$lib/utils/format';
@@ -55,6 +59,39 @@
 	let docLoading = $state(false);
 	let docError = $state('');
 	let loadGeneration = 0;
+	let videoEl = $state<HTMLVideoElement | null>(null);
+	let videoPlaying = $state(false);
+	let copiedPath = $state<string | null>(null);
+	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function toggleVideoPlayback(event?: MouseEvent) {
+		event?.stopPropagation();
+		const el = videoEl;
+		if (!el) return;
+		if (el.paused || el.ended) {
+			void el.play().catch(() => {
+				// Ignore autoplay/playback rejections.
+			});
+		} else {
+			el.pause();
+		}
+	}
+
+	async function copyCurrentPath() {
+		const targetPath = current?.hostPath || current?.path;
+		if (!targetPath) return;
+		const ok = await copyText(targetPath);
+		if (ok) {
+			copiedPath = targetPath;
+			clearTimeout(copiedTimer);
+			copiedTimer = setTimeout(() => {
+				if (copiedPath === targetPath) copiedPath = null;
+			}, 1500);
+			toastStore.success(t('myaaw.artifacts.path_copied'));
+		} else {
+			toastStore.error(t('myaaw.artifacts.copy_path_failed'));
+		}
+	}
 
 	/** Pointer bookkeeping for panning, plus the click used to dismiss the backdrop. */
 	let panPointer: number | null = null;
@@ -162,6 +199,7 @@
 		if (view === lastView) return;
 		lastView = view;
 		resetZoom();
+		videoPlaying = false;
 	});
 
 	// Load text content or sign media URLs on demand whenever the active slide changes.
@@ -431,14 +469,30 @@
 			{:else if kind === 'video'}
 				{#if mediaReady}
 					{#key current.src}
-						<!-- svelte-ignore a11y_media_has_caption -->
-						<video
-							src={videoPreviewSrc(current.src)}
-							controls
-							playsinline
-							preload="metadata"
-							class="max-h-full max-w-full rounded-2xl bg-black shadow-2xl"
-						></video>
+						<div class="relative flex max-h-full max-w-full items-center justify-center">
+							<!-- svelte-ignore a11y_media_has_caption -->
+							<video
+								bind:this={videoEl}
+								src={videoPreviewSrc(current.src)}
+								controls
+								playsinline
+								preload="metadata"
+								onplay={() => (videoPlaying = true)}
+								onpause={() => (videoPlaying = false)}
+								onended={() => (videoPlaying = false)}
+								class="max-h-[calc(100dvh-8rem)] max-w-full rounded-2xl bg-black shadow-2xl"
+							></video>
+							<!-- Invisible tap surface above native controls so mobile users can tap anywhere on the video to play/pause without extra overlay icons -->
+							<button
+								type="button"
+								data-lightbox-video-toggle
+								aria-label={videoPlaying
+									? t('myaaw.artifacts.pause_video')
+									: t('myaaw.artifacts.play_video')}
+								onclick={toggleVideoPlayback}
+								class="absolute inset-x-0 top-0 bottom-14 rounded-t-2xl bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+							></button>
+						</div>
 					{/key}
 				{:else}
 					<Loader2 class="h-7 w-7 animate-spin text-white/70" />
@@ -571,7 +625,7 @@
 		</div>
 
 		<div
-			class="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3"
+			class="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-2 p-3 pt-[max(0.75rem,var(--safe-top))]"
 		>
 			<div class="flex min-w-0 items-center gap-2">
 				{#if canNavigate}
@@ -597,33 +651,35 @@
 
 			<div class="flex shrink-0 items-center gap-1">
 				{#if isImage}
-					<button
-						type="button"
-						class={buttonClass}
-						title={t('myaaw.chat.lightbox_zoom_out')}
-						aria-label={t('myaaw.chat.lightbox_zoom_out')}
-						onclick={() => zoomAt(0.8)}
-					>
-						<ZoomOut class="h-4 w-4" />
-					</button>
-					<button
-						type="button"
-						class="pointer-events-auto min-w-14 rounded-full bg-black/50 px-2 py-1.5 text-xs font-medium text-white tabular-nums transition-colors hover:bg-black/75"
-						title={t('myaaw.chat.lightbox_reset')}
-						aria-label={t('myaaw.chat.lightbox_reset')}
-						onclick={resetZoom}
-					>
-						{zoomLabel}
-					</button>
-					<button
-						type="button"
-						class={buttonClass}
-						title={t('myaaw.chat.lightbox_zoom_in')}
-						aria-label={t('myaaw.chat.lightbox_zoom_in')}
-						onclick={() => zoomAt(1.25)}
-					>
-						<ZoomIn class="h-4 w-4" />
-					</button>
+					<div class="hidden items-center gap-1 sm:flex">
+						<button
+							type="button"
+							class={buttonClass}
+							title={t('myaaw.chat.lightbox_zoom_out')}
+							aria-label={t('myaaw.chat.lightbox_zoom_out')}
+							onclick={() => zoomAt(0.8)}
+						>
+							<ZoomOut class="h-4 w-4" />
+						</button>
+						<button
+							type="button"
+							class="pointer-events-auto min-w-14 rounded-full bg-black/50 px-2 py-1.5 text-xs font-medium text-white tabular-nums transition-colors hover:bg-black/75"
+							title={t('myaaw.chat.lightbox_reset')}
+							aria-label={t('myaaw.chat.lightbox_reset')}
+							onclick={resetZoom}
+						>
+							{zoomLabel}
+						</button>
+						<button
+							type="button"
+							class={buttonClass}
+							title={t('myaaw.chat.lightbox_zoom_in')}
+							aria-label={t('myaaw.chat.lightbox_zoom_in')}
+							onclick={() => zoomAt(1.25)}
+						>
+							<ZoomIn class="h-4 w-4" />
+						</button>
+					</div>
 				{/if}
 				{#if isMediaKind && !isImage && mediaReady}
 					<button
@@ -634,6 +690,25 @@
 						onclick={() => current && window.open(current.src, '_blank', 'noopener,noreferrer')}
 					>
 						<ExternalLink class="h-4 w-4" />
+					</button>
+				{/if}
+				{#if current?.hostPath || current?.path}
+					{@const copyTarget = current.hostPath || current.path || ''}
+					<button
+						type="button"
+						data-lightbox-copy-path={copyTarget}
+						class={buttonClass}
+						title={copiedPath === copyTarget
+							? t('myaaw.artifacts.path_copied')
+							: `${t('myaaw.artifacts.copy_path')} (${copyTarget})`}
+						aria-label={t('myaaw.artifacts.copy_path')}
+						onclick={() => void copyCurrentPath()}
+					>
+						{#if copiedPath === copyTarget}
+							<Check class="h-4 w-4 text-emerald-400" />
+						{:else}
+							<Copy class="h-4 w-4" />
+						{/if}
 					</button>
 				{/if}
 				<button
@@ -668,6 +743,44 @@
 				</button>
 			</div>
 		</div>
+
+		{#if isImage}
+			<div
+				class="pointer-events-none absolute inset-x-0 bottom-[max(1rem,var(--safe-bottom))] flex justify-center sm:hidden"
+			>
+				<div
+					class="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-black/60 p-1 ring-1 ring-white/10 backdrop-blur-md"
+				>
+					<button
+						type="button"
+						class="grid size-8 place-items-center rounded-full text-white transition-colors hover:bg-white/15"
+						title={t('myaaw.chat.lightbox_zoom_out')}
+						aria-label={t('myaaw.chat.lightbox_zoom_out')}
+						onclick={() => zoomAt(0.8)}
+					>
+						<ZoomOut class="h-4 w-4" />
+					</button>
+					<button
+						type="button"
+						class="min-w-12 rounded-full px-2 py-1 text-xs font-medium text-white tabular-nums transition-colors hover:bg-white/15"
+						title={t('myaaw.chat.lightbox_reset')}
+						aria-label={t('myaaw.chat.lightbox_reset')}
+						onclick={resetZoom}
+					>
+						{zoomLabel}
+					</button>
+					<button
+						type="button"
+						class="grid size-8 place-items-center rounded-full text-white transition-colors hover:bg-white/15"
+						title={t('myaaw.chat.lightbox_zoom_in')}
+						aria-label={t('myaaw.chat.lightbox_zoom_in')}
+						onclick={() => zoomAt(1.25)}
+					>
+						<ZoomIn class="h-4 w-4" />
+					</button>
+				</div>
+			</div>
+		{/if}
 
 		{#if canNavigate}
 			<div class="pointer-events-none absolute inset-y-0 left-0 flex items-center p-2">
