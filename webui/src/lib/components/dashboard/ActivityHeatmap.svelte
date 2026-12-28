@@ -106,38 +106,47 @@
 {#if loading}
 	<ActivityHeatmapSkeleton />
 {:else}
-	<div class="flex min-h-0 flex-1 flex-col gap-4">
-		<div
-			class="grid flex-1 content-start grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-x-6 gap-y-5"
-		>
-			{#each grids as grid (grid.key)}
-				<div class="min-w-0 space-y-2">
-					<p class="text-[11px] font-medium text-muted-foreground">{grid.label}</p>
-					<div class="flex gap-2">
-						<div class="grid grid-rows-7 gap-1 text-[9px] text-muted-foreground">
-							{#each weekdayLabels as label, row (row)}
-								<span class="flex h-5 w-7 items-center">
-									{row % 2 === 0 ? label : ''}
-								</span>
-							{/each}
-						</div>
-						<div class="grid grid-flow-col grid-rows-7 gap-1">
-							{#each grid.cells as cell, cellIndex (cellIndex)}
-								{#if cell}
-									<div
-										class={cn('size-5 rounded-sm', levelClasses[level(cell.count)])}
-										title={`${cellLabel.format(
-											new Date(`${cell.date}T00:00:00`)
-										)} · ${t('myaaw.home.activity_cell', { count: cell.count })}`}
-									></div>
-								{:else}
-									<div class="size-5"></div>
-								{/if}
-							{/each}
+	<div class="@container flex min-h-0 flex-1 flex-col gap-3 @[550px]:gap-4">
+		<div class="min-h-0 flex-1 overflow-y-auto pr-1">
+			<div
+				class="grid content-start grid-cols-[repeat(auto-fit,minmax(126px,1fr))] gap-x-3 gap-y-4 @[455px]:grid-cols-[repeat(auto-fit,minmax(142px,1fr))] @[550px]:grid-cols-[repeat(auto-fit,minmax(150px,1fr))] @[550px]:gap-x-6 @[550px]:gap-y-5"
+			>
+				{#each grids as grid (grid.key)}
+					<div class="min-w-0 space-y-1.5 @[550px]:space-y-2">
+						<p class="text-[11px] font-medium text-muted-foreground">{grid.label}</p>
+						<div class="flex gap-1.5 @[550px]:gap-2">
+							<div
+								class="grid grid-rows-7 gap-[3px] text-[9px] text-muted-foreground @[550px]:gap-1"
+							>
+								{#each weekdayLabels as label, row (row)}
+									<span
+										class="flex h-3.5 w-5 items-center @[455px]:h-4 @[455px]:w-6 @[550px]:h-5 @[550px]:w-7"
+									>
+										{row % 2 === 0 ? label : ''}
+									</span>
+								{/each}
+							</div>
+							<div class="grid grid-flow-col grid-rows-7 gap-[3px] @[550px]:gap-1">
+								{#each grid.cells as cell, cellIndex (cellIndex)}
+									{#if cell}
+										<div
+											class={cn(
+												'size-3.5 rounded-sm @[455px]:size-4 @[550px]:size-5',
+												levelClasses[level(cell.count)]
+											)}
+											title={`${cellLabel.format(
+												new Date(`${cell.date}T00:00:00`)
+											)} · ${t('myaaw.home.activity_cell', { count: cell.count })}`}
+										></div>
+									{:else}
+										<div class="size-3.5 @[455px]:size-4 @[550px]:size-5"></div>
+									{/if}
+								{/each}
+							</div>
 						</div>
 					</div>
-				</div>
-			{/each}
+				{/each}
+			</div>
 		</div>
 
 		<div class="flex shrink-0 flex-wrap items-end justify-between gap-3 border-t pt-3">
