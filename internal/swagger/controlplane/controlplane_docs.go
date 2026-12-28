@@ -17086,6 +17086,9 @@ const docTemplatecontrolplane = `{
         "service.FileEntry": {
             "type": "object",
             "properties": {
+                "host_path": {
+                    "type": "string"
+                },
                 "is_dir": {
                     "type": "boolean"
                 },

@@ -573,7 +573,7 @@ Virtual roots are `/home`, `/user`, `/skills`, and `/jobs` — plus `/project` w
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/agents/:name/fs?path=/home&conversation_id=` | list a directory (`path` empty → the virtual roots) |
+| `GET` | `/agents/:name/fs?path=/home&conversation_id=` | list a directory (`path` empty → the virtual roots); each entry includes `host_path` (resolved absolute path on the host, read-only) |
 | `GET` | `/agents/:name/fs/read?path=/home/AGENTS.md&conversation_id=` | read a text file |
 | `POST` | `/agents/:name/fs/write` | write `{path, content, conversation_id?}` |
 | `POST` | `/agents/:name/fs/mkdir` | create `{path, conversation_id?}` |

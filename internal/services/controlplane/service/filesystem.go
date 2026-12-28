@@ -32,13 +32,15 @@ var (
 	ErrRootProtected = errors.New("agent root cannot be modified")
 )
 
-// FileEntry describes one directory entry using virtual paths.
+// FileEntry describes one directory entry using virtual paths, along with the
+// resolved absolute path on the host filesystem.
 type FileEntry struct {
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	IsDir   bool   `json:"is_dir"`
-	Size    int64  `json:"size"`
-	ModTime string `json:"mod_time,omitempty"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	HostPath string `json:"host_path,omitempty"`
+	IsDir    bool   `json:"is_dir"`
+	Size     int64  `json:"size"`
+	ModTime  string `json:"mod_time,omitempty"`
 }
 
 // FileContent is a text file returned to the client.
@@ -114,14 +116,20 @@ func (s *FileService) List(agentName, virtualPath string) ([]FileEntry, error) {
 // rooted at projectRoot when non-empty.
 func (s *FileService) ListInProject(agentName, virtualPath, projectRoot string) ([]FileEntry, error) {
 	if virtualPath == "" || virtualPath == "/" {
-		entries := []FileEntry{
-			{Name: "home", Path: "/home", IsDir: true},
-			{Name: "user", Path: "/user", IsDir: true},
-			{Name: "skills", Path: "/skills", IsDir: true},
-			{Name: "jobs", Path: "/jobs", IsDir: true},
+		hostByVirtual := make(map[string]string, 4)
+		if roots, err := s.roots(agentName); err == nil {
+			for _, r := range roots {
+				hostByVirtual[r.virtual] = r.abs
+			}
 		}
-		if strings.TrimSpace(projectRoot) != "" {
-			entries = append(entries, FileEntry{Name: "project", Path: "/project", IsDir: true})
+		entries := []FileEntry{
+			{Name: "home", Path: "/home", HostPath: hostByVirtual["/home"], IsDir: true},
+			{Name: "user", Path: "/user", HostPath: hostByVirtual["/user"], IsDir: true},
+			{Name: "skills", Path: "/skills", HostPath: hostByVirtual["/skills"], IsDir: true},
+			{Name: "jobs", Path: "/jobs", HostPath: hostByVirtual["/jobs"], IsDir: true},
+		}
+		if trimmedProject := strings.TrimSpace(projectRoot); trimmedProject != "" {
+			entries = append(entries, FileEntry{Name: "project", Path: "/project", HostPath: trimmedProject, IsDir: true})
 		}
 		return entries, nil
 	}
@@ -151,11 +159,12 @@ func (s *FileService) ListInProject(agentName, virtualPath, projectRoot string) 
 			continue
 		}
 		result = append(result, FileEntry{
-			Name:    entry.Name(),
-			Path:    path.Join(virtual, entry.Name()),
-			IsDir:   entry.IsDir(),
-			Size:    info.Size(),
-			ModTime: info.ModTime().UTC().Format(time.RFC3339),
+			Name:     entry.Name(),
+			Path:     path.Join(virtual, entry.Name()),
+			HostPath: filepath.Join(abs, entry.Name()),
+			IsDir:    entry.IsDir(),
+			Size:     info.Size(),
+			ModTime:  info.ModTime().UTC().Format(time.RFC3339),
 		})
 	}
 

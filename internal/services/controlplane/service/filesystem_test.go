@@ -39,7 +39,7 @@ func setupFileAgent(t *testing.T) (string, string) {
 }
 
 func TestFileServiceListsVirtualRoots(t *testing.T) {
-	setupFileAgent(t)
+	_, agentRoot := setupFileAgent(t)
 	files := NewFileService()
 
 	entries, err := files.List("myfriend", "")
@@ -52,10 +52,13 @@ func TestFileServiceListsVirtualRoots(t *testing.T) {
 	if entries[0].Path != "/home" || entries[1].Path != "/user" || entries[2].Path != "/skills" || entries[3].Path != "/jobs" {
 		t.Fatalf("roots = %+v", entries)
 	}
+	if entries[0].HostPath != filepath.Join(agentRoot, "home") || entries[1].HostPath != filepath.Join(agentRoot, "user") {
+		t.Fatalf("root host paths = %+v", entries)
+	}
 }
 
 func TestFileServiceListsUserUploads(t *testing.T) {
-	setupFileAgent(t)
+	_, agentRoot := setupFileAgent(t)
 	files := NewFileService()
 
 	uploads, err := files.List("myfriend", "/user/uploads")
@@ -64,6 +67,19 @@ func TestFileServiceListsUserUploads(t *testing.T) {
 	}
 	if len(uploads) != 1 || uploads[0].Name != "conv-1" || !uploads[0].IsDir {
 		t.Fatalf("uploads = %+v", uploads)
+	}
+	wantHostDir := filepath.Join(agentRoot, "user", "uploads", "conv-1")
+	if uploads[0].HostPath != wantHostDir {
+		t.Fatalf("uploads[0].HostPath = %q, want %q", uploads[0].HostPath, wantHostDir)
+	}
+
+	nested, err := files.List("myfriend", "/user/uploads/conv-1/msg-1")
+	if err != nil {
+		t.Fatalf("List nested upload: %v", err)
+	}
+	wantHostFile := filepath.Join(agentRoot, "user", "uploads", "conv-1", "msg-1", "notes.txt")
+	if len(nested) != 1 || nested[0].HostPath != wantHostFile {
+		t.Fatalf("nested = %+v, want HostPath %q", nested, wantHostFile)
 	}
 
 	file, err := files.Read("myfriend", "/user/uploads/conv-1/msg-1/notes.txt")
