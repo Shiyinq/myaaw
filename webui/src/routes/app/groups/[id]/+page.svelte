@@ -112,6 +112,18 @@
 		toRunAttachments
 	} from '$lib/utils/attachments';
 	import {
+		MAX_CHAT_FILES,
+		MAX_CHAT_IMAGES,
+		isSupportedChatAttachment,
+		prepareChatAttachments,
+		type PendingFile,
+		type PendingImage
+	} from '$lib/utils/chatAttachments';
+	import {
+		createSpeechDictation,
+		resolveDictationLanguage
+	} from '$lib/utils/speechDictation.svelte';
+	import {
 		mergeExtraMessages,
 		parseInteractionText,
 		patchExtraBlockState
@@ -161,72 +173,8 @@
 
 	const { t, locale } = useTranslation();
 
-	interface PendingImage {
-		id: string;
-		name: string;
-		dataUrl: string;
-		base64: string;
-	}
-
-	interface PendingFile {
-		id: string;
-		name: string;
-		mimeType: string;
-		size: number;
-		base64: string;
-	}
-
-	interface SpeechEventLike {
-		resultIndex: number;
-		results: {
-			length: number;
-			[index: number]: { isFinal: boolean; [index: number]: { transcript: string } };
-		};
-	}
-
-	interface RecognitionLike {
-		lang: string;
-		continuous: boolean;
-		interimResults: boolean;
-		start: () => void;
-		stop: () => void;
-		abort: () => void;
-		onresult: ((event: SpeechEventLike) => void) | null;
-		onerror: ((event: { error: string }) => void) | null;
-		onend: (() => void) | null;
-	}
-
-	const MAX_IMAGES = 6;
-	const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-	const MAX_IMAGE_EDGE = 1600;
-	const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
-
-	const MAX_FILES = 8;
-	const MAX_FILE_BYTES = 10 * 1024 * 1024;
-	const MAX_TOTAL_UPLOAD_BYTES = 20 * 1024 * 1024;
-	const FILE_EXTENSIONS = new Set([
-		'.txt',
-		'.md',
-		'.markdown',
-		'.csv',
-		'.tsv',
-		'.json',
-		'.xml',
-		'.yaml',
-		'.yml',
-		'.log',
-		'.rtf',
-		'.pdf',
-		'.doc',
-		'.docx',
-		'.xls',
-		'.xlsx',
-		'.ppt',
-		'.pptx',
-		'.odt',
-		'.ods',
-		'.odp'
-	]);
+	const MAX_IMAGES = MAX_CHAT_IMAGES;
+	const MAX_FILES = MAX_CHAT_FILES;
 
 	interface LiveStep extends TimelineItem {
 		localId: string;
@@ -336,10 +284,19 @@
 	});
 
 	// Voice dictation state.
-	let listening = $state(false);
-	let speech: RecognitionLike | null = null;
-	let speechHead = '';
-	let speechSettled = '';
+	const dictation = createSpeechDictation({
+		getText: () => input,
+		setText: async (value) => {
+			input = value;
+			await tick();
+			resizeComposer();
+		},
+		getLanguage: () => resolveDictationLanguage(preferences.value.dictationLang, locale.value),
+		onError: (key) => toastStore.error(t(key))
+	});
+	const listening = $derived(dictation.listening);
+	const stopSpeech = dictation.stop;
+	const toggleSpeech = dictation.toggle;
 
 	// WhatsApp-style full-message reply target.
 	let replyTo = $state<GroupMessage | null>(null);
@@ -1677,147 +1634,21 @@
 
 	// -------------------------------------------------- Attachments & Dictation
 
-	function fileExtension(name: string): string {
-		const dot = name.lastIndexOf('.');
-		return dot >= 0 ? name.slice(dot).toLowerCase() : '';
-	}
-
 	function formatBytes(bytes: number): string {
 		if (bytes < 1024) return `${bytes} B`;
 		if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
 		return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 	}
 
-	function readAsDataUrl(file: File): Promise<string> {
-		return new Promise((resolve, reject) => {
-			const reader = new FileReader();
-			reader.onload = () => resolve(String(reader.result));
-			reader.onerror = () => reject(reader.error ?? new Error('read failed'));
-			reader.readAsDataURL(file);
-		});
-	}
-
-	function readAsBase64(file: File): Promise<string> {
-		return new Promise((resolve, reject) => {
-			const reader = new FileReader();
-			reader.onload = () => {
-				const dataUrl = String(reader.result);
-				resolve(dataUrl.includes(',') ? (dataUrl.split(',')[1] ?? '') : dataUrl);
-			};
-			reader.onerror = () => reject(reader.error ?? new Error('read failed'));
-			reader.readAsDataURL(file);
-		});
-	}
-
-	function base64Bytes(value: string): number {
-		return Math.ceil((value.length * 3) / 4);
-	}
-
-	function uploadBytes(images: PendingImage[], files: PendingFile[]): number {
-		const imageBytes = images.reduce((sum, item) => sum + base64Bytes(item.base64), 0);
-		const fileBytes = files.reduce((sum, item) => sum + item.size, 0);
-		return imageBytes + fileBytes;
-	}
-
-	async function prepareImage(file: File): Promise<string> {
-		const dataUrl = await readAsDataUrl(file);
-		const image = new Image();
-		await new Promise<void>((resolve, reject) => {
-			image.onload = () => resolve();
-			image.onerror = () => reject(new Error('decode failed'));
-			image.src = dataUrl;
-		});
-		if (image.naturalWidth === 0 || image.naturalHeight === 0) {
-			throw new Error('empty image');
-		}
-		const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(image.width, image.height));
-		const canvas = document.createElement('canvas');
-		canvas.width = Math.max(1, Math.round(image.width * scale));
-		canvas.height = Math.max(1, Math.round(image.height * scale));
-		const context = canvas.getContext('2d');
-		if (!context) return dataUrl;
-		context.fillStyle = '#ffffff';
-		context.fillRect(0, 0, canvas.width, canvas.height);
-		context.drawImage(image, 0, 0, canvas.width, canvas.height);
-		return canvas.toDataURL('image/jpeg', 0.85);
-	}
-
 	async function addFiles(files: FileList | File[] | null | undefined) {
-		if (!files) return;
-		const candidates = Array.from(files);
-		const images = candidates.filter((file) => IMAGE_TYPES.has(file.type));
-		const documents = candidates.filter((file) => !IMAGE_TYPES.has(file.type));
-
-		let totalBytes = uploadBytes(pending, pendingFiles);
-
-		const room = MAX_IMAGES - pending.length;
-		if (images.length > room) {
-			toastStore.error(t('myaaw.chat.image_limit', { count: MAX_IMAGES }));
-		}
-
-		const additions: PendingImage[] = [];
-		for (const file of images.slice(0, Math.max(0, room))) {
-			if (file.size > MAX_IMAGE_BYTES) {
-				toastStore.error(t('myaaw.chat.image_too_large', { size: 10 }));
-				continue;
-			}
-			try {
-				const dataUrl = await prepareImage(file);
-				const base64 = dataUrl.split(',')[1] ?? '';
-				if (!base64) continue;
-				const bytes = base64Bytes(base64);
-				if (totalBytes + bytes > MAX_TOTAL_UPLOAD_BYTES) {
-					toastStore.error(t('myaaw.chat.attachment_total_too_large', { size: 20 }));
-					continue;
-				}
-				additions.push({
-					id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-					name: file.name,
-					dataUrl,
-					base64
-				});
-				totalBytes += bytes;
-			} catch {
-				toastStore.error(t('myaaw.chat.image_failed'));
-			}
-		}
-		if (additions.length > 0) pending = [...pending, ...additions];
-
-		const fileRoom = MAX_FILES - pendingFiles.length;
-		if (documents.length > fileRoom) {
-			toastStore.error(t('myaaw.chat.file_limit', { count: MAX_FILES }));
-		}
-
-		const fileAdditions: PendingFile[] = [];
-		for (const file of documents.slice(0, Math.max(0, fileRoom))) {
-			if (!FILE_EXTENSIONS.has(fileExtension(file.name))) {
-				toastStore.error(t('myaaw.chat.file_unsupported'));
-				continue;
-			}
-			if (file.size > MAX_FILE_BYTES) {
-				toastStore.error(t('myaaw.chat.file_too_large', { size: 10 }));
-				continue;
-			}
-			if (totalBytes + file.size > MAX_TOTAL_UPLOAD_BYTES) {
-				toastStore.error(t('myaaw.chat.attachment_total_too_large', { size: 20 }));
-				continue;
-			}
-			try {
-				const base64 = await readAsBase64(file);
-				if (!base64) continue;
-				fileAdditions.push({
-					id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-					name: file.name,
-					mimeType: file.type,
-					size: file.size,
-					base64
-				});
-				totalBytes += file.size;
-			} catch {
-				toastStore.error(t('myaaw.chat.file_failed'));
-			}
-		}
-		if (fileAdditions.length > 0) pendingFiles = [...pendingFiles, ...fileAdditions];
+		const { images, files: docs } = await prepareChatAttachments(
+			files,
+			pending,
+			pendingFiles,
+			(key, params) => toastStore.error(t(key, params))
+		);
+		if (images.length > 0) pending = [...pending, ...images];
+		if (docs.length > 0) pendingFiles = [...pendingFiles, ...docs];
 	}
 
 	function removePending(id: string) {
@@ -1837,113 +1668,11 @@
 	function onPaste(event: ClipboardEvent) {
 		const files = Array.from(event.clipboardData?.files ?? []);
 		if (files.length === 0) return;
-		if (
-			files.some(
-				(file) => IMAGE_TYPES.has(file.type) || FILE_EXTENSIONS.has(fileExtension(file.name))
-			)
-		) {
+		if (files.some(isSupportedChatAttachment)) {
 			event.preventDefault();
 		}
 		void addFiles(files);
 	}
-
-	function dictationLanguage(): string {
-		const choice = preferences.value.dictationLang;
-		const base = choice === 'app' ? locale.value : choice;
-		return base === 'id' ? 'id-ID' : 'en-US';
-	}
-
-	function speechConstructor(): (new () => RecognitionLike) | null {
-		if (!browser) return null;
-		const scope = window as unknown as {
-			SpeechRecognition?: new () => RecognitionLike;
-			webkitSpeechRecognition?: new () => RecognitionLike;
-		};
-		return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
-	}
-
-	async function setSpeechText(value: string) {
-		input = value;
-		await tick();
-		resizeComposer();
-	}
-
-	function stopSpeech() {
-		if (!listening && !speech) return;
-		listening = false;
-		try {
-			speech?.stop();
-		} catch {
-			// Already stopped.
-		}
-		speech = null;
-	}
-
-	function toggleSpeech() {
-		if (listening) {
-			stopSpeech();
-			return;
-		}
-		const Constructor = speechConstructor();
-		if (!Constructor) {
-			toastStore.error(t('myaaw.chat.speech_unsupported'));
-			return;
-		}
-		const recognition = new Constructor();
-		recognition.lang = dictationLanguage();
-		recognition.continuous = true;
-		recognition.interimResults = true;
-		speechHead = input ? `${input.trimEnd()} ` : '';
-		speechSettled = '';
-		recognition.onresult = (event) => {
-			let interim = '';
-			for (let index = event.resultIndex; index < event.results.length; index += 1) {
-				const result = event.results[index];
-				const text = result[0]?.transcript ?? '';
-				if (result.isFinal) speechSettled += text;
-				else interim += text;
-			}
-			void setSpeechText(`${speechHead}${speechSettled}${interim}`);
-		};
-		recognition.onerror = (event) => {
-			listening = false;
-			speech = null;
-			const key =
-				event.error === 'not-allowed' || event.error === 'service-not-allowed'
-					? 'speech_denied'
-					: event.error === 'audio-capture'
-						? 'speech_no_microphone'
-						: 'speech_error';
-			toastStore.error(t(`myaaw.chat.${key}`));
-		};
-		recognition.onend = () => {
-			if (!listening) return;
-			try {
-				recognition.start();
-			} catch {
-				listening = false;
-				speech = null;
-			}
-		};
-		try {
-			recognition.start();
-		} catch {
-			toastStore.error(t('myaaw.chat.speech_error'));
-			return;
-		}
-		speech = recognition;
-		listening = true;
-	}
-
-	$effect(() => () => {
-		listening = false;
-		try {
-			speech?.abort();
-		} catch {
-			// Already stopped.
-		}
-		speech = null;
-	});
 
 	// Global shortcuts matching regular 1-on-1 chat:
 	// - /: focus the message composer
