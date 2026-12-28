@@ -173,6 +173,38 @@
 	* {
 		@apply border-border;
 	}
+	/*
+	 * Lock root document height inside the app shell so all scrolling happens
+	 * within dedicated panes, and contain vertical scroll chaining on every
+	 * scrollable pane (including responsive `md:`/`lg:` scrollers) so scrolling
+	 * stays smooth without dragging the outer body. Root `overscroll-behavior-y:
+	 * none` is scoped to the Desktop app (`data-desktop-app="1"`) and mobile
+	 * viewports (< 768px) so desktop web browsers keep native scroll feel while
+	 * native WebViews and phones never pull chrome away from window edges.
+	 */
+	html[data-app-shell='1'],
+	html[data-app-shell='1'] body {
+		height: 100%;
+		overflow: hidden;
+	}
+
+	html[data-desktop-app='1']:not([data-landing='true']),
+	html[data-desktop-app='1']:not([data-landing='true']) body {
+		overscroll-behavior-y: none;
+	}
+
+	[data-desktop-shell]
+		:where([class*='overflow-y-auto'], [class*='overflow-auto'], [class*='overflow-y-scroll']) {
+		overscroll-behavior-y: contain;
+	}
+
+	@media (max-width: 767px) {
+		html:not([data-landing='true']),
+		html:not([data-landing='true']) body {
+			overscroll-behavior-y: none;
+		}
+	}
+
 	body {
 		@apply bg-background text-foreground font-sans antialiased h-full overflow-x-clip;
 		line-height: 1.5;
@@ -2558,11 +2590,6 @@ a:hover .myaaw-wordmark {
 }
 
 @media (max-width: 767px) {
-	/* Prevent rubber-band bounce from detaching fixed mobile headers & tab bars. */
-	[data-desktop-shell] {
-		overscroll-behavior-y: none;
-	}
-
 	/* Mobile inset-list views reuse desktop <aside> wrappers; drop theme aside gradients on < md. */
 	[data-mobile-plain-aside] {
 		background-image: none !important;

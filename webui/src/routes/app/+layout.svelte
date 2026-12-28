@@ -657,8 +657,12 @@
 	];
 
 	onMount(() => {
+		document.documentElement.dataset.appShell = '1';
 		void agentSelection.load();
 		if (isAuthenticated.value) void groupsStore.load();
+		return () => {
+			delete document.documentElement.dataset.appShell;
+		};
 	});
 
 	// The palette lists each agent's start/stop/restart and existing groups, so
@@ -1202,7 +1206,7 @@
 	});
 </script>
 
-<div data-desktop-shell class="flex h-dvh flex-col bg-background page-clear">
+<div data-desktop-shell class="flex h-dvh flex-col overflow-hidden bg-background page-clear">
 	<div
 		data-desktop-traffic-dock
 		aria-hidden="true"
@@ -1633,7 +1637,9 @@
 		     whenever the tab bar is visible and the keyboard is closed. -->
 			<main
 				class={[
-					isFullHeight ? 'min-h-0 flex-1 overflow-hidden' : 'min-h-0 flex-1 overflow-y-auto',
+					isFullHeight
+						? 'min-h-0 flex-1 overflow-hidden'
+						: 'min-h-0 flex-1 overflow-y-auto overscroll-y-contain',
 					isFullHeight && !isChat && !isGroupChat && !isCockpitFullBleed && !isSettings
 						? 'pt-[calc(var(--mobile-header-h)+var(--safe-top))] md:pt-0'
 						: '',

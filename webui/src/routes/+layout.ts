@@ -107,6 +107,11 @@ export const load: LayoutLoad = async ({ fetch, url }) => {
 	}
 
 	setDesktopApp(desktop);
+	if (desktop) {
+		document.documentElement.dataset.desktopApp = '1';
+	} else {
+		delete document.documentElement.dataset.desktopApp;
+	}
 	if (isMacDesktopApp()) {
 		document.documentElement.dataset.desktopMacos = '1';
 		applyMacWindowControlsStyle();
