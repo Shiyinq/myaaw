@@ -6,12 +6,10 @@
 	import { tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { chatStore } from '$lib/stores/chat.svelte';
-	import { configStore } from '$lib/stores/config.svelte';
 	import { conversationsStore } from '$lib/stores/conversations.svelte';
 	import { filesStore } from '$lib/stores/files.svelte';
 	import { workspaceStore } from '$lib/stores/workspace.svelte';
 	import { ensureSigned } from '$lib/stores/mediaSign.svelte';
-	import { providersStore } from '$lib/stores/providers.svelte';
 	import { observabilityStore } from '$lib/stores/observability.svelte';
 	import { agentSelection, conversationHistory, toastStore, topBarTitle } from '$lib/stores';
 	import { preferences } from '$lib/stores/preferences.svelte';
@@ -20,13 +18,6 @@
 	import { chatUpdates } from '$lib/stores/conversationEvents.svelte';
 	import { unreadChats } from '$lib/stores/unreadChats.svelte';
 	import { approvalQueue } from '$lib/stores/approvalQueue.svelte';
-	import {
-		loadModelGroups as loadCachedModelGroups,
-		loadModelCapabilities,
-		peekModelCapabilities,
-		type ModelGroup
-	} from '$lib/stores/modelCatalog';
-	import { loadRuntimeOptions, peekRuntimeOptions } from '$lib/stores/runtimeOptions';
 	import { tts } from '$lib/speech/tts.svelte';
 	import { cn } from '$lib/utils';
 	import { isOverlayOpen, isTypingTarget, matchesShortcut, formatShortcut } from '$lib/utils/keys';
@@ -52,7 +43,20 @@
 		type WorkspaceFileRef
 	} from '$lib/utils/fileDrag';
 	import { stripAttachDirectives } from '$lib/utils/attachments';
+	import {
+		MAX_CHAT_FILES,
+		MAX_CHAT_IMAGES,
+		isSupportedChatAttachment,
+		prepareChatAttachments,
+		type PendingFile,
+		type PendingImage
+	} from '$lib/utils/chatAttachments';
+	import {
+		createSpeechDictation,
+		resolveDictationLanguage
+	} from '$lib/utils/speechDictation.svelte';
 	import { readRightPanel, writeRightPanel } from '$lib/utils/rightPanel';
+	import { observeTranscriptGrowth } from '$lib/utils/scroll';
 	import {
 		parseInteractionText,
 		patchExtraBlockState,
@@ -61,12 +65,14 @@
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import ConversationList from '$lib/components/app/ConversationList.svelte';
 	import AttachmentPanel from '$lib/components/app/AttachmentPanel.svelte';
+	import CollapsibleMessageContent from '$lib/components/app/CollapsibleMessageContent.svelte';
+	import MessageFileRefs from '$lib/components/app/MessageFileRefs.svelte';
 	import AskQuoteList from '$lib/components/app/AskQuoteList.svelte';
 	import ChatComposer, {
 		composeFileRefsText,
 		extractFileRefTokens
 	} from '$lib/components/app/ChatComposer.svelte';
-	import ChatComposerControls from '$lib/components/app/ChatComposerControls.svelte';
+	import AgentComposerControls from '$lib/components/app/AgentComposerControls.svelte';
 	import PendingApprovalCard from '$lib/components/app/PendingApprovalCard.svelte';
 	import RunAttachments from '$lib/components/app/RunAttachments.svelte';
 	import ScrollToBottomButton from '$lib/components/app/ScrollToBottomButton.svelte';
@@ -124,7 +130,6 @@
 		Download,
 		FileCode2,
 		FileText,
-		Folder,
 		FolderGit2,
 		FolderOpen,
 		Gauge,
@@ -162,10 +167,7 @@
 		InteractionState,
 		LightboxImage,
 		Message,
-		ModelCapabilitiesView,
 		ProjectWorkspaceTab,
-		RuntimeOptions,
-		RuntimeView,
 		SessionStats,
 		Upload,
 		Usage
@@ -187,21 +189,6 @@
 	type TimelineRow = { kind: 'item'; item: Item } | { kind: 'group'; group: StepGroup };
 
 	const STEP_KINDS = new Set(['thought', 'tool', 'retry', 'compaction']);
-
-	interface PendingImage {
-		id: string;
-		name: string;
-		dataUrl: string;
-		base64: string;
-	}
-
-	interface PendingFile {
-		id: string;
-		name: string;
-		mimeType: string;
-		size: number;
-		base64: string;
-	}
 
 	/** One message of a send: the text, the quoted excerpts and the attachments. */
 	interface MessagePayload {
@@ -230,44 +217,10 @@
 		left: number;
 	}
 
-	const MAX_IMAGES = 6;
+	const MAX_IMAGES = MAX_CHAT_IMAGES;
 	// A saved queue is bounded so a long-lived draft cannot grow without limit.
 	const MAX_QUEUED_MESSAGES = 20;
-	const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-	const MAX_IMAGE_EDGE = 1600;
-	// Raster formats only: the browser re-encodes them to JPEG, and SVG/GIF
-	// animations would not survive that, so they are rejected up front.
-	const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
-
-	const MAX_FILES = 8;
-	const MAX_FILE_BYTES = 10 * 1024 * 1024;
-	// Images and files share one budget because both travel inline as base64 in
-	// the same request. The control plane caps a request body at 32 MiB, which
-	// leaves room for base64 inflation (~4/3) and the JSON envelope.
-	const MAX_TOTAL_UPLOAD_BYTES = 20 * 1024 * 1024;
-	const FILE_EXTENSIONS = new Set([
-		'.txt',
-		'.md',
-		'.markdown',
-		'.csv',
-		'.tsv',
-		'.json',
-		'.xml',
-		'.yaml',
-		'.yml',
-		'.log',
-		'.rtf',
-		'.pdf',
-		'.doc',
-		'.docx',
-		'.xls',
-		'.xlsx',
-		'.ppt',
-		'.pptx',
-		'.odt',
-		'.ods',
-		'.odp'
-	]);
+	const MAX_FILES = MAX_CHAT_FILES;
 
 	let agent = $derived(agentSelection.selected);
 	// The classic shell already carries the chat list and a new-chat action, so the
@@ -475,81 +428,6 @@
 		ttftMs?: number;
 		context?: ContextUsage;
 	} | null>(null);
-	type ProviderInfoView = {
-		default: string;
-		providers: { name: string; type: string; model: string; thinkingLevel: string }[];
-	};
-
-	function buildProviderSnapshot(config: {
-		runtime?: RuntimeView;
-		default_provider?: string;
-		providers?: { name: string; type?: string; default_model?: string; thinking_level?: string }[];
-		approvals?: { mode?: string };
-	}): {
-		runtime: RuntimeView | null;
-		info: ProviderInfoView;
-		levels: Record<string, string>;
-		approval: 'manual' | 'off';
-	} {
-		const info: ProviderInfoView = {
-			default: config.default_provider ?? '',
-			providers: (config.providers ?? []).map((provider) => ({
-				name: provider.name,
-				type: provider.type ?? '',
-				model: provider.default_model ?? '',
-				thinkingLevel: provider.thinking_level ?? ''
-			}))
-		};
-		const levels: Record<string, string> = {};
-		for (const provider of info.providers) {
-			if (provider.model) {
-				levels[`${provider.name}:${provider.model}`] = provider.thinkingLevel;
-			}
-		}
-		return {
-			runtime: config.runtime ?? null,
-			info,
-			levels,
-			approval: config.approvals?.mode === 'off' ? 'off' : 'manual'
-		};
-	}
-
-	const initialAgentConfig = agentSelection.selected
-		? configStore.query.peek({ agent: agentSelection.selected })
-		: undefined;
-	const initialProviderSnapshot = initialAgentConfig
-		? buildProviderSnapshot(initialAgentConfig)
-		: null;
-
-	// Active runtime view (native "myaaw" or external CLI runtime).
-	let runtimeConfig = $state<RuntimeView | null>(initialProviderSnapshot?.runtime ?? null);
-	let isExternalRuntime = $derived(Boolean(runtimeConfig?.type && runtimeConfig.type !== 'myaaw'));
-	let runtimeOptions = $state<RuntimeOptions | null>(
-		agentSelection.selected ? peekRuntimeOptions(agentSelection.selected) : null
-	);
-	let loadingRuntimeOptions = $state(false);
-	let runtimeOptionsToken = 0;
-
-	// Configured provider and its default model, as the terminal status line shows.
-	let providerInfo = $state<ProviderInfoView | null>(initialProviderSnapshot?.info ?? null);
-	// The composer's quick switches. The model menu lists every model of every
-	// configured provider; the list is fetched the first time the menu opens and
-	// cached for the rest of the page load.
-	let modelGroups = $state<ModelGroup[] | null>(null);
-	let modelGroupsKey = '';
-	let modelMenuOpen = $state(false);
-	let loadingModels = $state(false);
-	let modelCapabilities = $state<ModelCapabilitiesView | null>(peekModelCapabilities());
-	// Thinking level is persisted per provider (the agent only ever runs the
-	// active provider). Keyed by provider:model so a pending choice survives a
-	// model switch within the same page load.
-	let thinkingLevels = $state<Record<string, string>>(initialProviderSnapshot?.levels ?? {});
-	let providerInfoLoaded = $state(Boolean(initialProviderSnapshot));
-	let switchingModel = $state(false);
-	let switchingThinking = $state(false);
-	// Approvals mode for the next message: "off" is Full access, "manual" asks.
-	let approvalMode = $state<'manual' | 'off'>(initialProviderSnapshot?.approval ?? 'manual');
-	let switchingApproval = $state(false);
 	let pending = $state<PendingImage[]>([]);
 	let pendingFiles = $state<PendingFile[]>([]);
 	let pendingFileRefs = $state<WorkspaceFileRef[]>([]);
@@ -936,17 +814,16 @@
 		return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= slack;
 	}
 
-	// Images and videos report their real size after they load, which grows the
-	// transcript outside the item-change effect. Follow the bottom again when that
-	// happens, otherwise the media lands below the composer.
+	// Images and videos report their real size after they load, growing the
+	// transcript outside the item-change effect; follow the bottom again then.
 	$effect(() => {
 		const node = transcript;
-		if (!node || typeof ResizeObserver === 'undefined') return;
-		const observer = new ResizeObserver(() => {
-			if (preferences.value.autoScroll && stickToBottom) scrollToBottom();
-		});
-		observer.observe(node);
-		return () => observer.disconnect();
+		if (!node) return;
+		return observeTranscriptGrowth(
+			node,
+			() => preferences.value.autoScroll && stickToBottom,
+			() => scrollToBottom()
+		);
 	});
 
 	/** How much text the last row holds; it changes on every streamed token. */
@@ -1570,311 +1447,6 @@
 		if (conversationId !== id || !detail) return;
 		sessionStats = statsView(detail);
 	}
-
-	let providerLoadToken = 0;
-
-	/** Applies a config snapshot to the composer dropdown state. */
-	function applyProviderConfig(config: {
-		runtime?: RuntimeView;
-		default_provider?: string;
-		providers?: { name: string; type?: string; default_model?: string; thinking_level?: string }[];
-		approvals?: { mode?: string };
-	}) {
-		const snap = buildProviderSnapshot(config);
-		runtimeConfig = snap.runtime;
-		providerInfo = snap.info;
-		thinkingLevels = snap.levels;
-		approvalMode = snap.approval;
-		providerInfoLoaded = true;
-	}
-
-	async function ensureRuntimeOptions(currentAgent: string, refresh = false) {
-		if (!currentAgent) return;
-		const token = ++runtimeOptionsToken;
-		const cached = refresh ? null : peekRuntimeOptions(currentAgent);
-		if (cached) {
-			runtimeOptions = cached;
-			return;
-		}
-		loadingRuntimeOptions = true;
-		try {
-			const opts = await loadRuntimeOptions(currentAgent, refresh);
-			if (token !== runtimeOptionsToken || agent !== currentAgent) return;
-			runtimeOptions = opts;
-		} catch (err) {
-			if (token !== runtimeOptionsToken || agent !== currentAgent) return;
-			if (refresh) toastStore.error(getErrorMessage(err));
-		} finally {
-			if (token === runtimeOptionsToken) loadingRuntimeOptions = false;
-		}
-	}
-
-	async function patchRuntimeConfig(
-		patch: {
-			model?: string;
-			thinking_level?: string;
-			session_mode?: string;
-			permission_mode?: string;
-		},
-		extra?: { approvals?: { mode: 'manual' | 'off' } }
-	) {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		const updated = await configStore.patch(currentAgent, {
-			runtime: patch,
-			...(extra ?? {})
-		});
-		configStore.query.write({ agent: currentAgent }, updated);
-		if (agent === currentAgent) {
-			applyProviderConfig(updated);
-		}
-	}
-
-	async function selectRuntimeModel(model: string, level = '') {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		const trimmedModel = model.trim();
-		const trimmedLevel = level.trim();
-		const modelChanged = (runtimeConfig?.model ?? '') !== trimmedModel;
-		const levelChanged = (runtimeConfig?.thinking_level ?? '') !== trimmedLevel;
-		if (!modelChanged && !levelChanged) return;
-		switchingModel = modelChanged;
-		switchingThinking = levelChanged;
-		try {
-			await patchRuntimeConfig({
-				...(modelChanged ? { model: trimmedModel } : {}),
-				...(levelChanged ? { thinking_level: trimmedLevel } : {})
-			});
-		} catch (err) {
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingModel = false;
-			switchingThinking = false;
-		}
-	}
-
-	async function switchRuntimePermission(mode: string) {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		if ((runtimeConfig?.permission_mode ?? 'bridge') === mode) return;
-		switchingApproval = true;
-		try {
-			await patchRuntimeConfig(
-				{ permission_mode: mode },
-				mode === 'bridge' ? { approvals: { mode: 'manual' } } : undefined
-			);
-		} catch (err) {
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingApproval = false;
-		}
-	}
-
-	async function switchRuntimeSessionMode(mode: string) {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		if ((runtimeConfig?.session_mode ?? '') === mode) return;
-		switchingApproval = true;
-		try {
-			await patchRuntimeConfig({ session_mode: mode });
-		} catch (err) {
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingApproval = false;
-		}
-	}
-
-	/** The agent's configured provider and its default model. */
-	async function loadProviderInfo(currentAgent: string, token: number, hadCache: boolean) {
-		try {
-			const config = await configStore.fetchConfig(currentAgent);
-			configStore.query.write({ agent: currentAgent }, config);
-			if (token !== providerLoadToken || agentSelection.selected !== currentAgent) return;
-			applyProviderConfig(config);
-		} catch {
-			if (token !== providerLoadToken || agentSelection.selected !== currentAgent) return;
-			if (!hadCache) providerInfo = null;
-			providerInfoLoaded = true;
-		}
-	}
-
-	/**
-	 * Every model of every configured provider, grouped per provider. The store
-	 * caches live discovery for the rest of the page load, so only the first open
-	 * after a refresh (or after the provider set changes) reaches the API.
-	 */
-	async function loadModelGroups() {
-		const currentAgent = agent;
-		if (!currentAgent) return;
-		if (modelGroupsKey === currentAgent && modelGroups) return;
-		const providers = providerInfo?.providers ?? [];
-		if (providers.length === 0) return;
-		loadingModels = true;
-		try {
-			const [groups, caps] = await Promise.all([
-				loadCachedModelGroups(currentAgent, providers),
-				loadModelCapabilities().catch(() => null)
-			]);
-			if (agent !== currentAgent) return;
-			modelGroups = groups;
-			modelGroupsKey = currentAgent;
-			if (caps) modelCapabilities = caps;
-		} finally {
-			loadingModels = false;
-		}
-	}
-
-	/** Points the agent at one provider, model, and optional thinking level in one step. */
-	async function selectModel(provider: string, model: string, level = '') {
-		const currentAgent = agent;
-		if (!currentAgent || !provider) return;
-		const currentEntry = providerInfo?.providers.find((entry) => entry.name === provider);
-		const isCurrentModel = providerInfo?.default === provider && currentEntry?.model === model;
-		const key = thinkingKey(provider, model);
-		const prevLevel = thinkingLevels[key] ?? currentEntry?.thinkingLevel ?? '';
-		const levelChanged = prevLevel !== level;
-		if (isCurrentModel && !levelChanged) return;
-		if (levelChanged) {
-			thinkingLevels = { ...thinkingLevels, [key]: level };
-		}
-		switchingModel = !isCurrentModel;
-		switchingThinking = levelChanged;
-		try {
-			const patch: { default_model?: string; thinking_level?: string } = {};
-			if (currentEntry?.model !== model) patch.default_model = model;
-			if (levelChanged || currentEntry?.thinkingLevel !== level) patch.thinking_level = level;
-			if (Object.keys(patch).length > 0) {
-				await providersStore.update(currentAgent, provider, patch);
-			}
-			if (providerInfo?.default !== provider) {
-				await providersStore.setDefault(currentAgent, provider);
-			}
-			if (agent !== currentAgent) return;
-			if (providerInfo) {
-				providerInfo = {
-					default: provider,
-					providers: providerInfo.providers.map((entry) =>
-						entry.name === provider ? { ...entry, model, thinkingLevel: level } : entry
-					)
-				};
-				thinkingLevels = { ...thinkingLevels, [key]: level };
-			}
-			const cachedCfg = configStore.query.peek({ agent: currentAgent });
-			if (cachedCfg) {
-				configStore.query.write(
-					{ agent: currentAgent },
-					{
-						...cachedCfg,
-						default_provider: provider,
-						providers: (cachedCfg.providers ?? []).map((entry) =>
-							entry.name === provider
-								? { ...entry, default_model: model, thinking_level: level }
-								: entry
-						)
-					}
-				);
-			}
-		} catch (err) {
-			if (levelChanged) {
-				thinkingLevels = { ...thinkingLevels, [key]: prevLevel };
-			}
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingModel = false;
-			switchingThinking = false;
-		}
-	}
-
-	/** Full access turns the approval gate off; approval keeps it manual. */
-	async function switchApproval(mode: 'manual' | 'off') {
-		const currentAgent = agent;
-		if (!currentAgent || approvalMode === mode) return;
-		const previous = approvalMode;
-		approvalMode = mode;
-		switchingApproval = true;
-		try {
-			const config = await configStore.patch(currentAgent, { approvals: { mode } });
-			if (agent !== currentAgent) return;
-			approvalMode = config.approvals?.mode === 'off' ? 'off' : 'manual';
-		} catch (err) {
-			approvalMode = previous;
-			toastStore.error(getErrorMessage(err));
-		} finally {
-			switchingApproval = false;
-		}
-	}
-
-	// The configured pair the menu and its trigger show, not the last run's pair:
-	// this is what the next message will use.
-	let activeProvider = $derived(providerInfo?.default ?? '');
-	let activeModel = $derived(
-		providerInfo?.providers.find((provider) => provider.name === providerInfo?.default)?.model ?? ''
-	);
-
-	function thinkingKey(provider: string, model: string) {
-		return `${provider}:${model}`;
-	}
-
-	let providerKey = '';
-	$effect(() => {
-		const currentAgent = agentSelection.selected;
-		if (!currentAgent || currentAgent === providerKey) return;
-		providerKey = currentAgent;
-		const token = ++providerLoadToken;
-		untrack(() => {
-			modelGroups = null;
-			modelGroupsKey = '';
-			runtimeOptions = peekRuntimeOptions(currentAgent);
-			const cached = configStore.query.peek({ agent: currentAgent });
-			if (cached) {
-				applyProviderConfig(cached);
-			} else {
-				// Keep the previous trigger labels visible on cold first load instead of
-				// blanking `providerInfo = null` (which would unmount the thinking picker
-				// and shift the composer row horizontally while the config is in flight).
-				providerInfoLoaded = false;
-			}
-			void loadProviderInfo(currentAgent, token, Boolean(cached));
-		});
-	});
-
-	// Probe live runtime options whenever an external CLI agent's config is loaded.
-	// Guard on `providerInfoLoaded` so switching from an external agent to a native
-	// Myaaw agent doesn't fire a spurious /runtime/options call with stale state.
-	$effect(() => {
-		const currentAgent = agent;
-		const external = isExternalRuntime;
-		const loaded = providerInfoLoaded;
-		if (!currentAgent || !loaded || !external) return;
-		untrack(() => void ensureRuntimeOptions(currentAgent, false));
-	});
-
-	// Prefetch native provider models silently in the background once the agent's
-	// config is loaded so opening the model picker dropdown is instantaneous.
-	$effect(() => {
-		const currentAgent = agent;
-		const loaded = providerInfoLoaded;
-		const external = isExternalRuntime;
-		const providers = providerInfo?.providers;
-		void modelMenuOpen;
-		if (!currentAgent || !loaded || external || !providers?.length) return;
-		untrack(() => void loadModelGroups());
-	});
-
-	// The thinking control lives in the composer footer, so the capability catalog
-	// must arrive without the model menu being opened first.
-	$effect(() => {
-		if (!agent) return;
-		untrack(() => {
-			loadModelCapabilities()
-				.then((caps) => {
-					if (caps) modelCapabilities = caps;
-				})
-				.catch(() => {
-					// Without the catalog the footer hides the thinking control.
-				});
-		});
-	});
 
 	function readLastConversations(): Record<string, string> {
 		if (!browser) return {};
@@ -2583,7 +2155,7 @@
 		if (!last) return 'waiting';
 		if (last.kind === 'item') {
 			if (last.item.kind === 'text') return 'writing';
-			if (last.item.kind === 'error') return 'error';
+			if (last.item.kind === 'error' || last.item.kind === 'notice') return 'error';
 			return 'waiting';
 		}
 		if (!last.group.running) return 'writing';
@@ -4307,6 +3879,11 @@
 		return oneLine(item.arguments ?? '');
 	}
 
+	/** The notice row already draws a warning icon, so drop a leading emoji. */
+	function noticeText(text: string) {
+		return (text ?? '').replace(/^⚠️?\s*/, '');
+	}
+
 	/** One step of a run rendered as plain text, for the run's Copy button. */
 	function itemTranscript(item: Item): string {
 		if (item.kind === 'thought') {
@@ -4314,6 +3891,7 @@
 			return text ? `${t('myaaw.chat.think')}:\n${text}` : '';
 		}
 		if (item.kind === 'text') return (item.text ?? '').trim();
+		if (item.kind === 'notice') return (item.text ?? '').trim();
 		if (item.kind === 'tool') {
 			const invocation = toolInvocation(item).trim();
 			const head = invocation ? `${toolLabel(item.name)}: ${invocation}` : toolLabel(item.name);
@@ -4360,10 +3938,11 @@
 				pendingAnswerMsg = -1;
 			} else if (m.role === 'assistant') {
 				const hasVisible =
-					Boolean(messageText(m)) ||
-					(m.attachments?.length ?? 0) > 0 ||
-					(m.extra_messages?.length ?? 0) > 0 ||
-					(m.file_changes?.length ?? 0) > 0;
+					!m.notice &&
+					(Boolean(messageText(m)) ||
+						(m.attachments?.length ?? 0) > 0 ||
+						(m.extra_messages?.length ?? 0) > 0 ||
+						(m.file_changes?.length ?? 0) > 0);
 				if (hasVisible) pendingAnswerMsg = i;
 			}
 		}
@@ -4373,6 +3952,26 @@
 			const message = messages[msgIdx];
 			messageIndex += 1;
 			index = 0;
+			if (message.compaction) {
+				timeline.push({
+					kind: 'compaction',
+					tokens_before: message.compaction.tokens_before ?? 0,
+					tokens_after: message.compaction.tokens_after ?? 0,
+					dropped_messages: message.compaction.dropped_messages ?? 0,
+					localId: nextId(),
+					messageIndex
+				});
+				lastStep = timeline.length - 1;
+			}
+			for (const attempt of message.retries ?? []) {
+				timeline.push({
+					kind: 'retry',
+					attempt,
+					localId: nextId(),
+					messageIndex
+				});
+				lastStep = timeline.length - 1;
+			}
 			if (message.thought) {
 				timeline.push({
 					kind: 'thought',
@@ -4453,6 +4052,24 @@
 
 			if (message.role !== 'assistant') continue;
 
+			if (message.notice) {
+				// Terminal warning marker (for example a run timeout). Keep it outside
+				// the collapsible step group so the reason stays visible.
+				if (message.duration_ms && lastStep >= 0) {
+					timeline[lastStep] = { ...timeline[lastStep], group_duration_ms: message.duration_ms };
+				}
+				timeline.push({
+					kind: 'notice',
+					text: messageText(message),
+					notice: message.notice,
+					localId: nextId(),
+					messageId: message.id,
+					messageIndex,
+					createdAt: message.created_at
+				});
+				continue;
+			}
+
 			const text = messageText(message);
 			const attachments = message.attachments ?? [];
 			const extraMessages = message.extra_messages ?? [];
@@ -4521,144 +4138,15 @@
 		return timeline;
 	}
 
-	function readAsDataUrl(file: File): Promise<string> {
-		return new Promise((resolve, reject) => {
-			const reader = new FileReader();
-			reader.onload = () => resolve(String(reader.result));
-			reader.onerror = () => reject(reader.error ?? new Error('read failed'));
-			reader.readAsDataURL(file);
-		});
-	}
-
-	/** Reads a file's bytes as raw base64 (no data-URL prefix). */
-	function readAsBase64(file: File): Promise<string> {
-		return new Promise((resolve, reject) => {
-			const reader = new FileReader();
-			reader.onload = () => {
-				const dataUrl = String(reader.result);
-				resolve(dataUrl.includes(',') ? (dataUrl.split(',')[1] ?? '') : dataUrl);
-			};
-			reader.onerror = () => reject(reader.error ?? new Error('read failed'));
-			reader.readAsDataURL(file);
-		});
-	}
-
-	/** Encoded size of a base64 payload, rounded up. */
-	function base64Bytes(value: string): number {
-		return Math.ceil((value.length * 3) / 4);
-	}
-
-	/** Bytes already queued for upload: inlined images plus document sizes. */
-	function uploadBytes(images: PendingImage[], files: PendingFile[]): number {
-		const imageBytes = images.reduce((sum, item) => sum + base64Bytes(item.base64), 0);
-		const fileBytes = files.reduce((sum, item) => sum + item.size, 0);
-		return imageBytes + fileBytes;
-	}
-
-	/** Downscale and re-encode to JPEG so four screenshots still fit the request limit. */
-	async function prepareImage(file: File): Promise<string> {
-		const dataUrl = await readAsDataUrl(file);
-		const image = new Image();
-		await new Promise<void>((resolve, reject) => {
-			image.onload = () => resolve();
-			image.onerror = () => reject(new Error('decode failed'));
-			image.src = dataUrl;
-		});
-		if (image.naturalWidth === 0 || image.naturalHeight === 0) {
-			throw new Error('empty image');
-		}
-
-		const scale = Math.min(1, MAX_IMAGE_EDGE / Math.max(image.width, image.height));
-		const canvas = document.createElement('canvas');
-		canvas.width = Math.max(1, Math.round(image.width * scale));
-		canvas.height = Math.max(1, Math.round(image.height * scale));
-		const context = canvas.getContext('2d');
-		if (!context) return dataUrl;
-		// JPEG has no alpha channel; a white backdrop keeps transparent PNGs readable.
-		context.fillStyle = '#ffffff';
-		context.fillRect(0, 0, canvas.width, canvas.height);
-		context.drawImage(image, 0, 0, canvas.width, canvas.height);
-		return canvas.toDataURL('image/jpeg', 0.85);
-	}
-
 	async function addFiles(files: FileList | File[] | null | undefined) {
-		if (!files) return;
-		const candidates = Array.from(files);
-		const images = candidates.filter((file) => IMAGE_TYPES.has(file.type));
-		const documents = candidates.filter((file) => !IMAGE_TYPES.has(file.type));
-
-		let totalBytes = uploadBytes(pending, pendingFiles);
-
-		const room = MAX_IMAGES - pending.length;
-		if (images.length > room) {
-			toastStore.error(t('myaaw.chat.image_limit', { count: MAX_IMAGES }));
-		}
-
-		const additions: PendingImage[] = [];
-		for (const file of images.slice(0, Math.max(0, room))) {
-			if (file.size > MAX_IMAGE_BYTES) {
-				toastStore.error(t('myaaw.chat.image_too_large', { size: 10 }));
-				continue;
-			}
-			try {
-				const dataUrl = await prepareImage(file);
-				const base64 = dataUrl.split(',')[1] ?? '';
-				if (!base64) continue;
-				const bytes = base64Bytes(base64);
-				if (totalBytes + bytes > MAX_TOTAL_UPLOAD_BYTES) {
-					toastStore.error(t('myaaw.chat.attachment_total_too_large', { size: 20 }));
-					continue;
-				}
-				additions.push({
-					id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-					name: file.name,
-					dataUrl,
-					base64
-				});
-				totalBytes += bytes;
-			} catch {
-				toastStore.error(t('myaaw.chat.image_failed'));
-			}
-		}
-		if (additions.length > 0) pending = [...pending, ...additions];
-
-		const fileRoom = MAX_FILES - pendingFiles.length;
-		if (documents.length > fileRoom) {
-			toastStore.error(t('myaaw.chat.file_limit', { count: MAX_FILES }));
-		}
-
-		const fileAdditions: PendingFile[] = [];
-		for (const file of documents.slice(0, Math.max(0, fileRoom))) {
-			const dot = file.name.lastIndexOf('.');
-			const ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : '';
-			if (!FILE_EXTENSIONS.has(ext)) {
-				toastStore.error(t('myaaw.chat.file_unsupported'));
-				continue;
-			}
-			if (file.size > MAX_FILE_BYTES) {
-				toastStore.error(t('myaaw.chat.file_too_large', { size: 10 }));
-				continue;
-			}
-			if (totalBytes + file.size > MAX_TOTAL_UPLOAD_BYTES) {
-				toastStore.error(t('myaaw.chat.attachment_total_too_large', { size: 20 }));
-				continue;
-			}
-			try {
-				const base64 = await readAsBase64(file);
-				if (!base64) continue;
-				fileAdditions.push({
-					id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-					name: file.name,
-					mimeType: file.type,
-					size: file.size,
-					base64
-				});
-				totalBytes += file.size;
-			} catch {
-				toastStore.error(t('myaaw.chat.file_failed'));
-			}
-		}
-		if (fileAdditions.length > 0) pendingFiles = [...pendingFiles, ...fileAdditions];
+		const { images, files: docs } = await prepareChatAttachments(
+			files,
+			pending,
+			pendingFiles,
+			(key, params) => toastStore.error(t(key, params))
+		);
+		if (images.length > 0) pending = [...pending, ...images];
+		if (docs.length > 0) pendingFiles = [...pendingFiles, ...docs];
 	}
 
 	function clearPending() {
@@ -4684,11 +4172,7 @@
 	function onPaste(event: ClipboardEvent) {
 		const files = Array.from(event.clipboardData?.files ?? []);
 		if (files.length === 0) return;
-		if (
-			files.some(
-				(file) => IMAGE_TYPES.has(file.type) || FILE_EXTENSIONS.has(fileExtension(file.name))
-			)
-		) {
+		if (files.some(isSupportedChatAttachment)) {
 			event.preventDefault();
 		}
 		void addFiles(files);
@@ -4815,143 +4299,21 @@
 	}
 
 	// --- Dictation -------------------------------------------------------------
-	// Speech to text uses the browser's own recogniser (Chrome, Edge, Safari): no
-	// library, and the audio never passes through this app.
-	interface SpeechEventLike {
-		resultIndex: number;
-		results: {
-			length: number;
-			[index: number]: { isFinal: boolean; [index: number]: { transcript: string } };
-		};
-	}
-
-	interface RecognitionLike {
-		lang: string;
-		continuous: boolean;
-		interimResults: boolean;
-		start: () => void;
-		stop: () => void;
-		abort: () => void;
-		onresult: ((event: SpeechEventLike) => void) | null;
-		onerror: ((event: { error: string }) => void) | null;
-		onend: (() => void) | null;
-	}
-
-	let listening = $state(false);
-	let speech: RecognitionLike | null = null;
-	// What the composer held when dictation started, and the part the recogniser
-	// has settled on. The interim tail is rewritten on every event.
-	let speechHead = '';
-	let speechSettled = '';
-
-	/** Dictation language has its own setting; it no longer follows the interface. */
-	function dictationLanguage() {
-		const choice = preferences.value.dictationLang;
-		const base = choice === 'app' ? locale.value : choice;
-		return base === 'id' ? 'id-ID' : 'en-US';
-	}
-
-	function speechConstructor() {
-		if (!browser) return null;
-		const scope = window as unknown as {
-			SpeechRecognition?: new () => RecognitionLike;
-			webkitSpeechRecognition?: new () => RecognitionLike;
-		};
-		return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
-	}
-
-	async function setSpeechText(value: string) {
-		input = value;
-		// The composer grows from its own input event, which a state change does not
-		// dispatch.
-		await tick();
-		composer?.dispatchEvent(new Event('input', { bubbles: true }));
-	}
-
-	function stopSpeech() {
-		if (!listening && !speech) return;
-		listening = false;
-		try {
-			speech?.stop();
-		} catch {
-			// Already stopped.
-		}
-		speech = null;
-	}
-
-	function toggleSpeech() {
-		if (listening) {
-			stopSpeech();
-			return;
-		}
-		const Constructor = speechConstructor();
-		if (!Constructor) {
-			toastStore.error(t('myaaw.chat.speech_unsupported'));
-			return;
-		}
-		// One recogniser per dictation: it cannot be started again after an abort.
-		const recognition = new Constructor();
-		recognition.lang = dictationLanguage();
-		recognition.continuous = true;
-		recognition.interimResults = true;
-		speechHead = input ? `${input.trimEnd()} ` : '';
-		speechSettled = '';
-		recognition.onresult = (event) => {
-			let interim = '';
-			for (let index = event.resultIndex; index < event.results.length; index += 1) {
-				const result = event.results[index];
-				const text = result[0]?.transcript ?? '';
-				if (result.isFinal) speechSettled += text;
-				else interim += text;
-			}
-			void setSpeechText(`${speechHead}${speechSettled}${interim}`);
-		};
-		recognition.onerror = (event) => {
-			listening = false;
-			speech = null;
-			const key =
-				event.error === 'not-allowed' || event.error === 'service-not-allowed'
-					? 'speech_denied'
-					: event.error === 'audio-capture'
-						? 'speech_no_microphone'
-						: 'speech_error';
-			toastStore.error(t(`myaaw.chat.${key}`));
-		};
-		recognition.onend = () => {
-			if (!listening) return;
-			// Chrome ends a session after a pause; keep the dictation going.
-			try {
-				recognition.start();
-			} catch {
-				listening = false;
-				speech = null;
-			}
-		};
-		try {
-			recognition.start();
-		} catch {
-			toastStore.error(t('myaaw.chat.speech_error'));
-			return;
-		}
-		speech = recognition;
-		listening = true;
-	}
-
-	// Leaving the page must not keep the microphone open.
-	$effect(() => () => {
-		listening = false;
-		try {
-			speech?.abort();
-		} catch {
-			// Already stopped.
-		}
-		speech = null;
+	const dictation = createSpeechDictation({
+		getText: () => input,
+		setText: async (value) => {
+			input = value;
+			// The composer grows from its own input event, which a state change does not
+			// dispatch.
+			await tick();
+			composer?.dispatchEvent(new Event('input', { bubbles: true }));
+		},
+		getLanguage: () => resolveDictationLanguage(preferences.value.dictationLang, locale.value),
+		onError: (key) => toastStore.error(t(key))
 	});
-
-	function fileExtension(name: string) {
-		const dot = name.lastIndexOf('.');
-		return dot >= 0 ? name.slice(dot).toLowerCase() : '';
-	}
+	const listening = $derived(dictation.listening);
+	const stopSpeech = dictation.stop;
+	const toggleSpeech = dictation.toggle;
 </script>
 
 <svelte:head>
@@ -5059,7 +4421,7 @@
 					: primaryTitle}
 				ariaLabel={!classicMode ? `${primaryTitle} — ${t('myaaw.chat.bot_info')}` : primaryTitle}
 				onclick={!classicMode ? toggleHistory : undefined}
-				class="max-w-[min(100%,18rem)] sm:max-w-[22rem]"
+				class="max-w-[min(100%,18rem)] sm:max-w-88"
 			/>
 		{/if}
 	{/snippet}
@@ -5067,13 +4429,13 @@
 
 <TopBarActions id="chat-actions">
 	{#snippet children()}
-		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) moves them to the top bar. -->
+		<!-- Desktop and tablet keep these actions in the vertical right Activity Bar; mobile (< md, when the left sidebar also hides) groups them in an iOS 26 Liquid Glass capsule. -->
 		<div
 			class={cn(
 				'flex items-center md:hidden',
 				!(project.hasTabBar || (botsMode && focusContextPath))
-					? 'gap-0.5 rounded-full border border-border/75 bg-card/85 p-1 shadow-sm backdrop-blur-md terminal:rounded-none frost-card'
-					: 'gap-1'
+					? 'mobile-glass-control h-10 gap-0.5 rounded-full px-1'
+					: 'gap-0.5'
 			)}
 		>
 			{#if !classicMode}
@@ -5357,13 +4719,13 @@
 								bind:this={transcript}
 								data-header-pad={!focusMode ? 'chat' : undefined}
 								class={cn(
-									'mx-auto relative w-full max-w-4xl space-y-5 px-4 py-6',
-									focusMode && items.length > 0 && 'pt-40',
+									'mx-auto relative w-full max-w-4xl space-y-5 px-3.5 py-4 sm:px-4 md:py-6',
+									focusMode && items.length > 0 && 'pt-32 md:pt-40',
 									!focusMode &&
 										!project.hasTabBar &&
 										!(botsMode && focusContextPath) &&
 										items.length > 0 &&
-										'pt-20',
+										'pt-[calc(var(--mobile-header-h)+var(--safe-top)+0.5rem)] md:pt-20',
 									railTurns.length > 1 && 'pr-8 md:pr-14',
 									// Nothing to read: sit in the middle of the column instead of
 									// hugging the top edge.
@@ -5759,9 +5121,11 @@
 																<div
 																	class="max-w-full wrap-break-word rounded-(--chat-bubble-radius) bg-secondary px-4 py-2.5 text-sm text-secondary-foreground ring-1 ring-(--chat-bubble-ring) terminal:bg-transparent terminal:px-0 terminal:py-0 terminal:text-foreground"
 																>
-																	<span class="whitespace-pre-wrap"
-																		>{withoutContext(item.text)}</span
-																	>
+																	<CollapsibleMessageContent>
+																		<span class="whitespace-pre-wrap"
+																			>{withoutContext(item.text)}</span
+																		>
+																	</CollapsibleMessageContent>
 																</div>
 															{/if}
 															<div
@@ -5819,50 +5183,23 @@
 																<div
 																	class="max-w-full wrap-break-word rounded-(--chat-bubble-radius) bg-secondary px-4 py-2.5 text-sm text-secondary-foreground ring-1 ring-(--chat-bubble-ring) terminal:bg-transparent terminal:px-0 terminal:py-0 terminal:text-foreground"
 																>
-																	{#if parsedUserMessage.refs.length > 0}
-																		<div
-																			class={cn(
-																				'flex flex-wrap items-center gap-1.5',
-																				parsedUserMessage.text && 'mb-1.5'
-																			)}
-																			data-message-file-refs
-																		>
-																			{#each parsedUserMessage.refs as ref (ref.path)}
-																				{#if !ref.isDir && project.workingDir}
-																					<button
-																						type="button"
-																						class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 transition-colors hover:bg-sky-500/20 dark:text-sky-400"
-																						title={ref.path}
-																						onclick={() => openProjectFile(`/project/${ref.path}`)}
-																					>
-																						<FileCode2 class="h-3 w-3 shrink-0" />
-																						<span class="min-w-0 truncate">{ref.name}</span>
-																					</button>
-																				{:else}
-																					<span
-																						class="inline-flex max-w-60 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/12 px-2 py-0.5 text-xs font-medium text-sky-600 dark:text-sky-400"
-																						title={ref.path}
-																					>
-																						{#if ref.isDir}
-																							<Folder class="h-3 w-3 shrink-0" />
-																						{:else}
-																							<FileCode2 class="h-3 w-3 shrink-0" />
-																						{/if}
-																						<span class="min-w-0 truncate">{ref.name}</span>
-																					</span>
-																				{/if}
-																			{/each}
-																		</div>
-																	{/if}
-																	{#if parsedUserMessage.text}
-																		<span
-																			class="mr-1.5 hidden select-none font-semibold text-muted-foreground terminal:inline"
-																		>
-																			❯
-																		</span><span class="whitespace-pre-wrap"
-																			>{parsedUserMessage.text}</span
-																		>
-																	{/if}
+																	<CollapsibleMessageContent>
+																		<MessageFileRefs
+																			refs={parsedUserMessage.refs}
+																			workingDir={project.workingDir}
+																			spaced={Boolean(parsedUserMessage.text)}
+																			onOpenFile={openProjectFile}
+																		/>
+																		{#if parsedUserMessage.text}
+																			<span
+																				class="mr-1.5 hidden select-none font-semibold text-muted-foreground terminal:inline"
+																			>
+																				❯
+																			</span><span class="whitespace-pre-wrap"
+																				>{parsedUserMessage.text}</span
+																			>
+																		{/if}
+																	</CollapsibleMessageContent>
 																</div>
 																{#if (item.quotes?.length ?? 0) > 0}
 																	{@const quoteCount = item.quotes?.length ?? 0}
@@ -5975,6 +5312,18 @@
 													{/if}
 													<ChatTime at={item.createdAt ?? ''} />
 												</div>
+											</div>
+										{:else if item.kind === 'notice'}
+											<div
+												class={cn(
+													'flex items-start gap-2 rounded-lg border px-3 py-2 text-xs',
+													item.notice === 'provider_error'
+														? 'border-destructive/35 bg-destructive/10 text-destructive'
+														: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+												)}
+											>
+												<AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+												<span class="whitespace-pre-wrap">{noticeText(item.text ?? '')}</span>
 											</div>
 										{:else if item.kind === 'error'}
 											<div class="flex items-start gap-2 text-xs text-destructive">
@@ -6100,7 +5449,7 @@
 
 							<div
 								class={[
-									'px-2 pt-2 pb-2 sm:px-4 sm:pt-3 sm:pb-2',
+									'px-2.5 pt-2 pb-[max(0.5rem,var(--safe-bottom))] sm:px-4 sm:pt-3 md:pb-2',
 									composerMaximized && 'flex min-h-0 flex-1 flex-col pt-3 sm:pt-4',
 									frosted
 										? 'bg-linear-to-b from-transparent via-card/40 to-card/40 backdrop-blur-xl'
@@ -6337,40 +5686,15 @@
 										{/snippet}
 
 										{#snippet controls()}
-											<ChatComposerControls
-												bind:open={modelMenuOpen}
-												{isExternalRuntime}
-												{runtimeConfig}
-												{runtimeOptions}
-												{loadingRuntimeOptions}
-												{providerInfoLoaded}
-												{loadingModels}
-												{modelGroups}
-												{modelCapabilities}
-												{activeProvider}
-												{activeModel}
-												{thinkingLevels}
-												{approvalMode}
-												{switchingModel}
-												{switchingThinking}
-												{switchingApproval}
-												onEnsureRuntimeOptions={(force) => {
-													if (agent) void ensureRuntimeOptions(agent, force);
-												}}
-												onSelectRuntimeModel={(model, level) =>
-													void selectRuntimeModel(model, level)}
-												onSelectRuntimePermission={(mode) => void switchRuntimePermission(mode)}
-												onSelectRuntimeSessionMode={(mode) => void switchRuntimeSessionMode(mode)}
-												onSelectModel={(provider, model, level) =>
-													void selectModel(provider, model, level)}
-												onSelectApproval={(mode) => void switchApproval(mode)}
-											/>
+											<AgentComposerControls agent={agent ?? ''} />
 										{/snippet}
 
 										{#snippet footer()}
 											<div
 												class={cn(
-													'order-4 mt-2 flex flex-nowrap items-center justify-center gap-x-2 px-3 text-[10px] leading-tight text-muted-foreground',
+													// Container queries key off the chat pane width (split view, side
+													// panels), not the viewport, so the bar never spills past the pane.
+													'@container order-4 mt-2 flex w-full min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-3 text-[10px] leading-tight text-muted-foreground',
 													// Focus mode keeps the composer bare: no session counters.
 													focusMode && 'hidden'
 												)}
@@ -6391,15 +5715,21 @@
 													>
 														<Gauge class="h-3 w-3 shrink-0" />
 														<span class="whitespace-nowrap">
-															{turnLabel(statsTurns)} · {stepsLabel(statsSteps)}
+															{turnLabel(statsTurns)}<span class="hidden @xs:inline">
+																· {stepsLabel(statsSteps)}</span
+															>
 															{#if statsTokPerSec > 0}
-																· {t('myaaw.chat.stats_tok_per_sec', { count: statsTokPerSec })}
+																<span class="hidden @sm:inline"
+																	>· {t('myaaw.chat.stats_tok_per_sec', {
+																		count: statsTokPerSec
+																	})}</span
+																>
 															{/if}
 														</span>
 													</button>
 													{#if openStats && sessionStats}
 														<div
-															class="absolute bottom-full left-0 z-30 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover sm:left-1/2 sm:-translate-x-1/2"
+															class="absolute bottom-full left-0 z-30 mb-2 w-64 max-w-[calc(100cqw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover @lg:left-1/2 @lg:-translate-x-1/2"
 															onclick={(event) => event.stopPropagation()}
 															role="presentation"
 														>
@@ -6449,7 +5779,7 @@
 														>
 															{#if contextKnown}
 																<span
-																	class="inline-flex items-center gap-1"
+																	class="hidden items-center gap-1 @xs:inline-flex"
 																	title={t('myaaw.chat.context_used', {
 																		percent: contextPercent
 																	})}
@@ -6480,21 +5810,21 @@
 																	</svg>
 																	<span class="tabular-nums">{contextPercent}%</span>
 																</span>
-																<span aria-hidden="true">·</span>
+																<span class="hidden @xs:inline" aria-hidden="true">·</span>
 															{/if}
 															<Database class="h-3 w-3 shrink-0" />
 															{#if statsTokenText}
 																<span class="whitespace-nowrap">{statsTokenText}</span>
 															{/if}
 															{#if statsCacheText}
-																<span class="hidden whitespace-nowrap sm:inline"
+																<span class="hidden whitespace-nowrap @lg:inline"
 																	>· {statsCacheText}</span
 																>
 															{/if}
 														</button>
 														{#if openUsage && (sessionStats || onlineContext)}
 															<div
-																class="absolute right-0 bottom-full z-30 mb-2 w-64 max-w-[calc(100vw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover sm:right-auto sm:left-1/2 sm:-translate-x-1/2"
+																class="absolute right-0 bottom-full z-30 mb-2 w-64 max-w-[calc(100cqw-1.5rem)] rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md frost-popover @lg:right-auto @lg:left-1/2 @lg:-translate-x-1/2"
 																onclick={(event) => event.stopPropagation()}
 																role="presentation"
 															>

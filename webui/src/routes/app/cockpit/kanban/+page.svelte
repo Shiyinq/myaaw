@@ -135,45 +135,51 @@
 </script>
 
 <div class="relative flex h-full min-h-0 flex-col overflow-hidden">
-	<!-- Project picker toolbar (frosted pill bar matching Myaaw's top header) -->
-	<div class="flex min-h-16 shrink-0 flex-wrap items-center gap-2 px-3 py-2.5 sm:px-4 lg:px-6">
-		<div class="flex min-w-0 items-center pl-13 md:pl-0">
+	<!-- Project picker toolbar: matches unified iOS 26 Liquid Glass header on mobile, frosted pill bar on desktop -->
+	<div
+		class="mobile-top-chrome relative z-30 flex shrink-0 flex-wrap items-center gap-2 px-3 pt-[calc(var(--safe-top)+(var(--mobile-header-h)-2.5rem)/2)] pb-2 sm:px-4 md:min-h-16 md:py-2.5 lg:px-6"
+	>
+		<!-- Reserves symmetric space for the floating left mascot Liquid Glass circle on mobile -->
+		<span class="size-10 shrink-0 md:hidden" aria-hidden="true"></span>
+		<div class="flex min-w-0 flex-1 justify-center md:flex-none md:justify-start">
 			<div
-				class="inline-flex h-11 max-w-full items-center gap-2 rounded-full border border-border/75 bg-card/85 px-4 shadow-sm backdrop-blur-md terminal:rounded-none frost-card"
+				class="inline-flex max-w-[min(100%,14rem)] items-center gap-2 md:h-11 md:max-w-full md:rounded-full md:border md:border-border/75 md:bg-card/85 md:px-4 md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card"
 			>
-				<h1 class="truncate text-sm font-semibold tracking-tight text-foreground">
+				<h1
+					class="truncate text-[length:var(--mobile-nav-title)] font-semibold tracking-[-0.015em] text-foreground md:text-sm md:tracking-tight"
+				>
 					{t('myaaw.cockpit.kanban')}
 				</h1>
 				<span
-					class="rounded-full bg-muted/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
+					class="hidden rounded-full bg-muted/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums md:inline"
 				>
 					{totalProjectsBadge}
 				</span>
 			</div>
 		</div>
 
-		<div class="relative order-last w-full sm:order-none sm:ml-auto sm:w-64">
+		<div class="relative order-last mt-1 w-full sm:order-none sm:mt-0 sm:ml-auto sm:w-64">
 			<Search
 				class="pointer-events-none absolute top-1/2 left-3.5 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
 			/>
 			<input
 				type="search"
-				class="h-11 w-full rounded-full border border-border/75 bg-card/85 pr-4 pl-9 text-[13px] shadow-sm backdrop-blur-md outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 terminal:rounded-none frost-card"
+				class="h-10 w-full rounded-full border border-border/75 bg-card/85 pr-4 pl-9 text-base shadow-sm backdrop-blur-md outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 terminal:rounded-none md:h-11 md:text-[13px] frost-card"
 				placeholder={t('myaaw.kanban.search_projects')}
 				value={projectQuery}
 				oninput={(event) => handleProjectQueryInput(event.currentTarget.value)}
 			/>
 		</div>
 
-		<div class="ml-auto flex items-center gap-1.5 sm:ml-0 sm:gap-2">
+		<div class="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2 md:ml-0">
 			<button
 				type="button"
-				class="inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary text-[13px] font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:w-auto sm:px-4"
+				class="mobile-press inline-flex size-10 shrink-0 items-center justify-center gap-2 rounded-full bg-primary text-[13px] font-medium text-primary-foreground shadow-sm transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none terminal:rounded-none sm:w-auto sm:px-4 md:h-11"
 				onclick={() => (createProjectOpen = true)}
 				aria-label={t('myaaw.kanban.new_project')}
 				title={t('myaaw.kanban.new_project')}
 			>
-				<Plus class="size-4 shrink-0 sm:size-3.5" />
+				<Plus class="size-[18px] shrink-0 sm:size-3.5" />
 				<span class="hidden sm:inline">{t('myaaw.kanban.new_project')}</span>
 			</button>
 		</div>

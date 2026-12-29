@@ -536,6 +536,10 @@ const docTemplateagent = `{
                 "name": {
                     "type": "string"
                 },
+                "notice": {
+                    "description": "Notice is set on a terminal warning row, such as run_timeout.",
+                    "type": "string"
+                },
                 "result": {
                     "type": "string"
                 },

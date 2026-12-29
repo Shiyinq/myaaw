@@ -371,7 +371,12 @@
 		</div>
 	{/if}
 
-	<div class={cn('order-3 flex items-end gap-1.5 sm:gap-2', maximized && 'min-h-0 flex-1')}>
+	<div
+		class={cn(
+			'@container/composer order-3 flex items-end gap-1.5 sm:gap-2',
+			maximized && 'min-h-0 flex-1'
+		)}
+	>
 		<input
 			bind:this={fileInput}
 			type="file"
@@ -387,7 +392,7 @@
 						{...props}
 						type="button"
 						class={cn(
-							'grid size-11 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none sm:size-12 frost-card',
+							'mobile-press grid size-10 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none min-[360px]:size-11 sm:size-12 frost-card',
 							attachMenuOpen && 'bg-muted text-foreground',
 							dragOver && 'border-ring ring-2 ring-ring/30'
 						)}
@@ -471,7 +476,11 @@
 					? 'min-h-0 flex-col items-stretch self-stretch rounded-2xl px-3 pt-1.5 pb-2'
 					: expanded || fileRefs.length > 0
 						? 'flex-col items-stretch rounded-[1.75rem] px-3 pt-1.5 pb-1.5'
-						: 'items-center gap-1 rounded-[1.75rem] pr-1.5 pl-2.5',
+						: controls
+							? // Narrow panes (split view) stack the inline controls under the
+								// textarea so the model/approval icons never spill past the box.
+								'flex-col items-stretch rounded-[1.75rem] px-3 pt-1.5 pb-1.5 @[20rem]/composer:flex-row @[20rem]/composer:items-center @[20rem]/composer:gap-1 @[20rem]/composer:px-0 @[20rem]/composer:py-0 @[20rem]/composer:pr-1.5 @[20rem]/composer:pl-2.5'
+							: 'items-center gap-1 rounded-[1.75rem] pr-1.5 pl-2.5',
 				dragOver && !isFileRefDragActive && 'border-ring ring-2 ring-ring/30',
 				isFileRefDragActive && 'border-sky-500 bg-sky-500/10 ring-2 ring-sky-500/75'
 			)}
@@ -530,7 +539,7 @@
 				</div>
 			{/if}
 			{#if fileRefs.length > 0 && !expanded && !maximized}
-				<div class="flex min-w-0 items-center gap-1">
+				<div class="flex min-w-0 flex-wrap items-center justify-end gap-1">
 					<textarea
 						bind:this={textarea}
 						bind:value
@@ -541,7 +550,7 @@
 						onclick={onClick}
 						rows={1}
 						{placeholder}
-						class="block max-h-40 min-h-9 w-full flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-sm leading-5 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] sm:min-h-10 [&::-webkit-scrollbar]:hidden"
+						class="block max-h-40 min-h-9 w-full min-w-32 flex-1 resize-none overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 outline-none [scrollbar-width:none] placeholder:truncate placeholder:text-muted-foreground [-ms-overflow-style:none] sm:min-h-10 md:text-sm md:leading-5 [&::-webkit-scrollbar]:hidden"
 					></textarea>
 					{#if controls}
 						<div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -561,12 +570,16 @@
 					rows={1}
 					{placeholder}
 					class={cn(
-						'block w-full resize-none overflow-y-auto bg-transparent px-1 py-2.5 text-sm leading-5 outline-none [scrollbar-width:none] placeholder:text-muted-foreground [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden',
+						'block w-full resize-none overflow-y-auto bg-transparent px-1 py-2 text-base leading-6 outline-none [scrollbar-width:none] placeholder:truncate placeholder:text-muted-foreground [-ms-overflow-style:none] md:py-2.5 md:text-sm md:leading-5 [&::-webkit-scrollbar]:hidden',
 						maximized
 							? 'min-h-0 flex-1'
 							: expanded
 								? 'max-h-40 min-h-9 flex-none sm:min-h-10'
-								: 'max-h-40 min-h-9 flex-1 sm:min-h-10',
+								: controls
+									? 'max-h-40 min-h-9 flex-none sm:min-h-10 @[20rem]/composer:flex-1'
+									: 'max-h-40 min-h-9 flex-1 sm:min-h-10',
+						// Keep the placeholder on one clipped line instead of wrapping.
+						!value && 'overflow-hidden whitespace-nowrap',
 						expanded && 'pb-1.5',
 						(tall || maximized) && 'pr-9'
 					)}
@@ -575,7 +588,9 @@
 					<div
 						class={cn(
 							'flex shrink-0 items-center gap-0.5 sm:gap-1',
-							expanded || maximized ? 'justify-end pt-1' : 'mb-[7px] self-end'
+							expanded || maximized
+								? 'justify-end pt-1'
+								: 'justify-end pt-0.5 @[20rem]/composer:mb-[7px] @[20rem]/composer:self-end @[20rem]/composer:justify-start @[20rem]/composer:pt-0'
 						)}
 					>
 						{@render controls()}
@@ -588,7 +603,7 @@
 			<Button
 				size="icon"
 				variant="destructive"
-				class="size-11 shrink-0 rounded-full sm:size-12"
+				class="mobile-press size-10 shrink-0 rounded-full min-[360px]:size-11 sm:size-12"
 				onclick={onStop}
 				aria-label={t('myaaw.chat.stop')}
 				title={t('myaaw.chat.stop')}
@@ -598,7 +613,7 @@
 		{:else if canSend || sending}
 			<Button
 				size="icon"
-				class="size-11 shrink-0 rounded-full shadow-md sm:size-12"
+				class="mobile-press size-10 shrink-0 rounded-full shadow-md min-[360px]:size-11 sm:size-12"
 				disabled={!canSend || sending}
 				onclick={onSend}
 				aria-label={t('myaaw.chat.send')}
@@ -614,7 +629,7 @@
 			<button
 				type="button"
 				class={cn(
-					'grid size-11 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none sm:size-12 frost-card',
+					'mobile-press grid size-10 shrink-0 place-items-center rounded-full border bg-card text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none min-[360px]:size-11 sm:size-12 frost-card',
 					listening && 'text-destructive'
 				)}
 				onclick={onToggleSpeech}
@@ -628,7 +643,7 @@
 		{:else}
 			<Button
 				size="icon"
-				class="size-11 shrink-0 rounded-full shadow-md sm:size-12"
+				class="mobile-press size-10 shrink-0 rounded-full shadow-md min-[360px]:size-11 sm:size-12"
 				disabled
 				onclick={onSend}
 				aria-label={t('myaaw.chat.send')}

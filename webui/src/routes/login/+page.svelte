@@ -67,7 +67,7 @@
 </script>
 
 <div
-	class="min-h-screen flex items-center justify-center p-6 bg-background page-clear relative overflow-hidden"
+	class="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-4 pt-[max(1.5rem,var(--safe-top))] pb-[max(1.5rem,var(--safe-bottom))] sm:p-6 page-clear"
 >
 	<div class="pointer-events-none absolute inset-x-0 top-2 h-[calc(100svh+2.5rem)]">
 		<AgentField class="mask-[radial-gradient(125%_115%_at_50%_46%,black_38%,transparent_94%)]" />

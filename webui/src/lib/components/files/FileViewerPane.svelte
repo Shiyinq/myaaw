@@ -25,6 +25,7 @@
 	import { detectPreview } from '$lib/utils/filePreview';
 	import { highlightCode } from '$lib/utils/highlight';
 	import { isOverlayOpen } from '$lib/utils/keys';
+	import { decodeHtmlEntities, useWorkspaceMarkdownImages } from '$lib/utils/markdownImages.svelte';
 	import { videoPreviewSrc } from '$lib/utils/media';
 	import { getErrorMessage } from '$lib/utils/api';
 
@@ -119,27 +120,13 @@
 	const plainLines = $derived(normalizedContent.split('\n'));
 	const lineNumberWidthCh = $derived(Math.max(2, String(plainLines.length).length));
 
-	function decodeHtmlEntities(str: string): string {
-		if (!str.includes('&')) return str;
-		return str.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|([a-zA-Z]+));/g, (full, hex, dec, named) => {
-			if (hex) return String.fromCodePoint(Number.parseInt(hex, 16));
-			if (dec) return String.fromCodePoint(Number.parseInt(dec, 10));
-			switch (named) {
-				case 'amp':
-					return '&';
-				case 'lt':
-					return '<';
-				case 'gt':
-					return '>';
-				case 'quot':
-					return '"';
-				case 'apos':
-					return "'";
-				default:
-					return full;
-			}
-		});
-	}
+	const markdownImages = useWorkspaceMarkdownImages({
+		agent: () => agent,
+		docPath: () => path,
+		content: () => content,
+		conversationId: () => conversationId,
+		enabled: () => preview.kind === 'markdown'
+	});
 
 	/**
 	 * Converts highlight.js output into per-line structured `{ text, cls }` tokens
@@ -898,7 +885,7 @@
 			</div>
 		{:else if preview.kind === 'markdown'}
 			<div bind:this={markdownHost} class="mx-auto max-w-3xl p-6">
-				<Markdown {content} />
+				<Markdown {content} resolveImageSrc={markdownImages.resolve} />
 			</div>
 		{:else}
 			<div class="h-full p-2">

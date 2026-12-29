@@ -159,7 +159,11 @@
 			"settings": "Settings",
 			"profile": "Profile",
 			"back": "Back",
-			"forward": "Forward"
+			"forward": "Forward",
+			"mobile_tabbar": "Primary navigation",
+			"menu": "Menu",
+			"home": "Home",
+			"quick_actions": "Quick actions"
 		},
 		"rail": {
 			"label": "Quick navigation",
@@ -201,6 +205,7 @@
 			"coming_soon": "Coming soon",
 			"back_home": "Go to Myaaw home",
 			"open_app": "Exit Cockpit",
+			"exit_short": "Exit",
 			"hero_title": "Cockpit Overview",
 			"open_teams": "Teams Map",
 			"open_kanban": "Open Kanban",
@@ -219,6 +224,7 @@
 			"no_active_work": "No in-progress or blocked cards right now.",
 			"delegation_section": "Direct team leads",
 			"main_agents": "Main agents",
+			"main_agents_subtitle": "Direct lead agents connected to you in Teams. Tap one to open its Cockpit chat.",
 			"open_map": "Edit map",
 			"no_root_leads": "Connect agents from You in Teams to define entry leads.",
 			"agents_section": "Agent roster"
@@ -988,6 +994,8 @@
 			"edit": "Edit message",
 			"edit_save": "Save and resend",
 			"edit_cancel": "Cancel",
+			"bubble_expand": "Show more",
+			"bubble_collapse": "Show less",
 			"regenerate": "Regenerate response",
 			"trigger_cron": "Scheduled",
 			"trigger_heartbeat": "Heartbeat",
@@ -1516,6 +1524,12 @@
 			"no_matches_desc": "Try a different keyword or filter.",
 			"delete_confirm": "Delete \"{name}\"?",
 			"deleted": "Artifact deleted",
+			"copy_path": "Copy path",
+			"path_copied": "Path copied",
+			"copy_path_failed": "Failed to copy path",
+			"actions": "Artifact actions",
+			"play_video": "Play video",
+			"pause_video": "Pause video",
 			"too_large": "This file is too large to preview here.",
 			"no_preview": "Preview is not available for this file type.",
 			"csv_truncated": "Showing the first 500 of {count} rows."
@@ -2141,7 +2155,13 @@
 			"lounge_view_grid": "Grid view",
 			"lounge_view_list": "List view",
 			"lounge_rooms": "Group rooms",
-			"lounge_waiting": "Needs your attention"
+			"lounge_waiting": "Needs your attention",
+			"lounge_focus_hint": "Pick a bot or group from the sidebar, or start something new.",
+			"lounge_browse_all": "Browse all bots",
+			"lounge_focus_view": "Quiet view",
+			"lounge_composer_placeholder": "Message {name} to start a new chat...",
+			"lounge_composer_pick_agent": "Choose agent",
+			"lounge_composer_starting": "Starting {name}..."
 		},
 		"focus": {
 			"rail_label": "Focus navigation",

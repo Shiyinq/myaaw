@@ -1,6 +1,8 @@
 export interface FileEntry {
 	name: string;
 	path: string;
+	/** Resolved absolute path on the host filesystem (when provided by the control plane). */
+	host_path?: string;
 	is_dir: boolean;
 	size: number;
 	mod_time?: string;

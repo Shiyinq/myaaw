@@ -13,3 +13,25 @@ export function revealPane(node: HTMLElement | null | undefined, breakpoint = 10
 		behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 	});
 }
+
+/**
+ * Follows transcript growth from late layout (images, video, diagrams) while
+ * ignoring shrink, so collapsing a tall user bubble never triggers the
+ * auto-scroll to bottom. Returns a cleanup function for `$effect`.
+ */
+export function observeTranscriptGrowth(
+	node: HTMLElement | null,
+	shouldFollow: () => boolean,
+	onGrow: () => void
+): () => void {
+	if (!node || typeof ResizeObserver === 'undefined') return () => {};
+	let lastHeight = node.scrollHeight;
+	const observer = new ResizeObserver(() => {
+		const height = node.scrollHeight;
+		const grew = height > lastHeight;
+		lastHeight = height;
+		if (grew && shouldFollow()) onGrow();
+	});
+	observer.observe(node);
+	return () => observer.disconnect();
+}

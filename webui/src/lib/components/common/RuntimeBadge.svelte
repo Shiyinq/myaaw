@@ -71,22 +71,10 @@
 					: 'h-4.5 w-4.5'
 	);
 	const iconSize = $derived(
-		size === 'lg'
-			? 'h-5 w-5'
-			: size === 'md'
-				? 'h-3.5 w-3.5'
-				: size === 'xs'
-					? 'h-2 w-2'
-					: 'h-3 w-3'
+		size === 'lg' ? 'size-5' : size === 'md' ? 'size-3.5' : size === 'xs' ? 'size-2' : 'size-3'
 	);
 	const piIconSize = $derived(
-		size === 'lg'
-			? 'h-4.5 w-4.5'
-			: size === 'md'
-				? 'h-3 w-3'
-				: size === 'xs'
-					? 'h-1.5 w-1.5'
-					: 'h-2.5 w-2.5'
+		size === 'lg' ? 'size-4.5' : size === 'md' ? 'size-3' : size === 'xs' ? 'size-1.5' : 'size-2.5'
 	);
 	const badgeSurface = $derived.by(() => {
 		if (key === 'opencode') return 'bg-[#131010] text-white';
@@ -418,7 +406,7 @@
 			</svg>
 		{:else if key === 'opencode'}
 			<!-- Official OpenCode logo (opencode.ai/favicon.svg) -->
-			<svg viewBox="0 0 512 512" class="h-full w-full" aria-hidden="true" focusable="false">
+			<svg viewBox="0 0 512 512" class="size-full" aria-hidden="true" focusable="false">
 				<rect width="512" height="512" fill="#131010" />
 				<path d="M320 224V352H192V224H320Z" fill="#5A5858" />
 				<path

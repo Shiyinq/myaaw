@@ -34,9 +34,9 @@
 			flat
 				? cn('rounded-lg px-1.5 py-1', onclick && 'hover:bg-muted/70', active && 'bg-muted/80')
 				: cn(
-						'h-11 rounded-full border border-border/75 bg-card/85 px-4 shadow-sm backdrop-blur-md terminal:rounded-none frost-card',
-						onclick && 'hover:bg-card/95',
-						active && 'border-ring/45 bg-card/95'
+						'mobile-glass-control mobile-press h-10 rounded-full px-3.5 md:h-11 md:border md:border-border/75 md:bg-card/85 md:px-4 md:shadow-sm md:backdrop-blur-md terminal:rounded-none md:frost-card',
+						onclick && 'md:hover:bg-card/95',
+						active && 'ring-1 ring-primary/35 md:border-ring/45 md:bg-card/95 md:ring-0'
 					),
 			className
 		)
@@ -53,7 +53,9 @@
 		aria-label={ariaLabel || tooltip || title}
 		aria-pressed={active}
 	>
-		<span class="truncate text-[13px] leading-tight font-semibold tracking-tight text-foreground">
+		<span
+			class="truncate text-[14px] leading-tight font-semibold tracking-[-0.015em] text-foreground md:text-[13px] md:tracking-tight"
+		>
 			{title}
 		</span>
 		{#if subtitle}
@@ -69,7 +71,9 @@
 	</button>
 {:else}
 	<div data-chat-room-pill class={pillClass} title={tooltip || title}>
-		<span class="truncate text-[13px] leading-tight font-semibold tracking-tight text-foreground">
+		<span
+			class="truncate text-[14px] leading-tight font-semibold tracking-[-0.015em] text-foreground md:text-[13px] md:tracking-tight"
+		>
 			{title}
 		</span>
 		{#if subtitle}

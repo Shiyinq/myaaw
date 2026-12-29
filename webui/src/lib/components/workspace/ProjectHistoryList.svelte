@@ -10,6 +10,7 @@
 		GitBranch,
 		Loader2,
 		MessageSquarePlus,
+		MoreHorizontal,
 		Pencil,
 		RefreshCw,
 		Search,
@@ -17,6 +18,7 @@
 		X
 	} from 'lucide-svelte';
 	import { Button } from '$lib/components/ui/button';
+	import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
 	import { Input } from '$lib/components/ui/input';
 	import { approvalQueue } from '$lib/stores/approvalQueue.svelte';
 	import { chatRuns } from '$lib/stores/chatRuns.svelte';
@@ -668,67 +670,106 @@
 																</Button>
 															</div>
 														{:else}
-															<button
-																type="button"
-																class="flex w-full flex-col rounded-lg px-2 py-1.5 text-left text-xs"
-																onclick={() => onOpen(chat.id)}
-															>
-																<span class="flex w-full min-w-0 items-center gap-1.5">
-																	{#if isStreaming}
-																		<Loader2
-																			class="h-3 w-3 shrink-0 animate-spin text-muted-foreground"
-																			aria-label={t('myaaw.chat.streaming')}
-																			data-streaming="true"
-																		/>
-																	{/if}
-																	{#if isUnread}
+															<div class="relative flex items-center gap-0.5">
+																<button
+																	type="button"
+																	class="flex min-w-0 flex-1 flex-col rounded-lg px-2 py-1.5 text-left text-xs"
+																	onclick={() => onOpen(chat.id)}
+																>
+																	<span class="flex w-full min-w-0 items-center gap-1.5">
+																		{#if isStreaming}
+																			<Loader2
+																				class="h-3 w-3 shrink-0 animate-spin text-muted-foreground"
+																				aria-label={t('myaaw.chat.streaming')}
+																				data-streaming="true"
+																			/>
+																		{/if}
+																		{#if isUnread}
+																			<span
+																				class="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+																				role="img"
+																				aria-label={t('myaaw.chat.unread')}
+																			></span>
+																		{/if}
 																		<span
-																			class="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
-																			role="img"
-																			aria-label={t('myaaw.chat.unread')}
-																		></span>
-																	{/if}
-																	<span
-																		class={[
-																			'min-w-0 flex-1 truncate text-xs text-foreground',
-																			isUnread || selected ? 'font-medium' : ''
-																		]}
-																	>
-																		{chat.title || t('myaaw.chat.new')}
+																			class={[
+																				'min-w-0 flex-1 truncate text-xs text-foreground',
+																				isUnread || selected ? 'font-medium' : ''
+																			]}
+																		>
+																			{chat.title || t('myaaw.chat.new')}
+																		</span>
 																	</span>
-																</span>
-																<span
-																	class="mt-0.5 block w-full truncate text-[10px] text-muted-foreground/75 tabular-nums"
+																	<span
+																		class="mt-0.5 block w-full truncate text-[10px] text-muted-foreground/75 tabular-nums"
+																	>
+																		{formatConversationTimestamp(chat.updated_at, locale.value)}
+																		{#if chat.message_count > 0}
+																			· {t('myaaw.conversations.messages', {
+																				count: chat.message_count
+																			})}
+																		{/if}
+																	</span>
+																</button>
+																<div
+																	class="pointer-events-none absolute top-1 right-1 hidden items-center gap-0.5 rounded-md bg-muted/95 pl-0.5 opacity-0 transition-opacity group-focus-within/entry:pointer-events-auto group-focus-within/entry:opacity-100 group-hover/entry:pointer-events-auto group-hover/entry:opacity-100 md:flex [@media(hover:none)]:hidden"
 																>
-																	{formatConversationTimestamp(chat.updated_at, locale.value)}
-																	{#if chat.message_count > 0}
-																		· {t('myaaw.conversations.messages', {
-																			count: chat.message_count
-																		})}
-																	{/if}
-																</span>
-															</button>
-															<div
-																class="pointer-events-none absolute top-1 right-1 flex items-center gap-0.5 rounded-md bg-muted/95 pl-0.5 opacity-0 transition-opacity group-focus-within/entry:pointer-events-auto group-focus-within/entry:opacity-100 group-hover/entry:pointer-events-auto group-hover/entry:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-															>
-																<Button
-																	variant="ghost"
-																	size="icon-xs"
-																	onclick={() => startRename(proj.working_dir, chat)}
-																	aria-label={t('myaaw.chat.rename')}
-																	title={t('myaaw.chat.rename')}
+																	<Button
+																		variant="ghost"
+																		size="icon-xs"
+																		onclick={() => startRename(proj.working_dir, chat)}
+																		aria-label={t('myaaw.chat.rename')}
+																		title={t('myaaw.chat.rename')}
+																	>
+																		<Pencil class="h-3 w-3" />
+																	</Button>
+																	<Button
+																		variant="ghost"
+																		size="icon-xs"
+																		onclick={() => void removeChat(proj.working_dir, chat)}
+																		aria-label={t('common.delete')}
+																		title={t('common.delete')}
+																	>
+																		<Trash2 class="h-3 w-3 text-destructive" />
+																	</Button>
+																</div>
+																<div
+																	data-mobile-row-menu
+																	class="flex shrink-0 items-center pr-1 md:hidden [@media(hover:none)]:flex"
 																>
-																	<Pencil class="h-3 w-3" />
-																</Button>
-																<Button
-																	variant="ghost"
-																	size="icon-xs"
-																	onclick={() => void removeChat(proj.working_dir, chat)}
-																	aria-label={t('common.delete')}
-																	title={t('common.delete')}
-																>
-																	<Trash2 class="h-3 w-3 text-destructive" />
-																</Button>
+																	<DropdownMenu.Root>
+																		<DropdownMenu.Trigger>
+																			{#snippet child({ props })}
+																				<Button
+																					{...props}
+																					variant="ghost"
+																					size="icon-xs"
+																					class="size-7 text-muted-foreground/70 hover:text-foreground"
+																					aria-label={t('common.more')}
+																					title={t('common.more')}
+																				>
+																					<MoreHorizontal class="size-3.5" />
+																				</Button>
+																			{/snippet}
+																		</DropdownMenu.Trigger>
+																		<DropdownMenu.Content align="end" class="w-44">
+																			<DropdownMenu.Item
+																				onclick={() => startRename(proj.working_dir, chat)}
+																			>
+																				<Pencil class="size-3.5" />
+																				{t('myaaw.chat.rename')}
+																			</DropdownMenu.Item>
+																			<DropdownMenu.Separator />
+																			<DropdownMenu.Item
+																				variant="destructive"
+																				onclick={() => void removeChat(proj.working_dir, chat)}
+																			>
+																				<Trash2 class="size-3.5" />
+																				{t('common.delete')}
+																			</DropdownMenu.Item>
+																		</DropdownMenu.Content>
+																	</DropdownMenu.Root>
+																</div>
 															</div>
 														{/if}
 													</div>

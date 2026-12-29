@@ -4,8 +4,8 @@
 	"description": "Control plane for Myaaw agents",
 	"start_url": "/",
 	"display": "standalone",
-	"background_color": "#ffffff",
-	"theme_color": "#ffffff",
+	"background_color": "#171d30",
+	"theme_color": "#171d30",
 	"lang": "en",
 	"scope": "/",
 	"icons": [

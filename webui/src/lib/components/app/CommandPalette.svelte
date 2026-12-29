@@ -110,7 +110,7 @@
 	<Dialog.Portal>
 		<Dialog.Overlay />
 		<Dialog.Content
-			class="top-[12%] max-w-xl translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+			class="inset-x-3 top-[calc(var(--safe-top)+0.75rem)] bottom-auto w-auto max-w-xl translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 sm:inset-x-auto sm:top-[12%] sm:left-1/2 sm:w-full sm:max-w-xl sm:-translate-x-1/2 sm:translate-y-0 sm:p-0"
 			showCloseButton={false}
 		>
 			<Dialog.Title class="sr-only">{t('myaaw.command.title')}</Dialog.Title>
@@ -129,10 +129,10 @@
 					aria-autocomplete="list"
 					aria-activedescendant={flat.length > 0 ? `command-option-${active}` : undefined}
 					placeholder={t('myaaw.command.placeholder')}
-					class="h-12 w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+					class="h-12 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
 				/>
 				<kbd
-					class="shrink-0 rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+					class="hidden shrink-0 rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block"
 				>
 					ESC
 				</kbd>
@@ -154,7 +154,7 @@
 							role="option"
 							aria-selected={index === active}
 							class={[
-								'flex w-full items-center gap-3 rounded-md border-l-2 px-2 py-2 text-left text-sm transition-colors',
+								'flex min-h-11 w-full items-center gap-3 rounded-lg border-l-2 px-2.5 py-2.5 text-left text-[15px] transition-colors md:min-h-0 md:rounded-md md:px-2 md:py-2 md:text-sm',
 								index === active
 									? 'border-primary bg-accent text-accent-foreground'
 									: 'border-transparent text-foreground hover:bg-muted/60',
@@ -182,7 +182,7 @@
 			</div>
 
 			<div
-				class="flex items-center justify-between border-t px-3 py-2 text-[10px] text-muted-foreground"
+				class="hidden items-center justify-between border-t px-3 py-2 text-[10px] text-muted-foreground sm:flex"
 			>
 				<span>
 					{t('myaaw.command.hint_move')}

@@ -156,10 +156,14 @@ func TestConfigPatchWarningBelowMax(t *testing.T) {
 	setupConfigAgent(t, testConfig())
 	svc := NewConfigService()
 
-	if _, err := svc.Patch("myfriend", ConfigPatch{
+	_, err := svc.Patch("myfriend", ConfigPatch{
 		Bot: &BotPatch{MaxIterations: cpIntPtr(5), WarningIterations: cpIntPtr(10)},
-	}); err == nil {
+	})
+	if err == nil {
 		t.Fatal("warning_iterations >= max_iterations should fail")
+	}
+	if !strings.Contains(err.Error(), "Invalid config: warning_iterations must be lower than max_iterations") {
+		t.Fatalf("error = %q", err.Error())
 	}
 }
 

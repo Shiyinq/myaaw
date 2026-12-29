@@ -58,6 +58,8 @@ export interface LightboxImage {
 	/** Agent name + virtual path for on-demand text reads and URL signing. */
 	agent?: string;
 	path?: string;
+	/** Resolved full host filesystem path (used when copying the path). */
+	hostPath?: string;
 	/** Byte length for metadata display and text-preview size guard. */
 	size?: number;
 	/** Optional compact metadata shown next to the title (e.g. source label). */
@@ -120,6 +122,7 @@ export interface TimelineItem {
 	dropped_messages?: number;
 	subagent?: string;
 	args?: string;
+	notice?: string;
 }
 
 export interface ApprovalPrompt {
@@ -165,6 +168,7 @@ export type ChatStreamEvent =
 	| 'tool'
 	| 'tool_result'
 	| 'retry'
+	| 'notice'
 	| 'approval_required'
 	| 'approval_resolved'
 	| 'compaction'

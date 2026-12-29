@@ -18,6 +18,7 @@
 		Accessibility,
 		Bell,
 		Check,
+		ChevronRight,
 		Cpu,
 		MessageSquare,
 		Palette,
@@ -42,7 +43,7 @@
 		ShellMode,
 		SpeechLanguage
 	} from '$lib/stores/preferences.svelte';
-	import { agentSelection, apiBase, connections } from '$lib/stores';
+	import { agentSelection, apiBase, connections, topBarTitle } from '$lib/stores';
 	import { tts } from '$lib/speech/tts.svelte';
 	import { notificationSounds, playNotification } from '$lib/sound/notify.svelte';
 	import {
@@ -79,6 +80,8 @@
 	];
 
 	let activeGroup = $state<SettingsGroupId>('appearance');
+	let mobileDetailOpen = $state(false);
+	let scroller = $state<HTMLElement | null>(null);
 	let detail = $state<HTMLElement | null>(null);
 	const isMacDesktop = $derived(
 		isMacDesktopApp() || (browser && document.documentElement.dataset.desktopMacos === '1')
@@ -153,22 +156,53 @@
 		}
 	]);
 
+	const currentGroupMeta = $derived(groups.find((g) => g.id === activeGroup) ?? groups[0]);
+
 	function isGroupId(value: string): value is SettingsGroupId {
 		return (VALID_GROUPS as readonly string[]).includes(value);
 	}
 
 	async function pickGroup(id: SettingsGroupId) {
 		activeGroup = id;
+		mobileDetailOpen = true;
 		if (typeof window !== 'undefined') {
 			const nextUrl = `${window.location.pathname}${window.location.search}#${id}`;
 			window.history.replaceState(window.history.state, '', nextUrl);
 		}
 		await tick();
-		if (detail) {
+		if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+			if (scroller) scroller.scrollTop = 0;
+		} else if (detail) {
 			detail.scrollTop = 0;
 			revealPane(detail);
 		}
 	}
+
+	function backToSettingsList() {
+		mobileDetailOpen = false;
+		if (scroller) scroller.scrollTop = 0;
+		if (typeof window !== 'undefined' && window.location.hash) {
+			window.history.replaceState(
+				window.history.state,
+				'',
+				`${window.location.pathname}${window.location.search}`
+			);
+		}
+	}
+
+	// Sync mobile top navbar title & uniform circular back button with the active
+	// Settings detail pane so mobile renders a single unified header (desktop md+
+	// stays untouched and continues showing "Settings").
+	$effect(() => {
+		if (mobileDetailOpen) {
+			topBarTitle.setMobileOverride(currentGroupMeta.label, backToSettingsList);
+		} else {
+			topBarTitle.clearMobileOverride();
+		}
+		return () => {
+			topBarTitle.clearMobileOverride();
+		};
+	});
 
 	function changeLanguage(event: Event) {
 		changeLocale((event.currentTarget as HTMLSelectElement).value as Locale);
@@ -247,6 +281,7 @@
 		const hash = window.location.hash.replace(/^#/, '');
 		if (isGroupId(hash)) {
 			activeGroup = hash;
+			mobileDetailOpen = true;
 		}
 	});
 
@@ -578,56 +613,80 @@
 	</label>
 {/snippet}
 
-<div class="flex h-full min-h-0 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-	<!-- Setting groups: a second sidebar nested inside the main shell sidebar. -->
+<div
+	bind:this={scroller}
+	class="flex h-full min-h-0 flex-col overflow-y-auto pt-[calc(var(--mobile-header-h)+var(--safe-top)+0.25rem)] pb-[max(1.25rem,var(--safe-bottom))] md:pt-0 md:pb-0 lg:flex-row lg:overflow-hidden"
+>
+	<!-- Setting groups: on mobile (< md) styled as a clean inset grouped list
+	     that pushes into the detail pane behind the unified top header; from md
+	     up it stays a split sidebar. -->
 	<aside
 		data-header-pad="aside"
-		class="flex shrink-0 flex-col border-b bg-card frost-aside lg:h-full lg:w-64 lg:border-r lg:border-b-0 lg:pt-16 xl:w-72"
+		data-mobile-plain-aside
+		class={[
+			'shrink-0 flex-col bg-transparent md:flex md:border-b md:bg-card md:frost-aside lg:h-full lg:w-64 lg:border-r lg:border-b-0 lg:pt-16 xl:w-72',
+			mobileDetailOpen ? 'hidden' : 'flex'
+		]}
 	>
-		<div class="shrink-0 px-4 py-2.5 lg:pt-1">
+		<div class="hidden shrink-0 px-4 py-2.5 md:block lg:pt-1">
 			<SidebarHeader label={t('myaaw.settings.groups')} count={groups.length} />
 		</div>
 		<nav
 			aria-label={t('myaaw.settings.title')}
-			class="space-y-0.5 p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
+			class="px-3.5 py-2 md:space-y-0.5 md:p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
 		>
-			{#each groups as group (group.id)}
-				{@const Icon = group.icon}
-				{@const active = activeGroup === group.id}
-				<button
-					type="button"
-					data-settings-group={group.id}
-					aria-current={active ? 'page' : undefined}
-					onclick={() => void pickGroup(group.id)}
-					class={[
-						'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors list-row outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-						active
-							? 'bg-accent font-medium text-accent-foreground'
-							: 'text-foreground/85 hover:bg-muted'
-					]}
-				>
-					<Icon
-						class={`mt-0.5 h-4 w-4 shrink-0 ${
-							active ? 'text-accent-foreground' : 'text-muted-foreground'
-						}`}
-					/>
-					<span class="min-w-0 flex-1">
-						<span class="block truncate text-sm leading-tight">{group.label}</span>
-						<span class="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
-							{group.description}
+			<div
+				class="mobile-grouped-list divide-y divide-border/65 md:space-y-0.5 md:divide-y-0 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent"
+			>
+				{#each groups as group (group.id)}
+					{@const Icon = group.icon}
+					{@const active = activeGroup === group.id}
+					<button
+						type="button"
+						data-settings-group={group.id}
+						aria-current={active ? 'page' : undefined}
+						onclick={() => void pickGroup(group.id)}
+						class={[
+							'mobile-press flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors list-row outline-none focus-visible:ring-2 focus-visible:ring-ring/60 md:min-h-0 md:items-start md:gap-2.5 md:rounded-lg md:px-2.5 md:py-2',
+							active
+								? 'text-foreground/95 active:bg-muted/60 md:bg-accent md:font-medium md:text-accent-foreground'
+								: 'text-foreground/90 active:bg-muted/60 md:text-foreground/85 md:hover:bg-muted'
+						]}
+					>
+						<span
+							class={[
+								'grid size-8 shrink-0 place-items-center rounded-lg bg-muted/85 text-foreground md:mt-0.5 md:size-auto md:bg-transparent md:p-0',
+								active ? 'md:text-accent-foreground' : 'md:text-muted-foreground'
+							]}
+						>
+							<Icon class="size-4" />
 						</span>
-					</span>
-				</button>
-			{/each}
+						<span class="min-w-0 flex-1">
+							<span class="block truncate text-[15px] leading-tight font-medium md:text-sm">
+								{group.label}
+							</span>
+							<span
+								class="mt-0.5 block truncate text-[12px] font-normal text-muted-foreground md:text-[11px]"
+							>
+								{group.description}
+							</span>
+						</span>
+						<ChevronRight class="size-4 shrink-0 text-muted-foreground/65 md:hidden" />
+					</button>
+				{/each}
+			</div>
 		</nav>
 	</aside>
 
 	<section
 		bind:this={detail}
 		data-header-pad="detail"
-		class="min-w-0 flex-1 p-4 lg:mt-16 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:pt-2 lg:pb-8"
+		class={[
+			'min-w-0 flex-1 md:block lg:mt-16 lg:min-h-0 lg:overflow-y-auto lg:px-8 lg:pt-2 lg:pb-8',
+			mobileDetailOpen ? 'block' : 'hidden'
+		]}
 	>
-		<div class="mx-auto w-full max-w-3xl">
+		<div class="mx-auto w-full max-w-3xl px-3.5 pt-2 pb-4 sm:px-4 md:p-4 lg:p-0">
 			{#if activeGroup === 'appearance'}
 				<Card>
 					<CardHeader>

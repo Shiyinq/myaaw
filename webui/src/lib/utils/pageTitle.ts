@@ -28,6 +28,10 @@ const pageTitles: Record<string, PageTitle> = {
 		titleKey: 'myaaw.cockpit.hero_title',
 		descriptionKey: 'myaaw.cockpit.subtitle'
 	},
+	'/app/cockpit/agents': {
+		titleKey: 'myaaw.cockpit.main_agents',
+		descriptionKey: 'myaaw.cockpit.main_agents_subtitle'
+	},
 	'/app/cockpit/teams': { titleKey: 'myaaw.nav.teams', descriptionKey: 'myaaw.cockpit.subtitle' },
 	'/app/cockpit/kanban': {
 		titleKey: 'myaaw.cockpit.kanban',

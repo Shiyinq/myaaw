@@ -23,6 +23,16 @@ export interface Message {
 	tool_calls?: ToolCall[];
 	tool_call_id?: string;
 	is_error?: boolean;
+	/** Terminal warning marker persisted on assistant messages (e.g. run_timeout). */
+	notice?: string;
+	/** Transcript trim applied before the request that produced this assistant turn. */
+	compaction?: {
+		tokens_before?: number;
+		tokens_after?: number;
+		dropped_messages?: number;
+	};
+	/** Provider retry attempts for the request that produced this assistant turn. */
+	retries?: number[];
 	name?: string;
 	/** Sender metadata for group/topic messages (display only). */
 	sender_id?: string;

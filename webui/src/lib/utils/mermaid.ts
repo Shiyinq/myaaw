@@ -45,9 +45,10 @@ async function load(mode: MermaidMode): Promise<Mermaid> {
 }
 
 /*
- * Mermaid fits every diagram to its container, which turns a wide flowchart into
- * an unreadable strip on a phone. Rendering at the diagram's own size and letting
- * the container scroll keeps the labels legible.
+ * Mermaid emits `width="100%"` plus a max-width, which collapses the diagram's
+ * intrinsic size once it is scaled down. Keep the viewBox's natural width so the
+ * stylesheet can fit wide diagrams to the column without distorting labels, and
+ * the fullscreen viewer can zoom from a known base size.
  */
 function atNaturalSize(svg: string): string {
 	const viewBox = /viewBox="([^"]+)"/.exec(svg);

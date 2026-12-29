@@ -2,6 +2,8 @@ let title = $state('');
 let description = $state('');
 let desktopHidden = $state(false);
 let chatKey = $state('');
+let mobileTitle = $state('');
+let mobileBack = $state<(() => void) | null>(null);
 
 /**
  * The title the shell shows instead of the static page label. The chat page
@@ -20,6 +22,14 @@ export const topBarTitle = {
 	get desktopHidden() {
 		return desktopHidden;
 	},
+	/** Mobile-only centered title override; desktop title/pill stays untouched. */
+	get mobileValue() {
+		return mobileTitle;
+	},
+	/** Mobile-only back button handler for master-detail pages like Settings. */
+	get mobileBack() {
+		return mobileBack;
+	},
 	chatTitle(key: string): string | undefined {
 		return chatKey === key ? title : undefined;
 	},
@@ -31,6 +41,14 @@ export const topBarTitle = {
 		chatKey = '';
 		title = next;
 		description = subtitle;
+	},
+	setMobileOverride(nextTitle: string, onBack: (() => void) | null) {
+		mobileTitle = nextTitle;
+		mobileBack = onBack;
+	},
+	clearMobileOverride() {
+		mobileTitle = '';
+		mobileBack = null;
 	},
 	setDesktopHidden(hidden: boolean) {
 		desktopHidden = hidden;

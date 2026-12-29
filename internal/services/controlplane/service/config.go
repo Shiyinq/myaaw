@@ -27,7 +27,7 @@ var (
 	ErrConfigNotFound   = errors.New("agent config not found")
 	ErrProviderNotFound = errors.New("provider not found")
 	ErrChannelNotFound  = errors.New("channel not found")
-	ErrInvalidConfig    = errors.New("invalid config")
+	ErrInvalidConfig    = errors.New("Invalid config")
 )
 
 type ProviderInput struct {
@@ -1284,7 +1284,7 @@ func applyBotPatch(bot *config.GlobalBotConfig, patch BotPatch) error {
 		bot.ComputerUse.Enabled = *patch.ComputerUse.Enabled
 	}
 	if bot.MaxIterations != nil && bot.WarningIterations != nil && *bot.WarningIterations >= *bot.MaxIterations {
-		return ErrInvalidConfig
+		return fmt.Errorf("%w: warning_iterations must be lower than max_iterations", ErrInvalidConfig)
 	}
 	return nil
 }

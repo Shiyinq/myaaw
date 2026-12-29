@@ -3,6 +3,7 @@
 	import { mode } from 'mode-watcher';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 	import { renderMermaid, type MermaidMode } from '$lib/utils/mermaid';
+	import { attachPanZoom, type PanZoomHandle } from '$lib/utils/panZoom';
 
 	/*
 	 * Fullscreen reader for one mermaid fence. Markdown.svelte opens it from the
@@ -37,60 +38,30 @@
 	let offsetY = $state(0);
 	let dragging = $state(false);
 
-	/** Pointer bookkeeping for panning, plus the click used to dismiss the backdrop. */
-	let panPointer: number | null = null;
-	let panStartX = 0;
-	let panStartY = 0;
-	let panOriginX = 0;
-	let panOriginY = 0;
-	let pinchDistance = 0;
-	/** Fingers currently on the stage, so a second one starts a pinch, not a pan. */
-	let activePointers = 0;
+	let controller: PanZoomHandle | null = null;
 	/**
 	 * The click that dismisses the viewer must start on the empty backdrop. Pointer
 	 * capture retargets the follow-up click to the stage even when the press began
 	 * on the diagram, and a pan that ends over the diagram would otherwise close it.
 	 */
 	let pressedBackdrop = false;
-	let panMoved = false;
 
 	let diagramMode: MermaidMode = $derived(mode.current === 'dark' ? 'dark' : 'light');
 	let isZoomed = $derived(scale > 1.001);
 	let zoomLabel = $derived(`${Math.round(scale * 100)}%`);
 
 	function resetZoom() {
-		scale = 1;
-		offsetX = 0;
-		offsetY = 0;
-		dragging = false;
-		panPointer = null;
-		activePointers = 0;
-		pinchDistance = 0;
-	}
-
-	function clampScale(value: number) {
-		return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
-	}
-
-	/** Zooms around a viewport point so the detail under the cursor stays put. */
-	function zoomAt(factor: number, clientX?: number, clientY?: number) {
-		const next = clampScale(scale * factor);
-		if (Math.abs(next - scale) < 0.001) return;
-		const node = stage;
-		if (node && clientX != null && clientY != null) {
-			const rect = node.getBoundingClientRect();
-			const x = clientX - rect.left - rect.width / 2;
-			const y = clientY - rect.top - rect.height / 2;
-			const ratio = next / scale;
-			offsetX = x - (x - offsetX) * ratio;
-			offsetY = y - (y - offsetY) * ratio;
-		}
-		scale = next;
-		if (next <= 1) {
+		controller?.reset();
+		if (!controller) {
+			scale = 1;
 			offsetX = 0;
 			offsetY = 0;
 			dragging = false;
 		}
+	}
+
+	function zoomBy(factor: number) {
+		controller?.zoomBy(factor);
 	}
 
 	function close() {
@@ -140,12 +111,12 @@
 				case '+':
 				case '=':
 					event.preventDefault();
-					zoomAt(1.25);
+					zoomBy(1.25);
 					break;
 				case '-':
 				case '_':
 					event.preventDefault();
-					zoomAt(0.8);
+					zoomBy(0.8);
 					break;
 				case '0':
 					event.preventDefault();
@@ -157,115 +128,40 @@
 		return () => window.removeEventListener('keydown', onKey);
 	});
 
-	// Pointer listeners live here because touchmove must be non-passive to stop the
-	// page from panning or zooming underneath the viewer.
+	// Pointer and touch gestures are shared with the inline diagram cards.
 	$effect(() => {
 		if (!open) return;
 		const node = stage;
 		if (!node) return;
-
-		const onWheel = (event: WheelEvent) => {
-			event.preventDefault();
-			zoomAt(event.deltaY < 0 ? 1.15 : 1 / 1.15, event.clientX, event.clientY);
-		};
-
-		const onDoubleClick = (event: MouseEvent) => {
-			event.preventDefault();
-			if (isZoomed) resetZoom();
-			else zoomAt(2.5, event.clientX, event.clientY);
-		};
-
-		const onPointerDown = (event: PointerEvent) => {
-			activePointers += 1;
-			pressedBackdrop = event.target === node;
-			panMoved = false;
-			if (activePointers > 1) {
-				dragging = false;
-				panPointer = null;
-				return;
+		const handle = attachPanZoom({
+			element: node,
+			get: () => ({ scale, offsetX, offsetY }),
+			set: (next) => {
+				scale = next.scale;
+				offsetX = next.offsetX;
+				offsetY = next.offsetY;
+			},
+			minScale: MIN_SCALE,
+			maxScale: MAX_SCALE,
+			wheelZoom: 'always',
+			onDragChange: (next) => {
+				dragging = next;
+			},
+			onPointerDown: (event) => {
+				pressedBackdrop = event.target === node;
+			},
+			onClick: (event, moved) => {
+				// Only a press that began on the empty area dismisses the viewer, and never
+				// after a pan: the drag was meant to move the diagram, not to close it.
+				const dismiss = pressedBackdrop && !moved && event.target === node;
+				pressedBackdrop = false;
+				if (dismiss) close();
 			}
-			if (!isZoomed) return;
-			if (event.pointerType === 'mouse' && event.button !== 0) return;
-			panPointer = event.pointerId;
-			dragging = true;
-			panStartX = event.clientX;
-			panStartY = event.clientY;
-			panOriginX = offsetX;
-			panOriginY = offsetY;
-			node.setPointerCapture?.(event.pointerId);
-		};
-
-		const onPointerMove = (event: PointerEvent) => {
-			if (activePointers > 1) return;
-			if (panPointer !== event.pointerId || !dragging) return;
-			if (!panMoved && Math.hypot(event.clientX - panStartX, event.clientY - panStartY) > 4) {
-				panMoved = true;
-			}
-			offsetX = panOriginX + (event.clientX - panStartX);
-			offsetY = panOriginY + (event.clientY - panStartY);
-		};
-
-		const onPointerUp = (event: PointerEvent) => {
-			activePointers = Math.max(0, activePointers - 1);
-			if (panPointer !== event.pointerId) return;
-			panPointer = null;
-			dragging = false;
-			node.releasePointerCapture?.(event.pointerId);
-		};
-
-		const onTouchMove = (event: TouchEvent) => {
-			if (event.touches.length !== 2) {
-				pinchDistance = 0;
-				return;
-			}
-			event.preventDefault();
-			const [first, second] = [event.touches[0], event.touches[1]];
-			const distance = Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY);
-			if (pinchDistance > 0) {
-				zoomAt(
-					distance / pinchDistance,
-					(first.clientX + second.clientX) / 2,
-					(first.clientY + second.clientY) / 2
-				);
-			}
-			pinchDistance = distance;
-		};
-
-		const onTouchEnd = () => {
-			pinchDistance = 0;
-		};
-
-		const onClick = (event: MouseEvent) => {
-			// Only a press that began on the empty area dismisses the viewer, and never
-			// after a pan: the drag was meant to move the diagram, not to close it.
-			const dismiss = pressedBackdrop && !panMoved && event.target === node;
-			pressedBackdrop = false;
-			panMoved = false;
-			if (dismiss) close();
-		};
-
-		node.addEventListener('wheel', onWheel, { passive: false });
-		node.addEventListener('dblclick', onDoubleClick);
-		node.addEventListener('pointerdown', onPointerDown);
-		node.addEventListener('pointermove', onPointerMove);
-		node.addEventListener('pointerup', onPointerUp);
-		node.addEventListener('pointercancel', onPointerUp);
-		node.addEventListener('touchmove', onTouchMove, { passive: false });
-		node.addEventListener('touchend', onTouchEnd);
-		node.addEventListener('touchcancel', onTouchEnd);
-		node.addEventListener('click', onClick);
-
+		});
+		controller = handle;
 		return () => {
-			node.removeEventListener('wheel', onWheel);
-			node.removeEventListener('dblclick', onDoubleClick);
-			node.removeEventListener('pointerdown', onPointerDown);
-			node.removeEventListener('pointermove', onPointerMove);
-			node.removeEventListener('pointerup', onPointerUp);
-			node.removeEventListener('pointercancel', onPointerUp);
-			node.removeEventListener('touchmove', onTouchMove);
-			node.removeEventListener('touchend', onTouchEnd);
-			node.removeEventListener('touchcancel', onTouchEnd);
-			node.removeEventListener('click', onClick);
+			controller = null;
+			handle.destroy();
 		};
 	});
 
@@ -312,7 +208,7 @@
 				class={buttonClass}
 				title={t('common.markdown.zoom_out')}
 				aria-label={t('common.markdown.zoom_out')}
-				onclick={() => zoomAt(0.8)}
+				onclick={() => zoomBy(0.8)}
 			>
 				<ZoomOut class="h-4 w-4" />
 			</button>
@@ -330,7 +226,7 @@
 				class={buttonClass}
 				title={t('common.markdown.zoom_in')}
 				aria-label={t('common.markdown.zoom_in')}
-				onclick={() => zoomAt(1.25)}
+				onclick={() => zoomBy(1.25)}
 			>
 				<ZoomIn class="h-4 w-4" />
 			</button>

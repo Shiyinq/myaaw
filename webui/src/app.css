@@ -104,6 +104,9 @@
 		--accent-foreground: oklch(0.205 0 0);
 		--destructive: oklch(0.577 0.245 27.325);
 		--destructive-foreground: oklch(0.985 0 0);
+		--success: oklch(0.55 0.16 150);
+		--warning: oklch(0.68 0.16 70);
+		--info: oklch(0.55 0.15 250);
 		--border: oklch(0.922 0 0);
 		--input: oklch(0.922 0 0);
 		--ring: oklch(0.145 0 0);
@@ -152,6 +155,9 @@
 		--accent-foreground: oklch(0.985 0 0);
 		--destructive: oklch(0.396 0.141 25.723);
 		--destructive-foreground: oklch(0.985 0 0);
+		--success: oklch(0.74 0.16 150);
+		--warning: oklch(0.82 0.16 78);
+		--info: oklch(0.74 0.14 240);
 		--border: oklch(0.269 0 0);
 		--input: oklch(0.269 0 0);
 		--ring: oklch(0.87 0 0);
@@ -167,6 +173,38 @@
 	* {
 		@apply border-border;
 	}
+	/*
+	 * Lock root document height inside the app shell so all scrolling happens
+	 * within dedicated panes, and contain vertical scroll chaining on every
+	 * scrollable pane (including responsive `md:`/`lg:` scrollers) so scrolling
+	 * stays smooth without dragging the outer body. Root `overscroll-behavior-y:
+	 * none` is scoped to the Desktop app (`data-desktop-app="1"`) and mobile
+	 * viewports (< 768px) so desktop web browsers keep native scroll feel while
+	 * native WebViews and phones never pull chrome away from window edges.
+	 */
+	html[data-app-shell='1'],
+	html[data-app-shell='1'] body {
+		height: 100%;
+		overflow: hidden;
+	}
+
+	html[data-desktop-app='1']:not([data-landing='true']),
+	html[data-desktop-app='1']:not([data-landing='true']) body {
+		overscroll-behavior-y: none;
+	}
+
+	[data-desktop-shell]
+		:where([class*='overflow-y-auto'], [class*='overflow-auto'], [class*='overflow-y-scroll']) {
+		overscroll-behavior-y: contain;
+	}
+
+	@media (max-width: 767px) {
+		html:not([data-landing='true']),
+		html:not([data-landing='true']) body {
+			overscroll-behavior-y: none;
+		}
+	}
+
 	body {
 		@apply bg-background text-foreground font-sans antialiased h-full overflow-x-clip;
 		line-height: 1.5;
@@ -1210,6 +1248,26 @@
 	--tw-prose-invert-td-borders: var(--border);
 }
 
+/* Match GitHub's Markdown preview: h1 and h2 carry a rule underneath. */
+.prose :where(h1, h2) {
+	padding-bottom: 0.3em;
+	border-bottom: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
+}
+
+/*
+ * Tailwind Preflight makes every <img> a block, which stacks inline badge
+ * images vertically. Keep Markdown images inline like GitHub, and stop inline
+ * paragraph images from inheriting the typography block margins.
+ */
+.prose :where(img) {
+	display: inline-block;
+	vertical-align: middle;
+}
+
+.prose :where(p) img {
+	margin-block: 0;
+}
+
 :is([data-theme='phosphor'], [data-theme='radar'], [data-theme='dot-matrix'])
 	[data-ask-source='tool'] {
 	background-color: var(--card);
@@ -1418,9 +1476,14 @@ aside a[aria-current='page']:not(.justify-center)::after {
  */
 .md-mermaid-canvas {
 	display: none;
-	overflow-x: auto;
-	/* A horizontal flick inside a diagram must not turn into a page swipe. */
-	overscroll-behavior-x: contain;
+	position: relative;
+	/* Clip zoomed diagrams without becoming a scroll container, so wheel/touch
+	   scrolling over the card still scrolls the page. */
+	overflow: hidden;
+	overflow: clip;
+	/* Vertical swipes still scroll the page until the user zooms the diagram in. */
+	touch-action: pan-y;
+	user-select: none;
 }
 
 .md-mermaid[data-mermaid-state='ready'] .md-mermaid-canvas {
@@ -1433,8 +1496,28 @@ aside a[aria-current='page']:not(.justify-center)::after {
 
 .md-mermaid-canvas svg {
 	display: block;
+	max-width: 100%;
 	height: auto;
 	margin-inline: auto;
+	transform-origin: center center;
+	will-change: transform;
+}
+
+.md-mermaid-canvas[data-zoomed='true'] {
+	touch-action: none;
+	cursor: grab;
+}
+
+.md-mermaid-canvas[data-dragging='true'] {
+	cursor: grabbing;
+}
+
+.md-mermaid-zoom {
+	display: none;
+}
+
+.md-mermaid[data-mermaid-state='ready'] .md-mermaid-zoom {
+	display: inline-flex;
 }
 
 .md-mermaid-error {
@@ -1566,14 +1649,277 @@ span.md-math {
 }
 
 /*
- * Toasts say what happened in words and colour, never with a face. sonner always
- * renders an icon column and styles it with `[data-sonner-toast] [data-icon]`,
- * which outranks a utility class, so hiding it is done here once for every theme.
+ * Toasts follow the active theme: popover surface, radius, typography and
+ * materials (frosted for glass/mist, scanlines for phosphor/radar, square mono
+ * shells for terminal and typewriter). The type carries a semantic icon and a
+ * bottom progress bar that drains for the same duration sonner keeps the toast
+ * on screen, with the close button inside the right edge.
  */
-.toaster [data-sonner-toast] [data-icon] {
-	/* `!important` because sonner ships its icon rules from a style tag injected at
-	 * runtime, after this sheet. */
-	display: none !important;
+.toaster[data-sonner-toaster] {
+	--border-radius: var(--radius);
+	--toast-error: color-mix(in oklab, var(--destructive) 72%, var(--foreground));
+	font-family: var(--font-sans);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+	--toast-accent: var(--info);
+	--toast-surface: color-mix(in oklab, var(--popover) 90%, var(--toast-accent));
+	padding: 0.75rem 2.25rem 0.7rem 0.875rem;
+	border: 0;
+	border-radius: var(--radius);
+	overflow: hidden;
+	background: var(--toast-surface);
+	color: var(--popover-foreground);
+	font-family: var(--font-sans);
+	font-size: 0.8125rem;
+	line-height: 1.45;
+	box-shadow:
+		inset 0 0 0 1px color-mix(in oklab, var(--border) 55%, var(--toast-accent)),
+		0 12px 30px -14px color-mix(in oklab, var(--foreground) 26%, transparent),
+		0 2px 6px -2px rgb(0 0 0 / 0.18);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'][data-type='success'] {
+	--toast-accent: var(--success);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'][data-type='error'] {
+	--toast-accent: var(--toast-error);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'][data-type='warning'] {
+	--toast-accent: var(--warning);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'][data-type='info'] {
+	--toast-accent: var(--info);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] {
+	width: 20px;
+	height: 20px;
+	margin: 0 0.625rem 0 0;
+	color: var(--toast-accent);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-content] {
+	flex: 1;
+	min-width: 0;
+	gap: 2px;
+}
+
+.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true']
+	:is([data-title], [data-description]) {
+	color: inherit;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-title] {
+	font-weight: 500;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-description] {
+	color: color-mix(in oklab, currentColor 72%, transparent);
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button] {
+	top: 50%;
+	left: auto;
+	right: 0.5rem;
+	transform: translateY(-50%);
+	display: flex;
+	height: 22px;
+	width: 22px;
+	background: transparent;
+	border-color: transparent;
+	color: color-mix(in oklab, var(--popover-foreground) 55%, transparent);
+	box-shadow: none;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button] svg {
+	width: 14px;
+	height: 14px;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button]:hover {
+	background: color-mix(in oklab, var(--popover) 60%, var(--toast-accent));
+	border-color: color-mix(in oklab, var(--border) 50%, var(--toast-accent));
+	color: var(--popover-foreground);
+}
+
+.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true']
+	[data-close-button]:focus-visible {
+	box-shadow: 0 0 0 2px var(--ring);
+}
+
+/* Remaining lifetime, matching the duration passed to sonner by toastStore. */
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true']::before {
+	content: '';
+	position: absolute;
+	top: auto;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	height: 3px;
+	background: var(--toast-accent);
+	transform-origin: left center;
+	animation: toast-progress var(--toast-duration, 4000ms) linear forwards;
+	pointer-events: none;
+}
+
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true']:hover::before,
+.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true']:focus-within::before {
+	animation-play-state: paused;
+}
+
+@keyframes toast-progress {
+	from {
+		transform: scaleX(1);
+	}
+	to {
+		transform: scaleX(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true']::before {
+		animation: none;
+	}
+}
+
+:is([data-theme='glass'], [data-theme='mist'])
+	.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true'] {
+	background-color: color-mix(
+		in oklab,
+		var(--toast-surface) var(--frost-popover-alpha),
+		transparent
+	);
+	background-image: linear-gradient(to bottom, var(--frost-sheen), transparent);
+	-webkit-backdrop-filter: blur(var(--frost-blur-float));
+	backdrop-filter: blur(var(--frost-blur-float));
+}
+
+:is([data-theme='phosphor'], [data-theme='radar'])
+	.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true'] {
+	background-image: repeating-linear-gradient(
+		to bottom,
+		transparent 0 2px,
+		color-mix(in oklab, black 16%, transparent) 2px 3px
+	);
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter']
+	)
+	.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true'] {
+	background-color: color-mix(in oklab, var(--card) 90%, var(--toast-accent));
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow:
+		inset 0 0 0 1px var(--border),
+		0 4px 14px rgb(0 0 0 / 0.35);
+}
+
+:is([data-theme='kontras'], [data-theme='kontras-light'])
+	.toaster[data-sonner-toaster]
+	[data-sonner-toast][data-styled='true'] {
+	box-shadow: inset 0 0 0 1.5px var(--border);
+}
+
+/*
+ * iOS 26 Liquid Glass toasts (< 768px): floating translucent banners at the top
+ * of the screen, matching the mobile chrome and tab bar material. Still 100%
+ * theme-token driven; flat themes (terminal/typewriter/kontras) keep their
+ * opaque square shells instead of glass.
+ */
+@media (max-width: 767px) {
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+		--toast-surface: color-mix(in oklab, var(--card) 88%, var(--toast-accent));
+		padding: 0.7rem 2.75rem 0.75rem 0.9rem;
+		border-radius: 1.375rem;
+		background-color: color-mix(in oklab, var(--toast-surface) 78%, transparent);
+		-webkit-backdrop-filter: saturate(190%) blur(24px);
+		backdrop-filter: saturate(190%) blur(24px);
+		box-shadow:
+			inset 0 0 0 1px color-mix(in oklab, var(--border) 55%, var(--toast-accent)),
+			inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent),
+			0 10px 28px -8px rgb(0 0 0 / 0.28),
+			0 2px 8px -2px rgb(0 0 0 / 0.14);
+	}
+
+	.dark .toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] {
+		background-color: color-mix(in oklab, var(--toast-surface) 74%, transparent);
+		box-shadow:
+			inset 0 0 0 1px color-mix(in oklab, var(--foreground) 16%, var(--border)),
+			inset 0 1px 0 color-mix(in oklab, var(--foreground) 16%, transparent),
+			0 12px 32px -8px rgb(0 0 0 / 0.55),
+			0 2px 10px -2px rgb(0 0 0 / 0.35);
+	}
+
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] {
+		width: 24px;
+		height: 24px;
+		justify-content: center;
+		border-radius: 9999px;
+		background: color-mix(in oklab, var(--toast-accent) 18%, transparent);
+	}
+
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-icon] svg {
+		width: 18px;
+		height: 18px;
+	}
+
+	.toaster[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-close-button] {
+		height: 26px;
+		width: 26px;
+		background: color-mix(in oklab, var(--card) 70%, transparent);
+		border-color: color-mix(in oklab, var(--border) 72%, transparent);
+		color: var(--muted-foreground);
+	}
+
+	:is([data-theme='glass'], [data-theme='mist'])
+		.toaster[data-sonner-toaster]
+		[data-sonner-toast][data-styled='true'] {
+		background-color: color-mix(in oklab, var(--card) var(--frost-card-alpha), transparent);
+		-webkit-backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+		backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+	}
+
+	:is(
+			[data-theme='terminal'],
+			[data-theme='phosphor'],
+			[data-theme='radar'],
+			[data-theme='dot-matrix'],
+			[data-theme='typewriter']
+		)
+		.toaster[data-sonner-toaster]
+		[data-sonner-toast][data-styled='true'] {
+		border-radius: var(--radius);
+		background-color: color-mix(in oklab, var(--card) 90%, var(--toast-accent));
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		box-shadow:
+			inset 0 0 0 1px var(--border),
+			0 4px 14px rgb(0 0 0 / 0.35);
+	}
+
+	:is([data-theme='kontras'], [data-theme='kontras-light'])
+		.toaster[data-sonner-toaster]
+		[data-sonner-toast][data-styled='true'] {
+		border-radius: var(--radius);
+		background-color: var(--card);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		box-shadow: inset 0 0 0 1.5px var(--border);
+	}
 }
 
 /*
@@ -1898,39 +2244,37 @@ html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-
 	border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
 }
 
+/* The sidebar always curves into the titlebar, with or without the app rail. */
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
-	[data-desktop-sidebar-frame]:has([data-mini-rail])
+	[data-desktop-sidebar-frame]
 	[data-desktop-sidebar] {
 	border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
 	border-top-left-radius: 0.75rem;
 }
 
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
-	[data-desktop-sidebar-frame]:has([data-mini-rail])
+	[data-desktop-sidebar-frame]
 	[data-desktop-sidebar]
 	[data-sidebar-brand] {
 	border-top-left-radius: 0.75rem;
 }
 
+/* The main surface always curves into the titlebar, with or without a right activity rail. */
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar'] [data-desktop-main] {
 	background-color: var(--page-wrapper-background, var(--background));
 	border-top: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
-}
-
-html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
-	[data-desktop-workspace]:has([data-mini-rail]):not(:has([data-desktop-sidebar]))
-	[data-desktop-main] {
-	border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
-	border-top-left-radius: 0.75rem;
-	overflow: hidden;
-}
-
-html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
-	[data-desktop-workspace]:has([data-right-activity-bar])
-	[data-desktop-main] {
 	border-right: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
 	border-top-right-radius: 0.75rem;
 	overflow: hidden;
+}
+
+html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']
+	[data-desktop-workspace]:has([data-desktop-sidebar-frame]:not(.hidden)):not(
+		:has([data-desktop-sidebar])
+	)
+	[data-desktop-main] {
+	border-left: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
+	border-top-left-radius: 0.75rem;
 }
 
 html[data-desktop-macos='1'][data-desktop-macos-style='titlebar']:is(
@@ -2173,4 +2517,348 @@ a:hover .myaaw-wordmark {
 :is([data-theme='kontras'], [data-theme='kontras-light']) .myaaw-wordmark {
 	color: var(--foreground);
 	text-shadow: none;
+}
+
+/* ============================================================================
+ * Native iOS-style Mobile Foundation (< 768px)
+ * ----------------------------------------------------------------------------
+ * Strictly token-driven (ZERO hardcoded iOS colors): every surface, highlight,
+ * border, and text color reads from the active Settings theme tokens
+ * (`--background`, `--card`, `--popover`, `--primary`, `--accent`, `--border`,
+ * `--surface-ring`, `--frost-*`, `--radius`, `--font-sans`).
+ * ============================================================================ */
+:root {
+	--safe-top: env(safe-area-inset-top, 0px);
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--safe-left: env(safe-area-inset-left, 0px);
+	--safe-right: env(safe-area-inset-right, 0px);
+	--mobile-header-h: 3.75rem;
+	--mobile-tabbar-h: 3.5rem;
+	--mobile-tabbar-float-gap: 0.625rem;
+	--mobile-tabbar-clearance: calc(
+		var(--mobile-tabbar-h) + var(--mobile-tabbar-float-gap) + max(var(--safe-bottom), 0.5rem) +
+			0.5rem
+	);
+	/* Fluid iOS HIG mobile typography tokens (respects html textScale %) */
+	--mobile-nav-title: 1.0625rem;
+	--mobile-large-title: 1.625rem;
+	--mobile-body: 0.96875rem;
+	--mobile-subhead: 0.84375rem;
+	--mobile-caption: 0.75rem;
+	--mobile-tab-label: 0.6875rem;
+}
+
+@media (max-width: 359px) {
+	:root {
+		--mobile-header-h: 3.375rem;
+		--mobile-tabbar-h: 3.25rem;
+		--mobile-tabbar-float-gap: 0.5rem;
+		--mobile-nav-title: 1rem;
+		--mobile-large-title: 1.5rem;
+		--mobile-body: 0.9375rem;
+		--mobile-subhead: 0.8125rem;
+		--mobile-tab-label: 0.65625rem;
+	}
+}
+
+@media (min-width: 414px) and (max-width: 767px) {
+	:root {
+		--mobile-large-title: 1.75rem;
+		--mobile-body: 1rem;
+		--mobile-tab-label: 0.71875rem;
+	}
+}
+
+@layer base {
+	html {
+		-webkit-text-size-adjust: 100%;
+		text-size-adjust: 100%;
+	}
+
+	/* Remove default grey tap flash & double-tap zoom delay on touch devices. */
+	button,
+	a,
+	label,
+	select,
+	summary,
+	[role='button'],
+	[role='tab'],
+	[role='menuitem'] {
+		-webkit-tap-highlight-color: transparent;
+		touch-action: manipulation;
+	}
+}
+
+@media (max-width: 767px) {
+	/* Mobile inset-list views reuse desktop <aside> wrappers; drop theme aside gradients on < md. */
+	[data-mobile-plain-aside] {
+		background-image: none !important;
+	}
+
+	/*
+	 * Prevent iOS Safari automatic page-zoom when focusing text inputs/textareas
+	 * whose computed font-size is smaller than 16px. Native <select> opens a
+	 * system picker sheet without zooming, so compact filter selects keep their
+	 * designed font size.
+	 */
+	input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not(
+			[type='color']
+		),
+	textarea {
+		font-size: max(1rem, 16px);
+	}
+
+	/* Comfortable iOS reading scale inside chat bubbles & markdown prose. */
+	.prose {
+		font-size: var(--mobile-body);
+		line-height: 1.55;
+	}
+}
+
+/* iOS 26 Liquid Glass floating top chrome + progressive scroll-edge fade (< 768px only;
+ * inherits active Settings theme colors with zero hardcoded iOS hues). */
+@media (max-width: 767px) {
+	.mobile-top-chrome {
+		background: transparent;
+		border-bottom: 0;
+	}
+
+	.mobile-top-chrome::before {
+		content: '';
+		position: absolute;
+		inset: 0 0 auto 0;
+		height: calc(var(--mobile-header-h) + var(--safe-top) + 1rem);
+		pointer-events: none;
+		z-index: -1;
+		background: linear-gradient(
+			to bottom,
+			color-mix(in oklab, var(--background) 42%, transparent) 0%,
+			transparent 100%
+		);
+		-webkit-backdrop-filter: saturate(150%) blur(14px);
+		backdrop-filter: saturate(150%) blur(14px);
+		-webkit-mask-image: linear-gradient(to bottom, black 0%, black 48%, transparent 100%);
+		mask-image: linear-gradient(to bottom, black 0%, black 48%, transparent 100%);
+	}
+
+	/* Themes with full-viewport body gradients/artwork keep the top edge
+	 * transparent (blur-only) so the header never cuts a dark stripe across
+	 * the page's top glow. */
+	:is(
+			[data-theme='myaaw'],
+			[data-theme='brumek'],
+			[data-theme='ruzai'],
+			[data-theme='jingko'],
+			[data-theme='ambril'],
+			[data-theme='lumutri'],
+			[data-theme='toskir'],
+			[data-theme='nilaru'],
+			[data-theme='ulvio'],
+			[data-theme='rosumi'],
+			[data-theme='kelun'],
+			[data-theme='kremilu'],
+			[data-theme='glass'],
+			[data-theme='mist'],
+			[data-theme='blueprint'],
+			[data-theme='noir']
+		)
+		.mobile-top-chrome::before {
+		background: transparent;
+		-webkit-backdrop-filter: saturate(145%) blur(12px);
+		backdrop-filter: saturate(145%) blur(12px);
+		-webkit-mask-image: linear-gradient(to bottom, black 0%, black 44%, transparent 100%);
+		mask-image: linear-gradient(to bottom, black 0%, black 44%, transparent 100%);
+	}
+
+	:is(
+			[data-theme='terminal'],
+			[data-theme='phosphor'],
+			[data-theme='radar'],
+			[data-theme='dot-matrix'],
+			[data-theme='typewriter'],
+			[data-theme='kontras'],
+			[data-theme='kontras-light']
+		)
+		.mobile-top-chrome::before {
+		background: linear-gradient(
+			to bottom,
+			var(--background) 0%,
+			var(--background) 70%,
+			transparent 100%
+		);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		-webkit-mask-image: none;
+		mask-image: none;
+	}
+
+	/* Floating iOS 26 Liquid Glass circular button & grouped action pill (top chrome). */
+	.mobile-glass-control {
+		background-color: color-mix(in oklab, var(--card) 78%, transparent);
+		-webkit-backdrop-filter: saturate(190%) blur(24px);
+		backdrop-filter: saturate(190%) blur(24px);
+		border: 1px solid color-mix(in oklab, var(--border) 76%, transparent);
+		box-shadow:
+			0 8px 22px -6px rgb(0 0 0 / 0.22),
+			0 2px 6px -2px rgb(0 0 0 / 0.1),
+			inset 0 1px 0 color-mix(in oklab, var(--foreground) 10%, transparent);
+	}
+
+	.dark .mobile-glass-control {
+		background-color: color-mix(in oklab, var(--card) 76%, transparent);
+		border-color: color-mix(in oklab, var(--foreground) 14%, var(--border));
+		box-shadow:
+			0 10px 26px -6px rgb(0 0 0 / 0.5),
+			0 2px 8px -2px rgb(0 0 0 / 0.3),
+			inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent);
+	}
+
+	:is([data-theme='glass'], [data-theme='mist']) .mobile-glass-control {
+		background-color: color-mix(in oklab, var(--card) var(--frost-card-alpha), transparent);
+		-webkit-backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+		backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+	}
+
+	:is(
+			[data-theme='terminal'],
+			[data-theme='phosphor'],
+			[data-theme='radar'],
+			[data-theme='dot-matrix'],
+			[data-theme='typewriter']
+		)
+		.mobile-glass-control {
+		border-radius: var(--radius);
+		background-color: var(--card);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+		box-shadow: 0 3px 12px rgb(0 0 0 / 0.3);
+	}
+
+	:is([data-theme='kontras'], [data-theme='kontras-light']) .mobile-glass-control {
+		border-radius: var(--radius);
+		background-color: var(--card);
+		border-color: var(--border);
+		border-width: 1.5px;
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
+}
+
+/* iOS 26 Liquid Glass floating capsule tab bar (100% theme-token driven). */
+.mobile-tabbar-pill {
+	background-color: color-mix(in oklab, var(--card) 82%, transparent);
+	-webkit-backdrop-filter: saturate(190%) blur(28px);
+	backdrop-filter: saturate(190%) blur(28px);
+	border: 1px solid color-mix(in oklab, var(--border) 78%, transparent);
+	box-shadow:
+		0 10px 30px -8px rgb(0 0 0 / 0.24),
+		0 2px 8px -2px rgb(0 0 0 / 0.12),
+		inset 0 1px 0 color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+
+.dark .mobile-tabbar-pill {
+	background-color: color-mix(in oklab, var(--card) 80%, transparent);
+	border-color: color-mix(in oklab, var(--foreground) 14%, var(--border));
+	box-shadow:
+		0 14px 36px -8px rgb(0 0 0 / 0.55),
+		0 2px 10px -2px rgb(0 0 0 / 0.35),
+		inset 0 1px 0 color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+
+:is([data-theme='glass'], [data-theme='mist']) .mobile-tabbar-pill {
+	background-color: color-mix(in oklab, var(--card) var(--frost-card-alpha), transparent);
+	-webkit-backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+	backdrop-filter: saturate(190%) blur(var(--frost-blur-float));
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter']
+	)
+	.mobile-tabbar-pill {
+	border-radius: var(--radius);
+	background-color: var(--card);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow: 0 4px 16px rgb(0 0 0 / 0.35);
+}
+
+:is([data-theme='kontras'], [data-theme='kontras-light']) .mobile-tabbar-pill {
+	border-radius: var(--radius);
+	background-color: var(--card);
+	border-color: var(--border);
+	border-width: 1.5px;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter'],
+		[data-theme='kontras'],
+		[data-theme='kontras-light']
+	)
+	.mobile-tabbar-active-pill {
+	border-radius: var(--radius);
+}
+
+/* iOS Bottom Sheet surface for mobile modals & More menu. */
+.mobile-sheet-surface {
+	background-color: color-mix(in oklab, var(--popover) 96%, transparent);
+	-webkit-backdrop-filter: saturate(180%) blur(28px);
+	backdrop-filter: saturate(180%) blur(28px);
+}
+
+:is(
+		[data-theme='terminal'],
+		[data-theme='phosphor'],
+		[data-theme='radar'],
+		[data-theme='dot-matrix'],
+		[data-theme='typewriter']
+	)
+	.mobile-sheet-surface {
+	border-radius: var(--radius) var(--radius) 0 0;
+	background-color: var(--popover);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+}
+
+/* iOS Inset Grouped List styling helper for mobile views (layered so responsive utilities override cleanly). */
+@layer components {
+	.mobile-grouped-list {
+		border-radius: max(1rem, var(--radius));
+		border: 1px solid color-mix(in oklab, var(--border) 78%, transparent);
+		background-color: var(--card);
+		overflow: hidden;
+	}
+
+	:is(
+			[data-theme='terminal'],
+			[data-theme='phosphor'],
+			[data-theme='radar'],
+			[data-theme='dot-matrix'],
+			[data-theme='typewriter']
+		)
+		.mobile-grouped-list {
+		border-radius: var(--radius);
+	}
+}
+
+/* Active tap press feedback matching iOS tactile feel. */
+.mobile-press {
+	transition:
+		transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+		background-color 140ms ease,
+		color 140ms ease,
+		opacity 140ms ease;
+}
+
+.mobile-press:active {
+	transform: scale(0.95);
 }

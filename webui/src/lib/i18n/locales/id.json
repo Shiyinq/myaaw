@@ -159,7 +159,11 @@
 			"settings": "Pengaturan",
 			"profile": "Profil",
 			"back": "Kembali",
-			"forward": "Maju"
+			"forward": "Maju",
+			"mobile_tabbar": "Navigasi utama",
+			"menu": "Menu",
+			"home": "Beranda",
+			"quick_actions": "Aksi cepat"
 		},
 		"rail": {
 			"label": "Navigasi cepat",
@@ -201,6 +205,7 @@
 			"coming_soon": "Segera hadir",
 			"back_home": "Kembali ke beranda Myaaw",
 			"open_app": "Keluar Cockpit",
+			"exit_short": "Keluar",
 			"hero_title": "Ringkasan Cockpit",
 			"open_teams": "Peta Tim",
 			"open_kanban": "Buka Kanban",
@@ -219,6 +224,7 @@
 			"no_active_work": "Belum ada kartu yang sedang dikerjakan atau terblokir.",
 			"delegation_section": "Pimpinan tim langsung",
 			"main_agents": "Agen utama",
+			"main_agents_subtitle": "Agen pimpinan utama yang terhubung langsung dengan Anda di Tim. Ketuk untuk membuka chat Cockpit.",
 			"open_map": "Ubah peta",
 			"no_root_leads": "Hubungkan agen dari Anda di menu Tim untuk menentukan pimpinan utama.",
 			"agents_section": "Daftar agen"
@@ -988,6 +994,8 @@
 			"edit": "Edit pesan",
 			"edit_save": "Simpan dan kirim ulang",
 			"edit_cancel": "Batal",
+			"bubble_expand": "Tampilkan lebih banyak",
+			"bubble_collapse": "Tampilkan lebih sedikit",
 			"regenerate": "Buat ulang jawaban",
 			"trigger_cron": "Terjadwal",
 			"trigger_heartbeat": "Heartbeat",
@@ -1516,6 +1524,12 @@
 			"no_matches_desc": "Coba kata kunci atau filter lain.",
 			"delete_confirm": "Hapus \"{name}\"?",
 			"deleted": "Artifak dihapus",
+			"copy_path": "Salin path",
+			"path_copied": "Path disalin",
+			"copy_path_failed": "Gagal menyalin path",
+			"actions": "Aksi artifak",
+			"play_video": "Putar video",
+			"pause_video": "Jeda video",
 			"too_large": "Berkas ini terlalu besar untuk dipratinjau di sini.",
 			"no_preview": "Pratinjau belum tersedia untuk jenis berkas ini.",
 			"csv_truncated": "Menampilkan 500 baris pertama dari {count} baris."
@@ -2141,7 +2155,13 @@
 			"lounge_view_grid": "Tampilan grid",
 			"lounge_view_list": "Tampilan daftar",
 			"lounge_rooms": "Ruang grup",
-			"lounge_waiting": "Menunggu perhatianmu"
+			"lounge_waiting": "Menunggu perhatianmu",
+			"lounge_focus_hint": "Pilih bot atau grup di sidebar, atau mulai yang baru.",
+			"lounge_browse_all": "Lihat semua bot",
+			"lounge_focus_view": "Tampilan ringkas",
+			"lounge_composer_placeholder": "Kirim pesan ke {name} untuk mulai obrolan baru...",
+			"lounge_composer_pick_agent": "Pilih agen",
+			"lounge_composer_starting": "Menyalakan {name}..."
 		},
 		"focus": {
 			"rail_label": "Navigasi fokus",
