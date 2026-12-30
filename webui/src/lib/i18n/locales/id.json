@@ -1101,8 +1101,6 @@
 			"remote_outdated_desc": "Host terhubung {host} menjalankan {current} (terbaru: {latest}). Jalankan myaaw upgrade di host tersebut untuk memperbaruinya.",
 			"copy_upgrade_cmd": "Salin myaaw upgrade",
 			"copied_upgrade_cmd": "Tersalin!",
-			"update_and_restart": "Perbarui & Restart",
-			"update_all_and_restart": "Perbarui Semua & Restart",
 			"download_update": "Unduh Pembaruan",
 			"download_all_updates": "Unduh & Perbarui Semua",
 			"restart_to_update": "Mulai Ulang untuk Memperbarui",

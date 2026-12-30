@@ -345,6 +345,49 @@ func TestDesktopUpdaterSecurity(t *testing.T) {
 		}
 	})
 
+	t.Run("POST restart rejects missing Origin", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, desktopUpdateRestartPath, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("got %d, want 403", rec.Code)
+		}
+	})
+
+	t.Run("POST restart rejects non-JSON Content-Type", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, desktopUpdateRestartPath, strings.NewReader(`{}`))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "text/plain")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("got %d, want 415", rec.Code)
+		}
+	})
+
+	t.Run("POST restart rejects GET method", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, desktopUpdateRestartPath, nil)
+		req.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("got %d, want 405", rec.Code)
+		}
+	})
+
+	t.Run("POST restart returns 400 when no pending update exists", func(t *testing.T) {
+		u.pendingDirFn = func() (string, error) { return filepath.Join(t.TempDir(), "empty-pending"), nil }
+		req := httptest.NewRequest(http.MethodPost, desktopUpdateRestartPath, strings.NewReader(`{}`))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("got %d, want 400: %s", rec.Code, rec.Body.String())
+		}
+	})
+
 	t.Run("GET events rejects cross-site Sec-Fetch-Site", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, desktopUpdateEventsPath, nil)
 		req.Header.Set("Sec-Fetch-Site", "same-site")

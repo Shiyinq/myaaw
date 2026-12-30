@@ -1101,8 +1101,6 @@
 			"remote_outdated_desc": "Connected host {host} is running {current} (latest: {latest}). Run myaaw upgrade on that host to update it.",
 			"copy_upgrade_cmd": "Copy myaaw upgrade",
 			"copied_upgrade_cmd": "Copied!",
-			"update_and_restart": "Update & Restart",
-			"update_all_and_restart": "Update All & Restart",
 			"download_update": "Download Update",
 			"download_all_updates": "Download & Upgrade All",
 			"restart_to_update": "Restart to Update",

@@ -117,10 +117,28 @@ To run Myaaw Desktop on your laptop while your agents run on a remote server:
 
 ## Desktop-Specific Features
 
-- **System Tray:** Minimizing or closing the window keeps quick access in the system tray (**Open Myaaw**, **Hide Window**, **Quit**).
+- **System Tray:** Minimizing or closing the window keeps quick access in the system tray (**Open Myaaw**, **Hide Window**, **Check for Updates...**, **Quit**).
 - **Single Instance:** Launching Myaaw while it is already open focuses the existing window instead of spawning a duplicate instance.
 - **Native macOS Chrome:** Uses a hidden titlebar with inset traffic-light controls integrated directly into the left navigation rail (`MiniRail` and `FocusRail`), plus native Edit/Window menus for standard clipboard shortcuts (`Cmd+C`, `Cmd+V`, `Cmd+X`, `Cmd+A`, `Cmd+Z`).
 - **Service Worker Disabled in Desktop:** Embedded assets load directly from memory, so the PWA Service Worker is disabled inside the desktop WebView (while remaining active when you open the dashboard in a regular web browser).
+- **In-App Updates:** Download and verify Myaaw Desktop and local `myaaw` CLI updates in the background without blocking the workspace (see [In-App Updates](#in-app-updates) below).
+
+---
+
+## In-App Updates
+
+Myaaw Desktop can check GitHub Releases for both **Myaaw Desktop** and the local **`myaaw` CLI & services** (`myaaw upgrade`) directly inside the app:
+
+- **Manual check:** Open **Myaaw → Check for Updates...** (macOS), **Help → Check for Updates...** (Windows/Linux), or **Check for Updates...** from the System Tray menu.
+- **Optional automatic update checks:** Enable **Automatically check for updates** in **Settings → Updates** or inside the **About Myaaw** dialog (desktop-only across macOS, Windows, and Linux; disabled by default). When enabled, Myaaw checks quietly on startup and every 6 hours, shows a one-time toast per release, and surfaces an **Update available** indicator with a direct **Download** button — it never downloads automatically without your click.
+- **Background download & adaptive progress indicator:** Once an update starts, you can close the **About Myaaw** dialog at any time and continue chatting or navigating normally:
+  - **MiniRail active (or collapsed `56px` sidebar / Focus Mode):** Shows a circular progress ring with a hover/click detail popover in the rail.
+  - **MiniRail inactive (expanded sidebar):** Shows a compact progress card directly above the **Profile** menu.
+- **Two-step "Restart to Update" & quit / force-quit recovery:** Desktop installers are verified against `SHA256SUMS` and staged in the OS cache directory (`myaaw-desktop/pending-update/`). Myaaw never restarts unexpectedly while you are working:
+  - Click **Restart to Update** in the indicator or **About Myaaw** whenever you are ready to swap and relaunch.
+  - **Normal quit while ready:** On macOS and Windows, quitting normally applies the staged update in the background without relaunching so your next launch opens the new version immediately (on Linux, applying is deferred to next startup to avoid an unexpected Polkit password prompt during quit).
+  - **Force-quit / crash recovery:** If the app is force-quit (`kill -9`, crash, or reboot) while an update is staged, Myaaw re-verifies the staged SHA-256 checksum on next launch, installs the update, and relaunches into the new version (guarded by a single-attempt anti-loop counter).
+- **Quit confirmation guard:** Attempting to quit (`Cmd+Q`, app menu Quit, System Tray Quit, Dock Quit, or closing the window on Windows/Linux) while a download or installation is actively running shows a native confirmation warning (**Keep Updating** vs **Quit Anyway**, which cancels the download cleanly). On macOS, clicking the red window close button still hides the window while keeping the background download alive.
 
 ---
 
