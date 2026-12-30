@@ -568,8 +568,10 @@ func TestDesktopUpdaterApplySuccessAndSSE(t *testing.T) {
 	fakeCLI := makeFakeExecutable(t)
 	var quitCalled atomic.Bool
 	var installedBytes []byte
+	var installedRelaunch atomic.Bool
 	installStarted := make(chan struct{})
 	allowInstallFinish := make(chan struct{})
+	pendingDir := filepath.Join(t.TempDir(), "pending-update")
 
 	u := newDesktopUpdater(desktopUpdaterOptions{
 		Version:       "v2026.12.12",
@@ -583,6 +585,7 @@ func TestDesktopUpdaterApplySuccessAndSSE(t *testing.T) {
 
 	u.httpTransport = transport
 	u.restartDelay = 10 * time.Millisecond
+	u.pendingDirFn = func() (string, error) { return pendingDir, nil }
 	u.lookPathFn = func(string) (string, error) { return fakeCLI, nil }
 	u.platformCapFn = func() (bool, string) { return true, "" }
 	u.assetNameFn = func() string { return assetName }
@@ -594,7 +597,7 @@ func TestDesktopUpdaterApplySuccessAndSSE(t *testing.T) {
 		logLine("Upgrade finished.")
 		return nil
 	}
-	u.installDesktopFn = func(_ context.Context, assetPath, gotAssetName string) error {
+	u.installDesktopFn = func(_ context.Context, assetPath, gotAssetName string, relaunch bool) error {
 		if gotAssetName != assetName {
 			return fmt.Errorf("unexpected asset name %q", gotAssetName)
 		}
@@ -603,6 +606,7 @@ func TestDesktopUpdaterApplySuccessAndSSE(t *testing.T) {
 			return err
 		}
 		installedBytes = data
+		installedRelaunch.Store(relaunch)
 		_ = os.Remove(assetPath)
 		close(installStarted)
 		<-allowInstallFinish
@@ -638,7 +642,7 @@ func TestDesktopUpdaterApplySuccessAndSSE(t *testing.T) {
 		t.Fatalf("unexpected SSE content-type: %q", ct)
 	}
 
-	// Trigger POST /_desktop/update/apply.
+	// Trigger POST /_desktop/update/apply — downloads & verifies, then pauses at ready_to_restart.
 	applyReq := httptest.NewRequest(http.MethodPost, desktopUpdateApplyPath, strings.NewReader(`{"updateDesktop":true,"upgradeLocalCli":true}`))
 	applyReq.Header.Set("Origin", origin)
 	applyReq.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -648,6 +652,42 @@ func TestDesktopUpdaterApplySuccessAndSSE(t *testing.T) {
 
 	if applyRec.Code != http.StatusAccepted {
 		t.Fatalf("got %d, want 202: %s", applyRec.Code, applyRec.Body.String())
+	}
+
+	ready := waitForUpdaterCondition(t, u, 5*time.Second, func(s desktopUpdateStatus) bool {
+		return !s.Running && s.Phase == "ready_to_restart"
+	})
+	if !ready.CLIUpgraded || ready.DesktopUpdated {
+		t.Fatalf("expected cliUpgraded=true and desktopUpdated=false at ready_to_restart: %+v", ready)
+	}
+	if ready.PendingVersion != "v2026.12.14" {
+		t.Fatalf("pendingVersion = %q, want v2026.12.14", ready.PendingVersion)
+	}
+	if quitCalled.Load() {
+		t.Fatal("QuitFunc must not be called before user confirms Restart to Update")
+	}
+	if !u.HasPendingRestart() || u.IsBusy() {
+		t.Fatalf("expected HasPendingRestart=true and IsBusy=false, got pending=%v busy=%v", u.HasPendingRestart(), u.IsBusy())
+	}
+
+	// Verify manifest was persisted to pendingDir.
+	manifest, err := loadPendingUpdate(pendingDir)
+	if err != nil {
+		t.Fatalf("expected persisted pending-update.json: %v", err)
+	}
+	if manifest.TargetVersion != "v2026.12.14" || manifest.AssetName != assetName {
+		t.Fatalf("unexpected manifest: %+v", manifest)
+	}
+
+	// Trigger POST /_desktop/update/restart to run install + relaunch.
+	restartReq := httptest.NewRequest(http.MethodPost, desktopUpdateRestartPath, strings.NewReader(`{}`))
+	restartReq.Header.Set("Origin", origin)
+	restartReq.Header.Set("Sec-Fetch-Site", "same-origin")
+	restartReq.Header.Set("Content-Type", "application/json")
+	restartRec := httptest.NewRecorder()
+	h.ServeHTTP(restartRec, restartReq)
+	if restartRec.Code != http.StatusAccepted {
+		t.Fatalf("restart got %d, want 202: %s", restartRec.Code, restartRec.Body.String())
 	}
 
 	// Wait until install starts so we can verify concurrent apply returns 409 Conflict.
@@ -675,11 +715,17 @@ func TestDesktopUpdaterApplySuccessAndSSE(t *testing.T) {
 	if !final.CLIUpgraded || !final.DesktopUpdated {
 		t.Fatalf("expected both cliUpgraded and desktopUpdated true: %+v", final)
 	}
+	if !installedRelaunch.Load() {
+		t.Fatal("expected relaunch=true on Restart to Update")
+	}
 	if final.BytesDownloaded != int64(len(assetPayload)) || final.BytesTotal != int64(len(assetPayload)) {
 		t.Fatalf("unexpected download byte counters: %d / %d", final.BytesDownloaded, final.BytesTotal)
 	}
 	if !bytes.Equal(installedBytes, assetPayload) {
 		t.Fatal("installed asset bytes did not match downloaded payload")
+	}
+	if _, err := os.Stat(filepath.Join(pendingDir, pendingUpdateManifestFile)); !os.IsNotExist(err) {
+		t.Fatalf("expected pending-update.json to be removed after restart install, stat err=%v", err)
 	}
 
 	foundSanitizedLog := false
@@ -754,7 +800,8 @@ func TestDesktopUpdaterApplyChecksumMismatch(t *testing.T) {
 	u.httpTransport = transport
 	u.platformCapFn = func() (bool, string) { return true, "" }
 	u.assetNameFn = func() string { return assetName }
-	u.installDesktopFn = func(context.Context, string, string) error {
+	u.pendingDirFn = func() (string, error) { return filepath.Join(t.TempDir(), "pending-update"), nil }
+	u.installDesktopFn = func(context.Context, string, string, bool) error {
 		installCalled.Store(true)
 		return nil
 	}
@@ -1124,6 +1171,7 @@ func TestDesktopUpdaterCheckAndApplyVersionedAsset(t *testing.T) {
 
 	var installedAssetName string
 	var quitCalled atomic.Bool
+	pendingDir := filepath.Join(t.TempDir(), "pending-update")
 	u := newDesktopUpdater(desktopUpdaterOptions{
 		Version:       "v2026.12.22",
 		ReleaseAPIURL: "https://mock-release.test/releases/latest",
@@ -1131,9 +1179,10 @@ func TestDesktopUpdaterCheckAndApplyVersionedAsset(t *testing.T) {
 	})
 	u.httpTransport = transport
 	u.restartDelay = 10 * time.Millisecond
+	u.pendingDirFn = func() (string, error) { return pendingDir, nil }
 	u.platformCapFn = func() (bool, string) { return true, "" }
 	u.assetNameFn = func() string { return legacyName }
-	u.installDesktopFn = func(_ context.Context, _ string, name string) error {
+	u.installDesktopFn = func(_ context.Context, _ string, name string, _ bool) error {
 		installedAssetName = name
 		return nil
 	}
@@ -1155,7 +1204,7 @@ func TestDesktopUpdaterCheckAndApplyVersionedAsset(t *testing.T) {
 		t.Fatalf("unexpected check response: %+v", checkResp)
 	}
 
-	// 2. Apply downloads, verifies SHA256SUMS using the versioned name, and installs.
+	// 2. Apply downloads, verifies SHA256SUMS using the versioned name, and stages for restart.
 	applyReq := httptest.NewRequest(http.MethodPost, desktopUpdateApplyPath, strings.NewReader(`{"updateDesktop":true}`))
 	applyReq.Header.Set("Origin", origin)
 	applyReq.Header.Set("Content-Type", "application/json")
@@ -1165,16 +1214,298 @@ func TestDesktopUpdaterCheckAndApplyVersionedAsset(t *testing.T) {
 		t.Fatalf("apply status = %d, want 202", applyRec.Code)
 	}
 
+	ready := waitForUpdaterCondition(t, u, 5*time.Second, func(s desktopUpdateStatus) bool {
+		return (!s.Running && s.Phase == "ready_to_restart") || s.Phase == "error"
+	})
+	if ready.Phase != "ready_to_restart" {
+		t.Fatalf("apply phase = %q (err=%q), want ready_to_restart", ready.Phase, ready.Error)
+	}
+
+	// 3. Restart installs the staged versioned asset and calls QuitFunc.
+	restartReq := httptest.NewRequest(http.MethodPost, desktopUpdateRestartPath, strings.NewReader(`{}`))
+	restartReq.Header.Set("Origin", origin)
+	restartReq.Header.Set("Content-Type", "application/json")
+	restartRec := httptest.NewRecorder()
+	h.ServeHTTP(restartRec, restartReq)
+	if restartRec.Code != http.StatusAccepted {
+		t.Fatalf("restart status = %d, want 202", restartRec.Code)
+	}
+
 	final := waitForUpdaterCondition(t, u, 5*time.Second, func(s desktopUpdateStatus) bool {
 		return (s.Phase == "restarting" && quitCalled.Load()) || s.Phase == "error"
 	})
 	if final.Phase != "restarting" {
-		t.Fatalf("apply phase = %q (err=%q), want restarting", final.Phase, final.Error)
+		t.Fatalf("restart phase = %q (err=%q), want restarting", final.Phase, final.Error)
 	}
 	if installedAssetName != versionedName {
 		t.Fatalf("installDesktopFn assetName = %q, want %q", installedAssetName, versionedName)
 	}
 	if !quitCalled.Load() {
 		t.Fatal("expected QuitFunc to be called after successful versioned install")
+	}
+}
+
+func TestDesktopUpdaterApplyPendingOnQuitAndStartupRecovery(t *testing.T) {
+	const assetName = "Myaaw-v2026.12.29-darwin-arm64.dmg"
+	payload := []byte("verified-dmg-payload-for-quit-and-startup")
+	sum := sha256.Sum256(payload)
+	sumHex := hex.EncodeToString(sum[:])
+
+	stagePending := func(t *testing.T, dir string, targetVersion string, attempts int) string {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		assetPath := filepath.Join(dir, assetName)
+		if err := os.WriteFile(assetPath, payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := savePendingUpdate(dir, pendingDesktopUpdate{
+			TargetVersion: targetVersion,
+			FromVersion:   "v2026.12.23",
+			AssetName:     assetName,
+			SHA256:        sumHex,
+			StagedAt:      time.Now().UTC().Format(time.RFC3339),
+			Attempts:      attempts,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return assetPath
+	}
+
+	t.Run("normal quit applies without relaunch", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "pending")
+		stagePending(t, dir, "v2026.12.29", 0)
+
+		u := newDesktopUpdater(desktopUpdaterOptions{Version: "v2026.12.23"})
+		u.pendingDirFn = func() (string, error) { return dir, nil }
+		u.platformCapFn = func() (bool, string) { return true, "" }
+		u.deferApplyOnQuit = false
+		u.pending = &pendingDesktopUpdate{
+			TargetVersion: "v2026.12.29",
+			FromVersion:   "v2026.12.23",
+			AssetName:     assetName,
+			SHA256:        sumHex,
+		}
+		u.status.Phase = "ready_to_restart"
+		u.status.Running = false
+
+		var gotRelaunch bool
+		var called bool
+		u.installDesktopFn = func(_ context.Context, _ string, gotName string, relaunch bool) error {
+			called = true
+			gotRelaunch = relaunch
+			if gotName != assetName {
+				return fmt.Errorf("got asset %q", gotName)
+			}
+			return nil
+		}
+
+		if !u.ApplyPendingOnQuit() {
+			t.Fatal("expected ApplyPendingOnQuit to return true")
+		}
+		if !called || gotRelaunch {
+			t.Fatalf("expected installDesktopFn called with relaunch=false, got called=%v relaunch=%v", called, gotRelaunch)
+		}
+		if _, err := os.Stat(filepath.Join(dir, pendingUpdateManifestFile)); !os.IsNotExist(err) {
+			t.Fatalf("expected manifest removed after quit apply, err=%v", err)
+		}
+	})
+
+	t.Run("linux deferred quit keeps manifest for next startup", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "pending")
+		stagePending(t, dir, "v2026.12.29", 0)
+
+		u := newDesktopUpdater(desktopUpdaterOptions{Version: "v2026.12.23"})
+		u.pendingDirFn = func() (string, error) { return dir, nil }
+		u.deferApplyOnQuit = true
+		u.pending = &pendingDesktopUpdate{
+			TargetVersion: "v2026.12.29",
+			AssetName:     assetName,
+			SHA256:        sumHex,
+		}
+		u.status.Phase = "ready_to_restart"
+
+		if u.ApplyPendingOnQuit() {
+			t.Fatal("expected deferred quit to return false")
+		}
+		if _, err := os.Stat(filepath.Join(dir, pendingUpdateManifestFile)); err != nil {
+			t.Fatalf("expected manifest to remain on disk, err=%v", err)
+		}
+	})
+
+	t.Run("startup recovery installs and relaunches after force quit", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "pending")
+		stagePending(t, dir, "v2026.12.29", 0)
+
+		u := newDesktopUpdater(desktopUpdaterOptions{Version: "v2026.12.23"})
+		u.pendingDirFn = func() (string, error) { return dir, nil }
+		u.platformCapFn = func() (bool, string) { return true, "" }
+
+		var called bool
+		var gotRelaunch bool
+		u.installDesktopFn = func(_ context.Context, assetPath, gotName string, relaunch bool) error {
+			called = true
+			gotRelaunch = relaunch
+			if gotName != assetName {
+				return fmt.Errorf("got asset %q", gotName)
+			}
+			// Verify anti-loop attempt counter was persisted before running installer.
+			m, err := loadPendingUpdate(dir)
+			if err != nil {
+				return fmt.Errorf("expected manifest with incremented attempts: %w", err)
+			}
+			if m.Attempts != 1 {
+				return fmt.Errorf("manifest attempts = %d, want 1", m.Attempts)
+			}
+			if _, err := os.Stat(assetPath); err != nil {
+				return err
+			}
+			return nil
+		}
+
+		if !u.applyPendingOnStartup() {
+			t.Fatal("expected applyPendingOnStartup to return true")
+		}
+		if !called || !gotRelaunch {
+			t.Fatalf("expected installDesktopFn(relaunch=true), got called=%v relaunch=%v", called, gotRelaunch)
+		}
+		if _, err := os.Stat(filepath.Join(dir, pendingUpdateManifestFile)); !os.IsNotExist(err) {
+			t.Fatalf("expected manifest removed after startup apply, err=%v", err)
+		}
+	})
+
+	t.Run("startup recovery skips and cleans up when already updated", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "pending")
+		stagePending(t, dir, "v2026.12.29", 0)
+
+		u := newDesktopUpdater(desktopUpdaterOptions{Version: "v2026.12.29"})
+		u.pendingDirFn = func() (string, error) { return dir, nil }
+		u.platformCapFn = func() (bool, string) { return true, "" }
+		u.installDesktopFn = func(context.Context, string, string, bool) error {
+			t.Fatal("installer must not run when already on target version")
+			return nil
+		}
+
+		if u.applyPendingOnStartup() {
+			t.Fatal("expected applyPendingOnStartup to return false")
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("expected pending dir cleaned up, err=%v", err)
+		}
+	})
+
+	t.Run("startup recovery respects anti-loop attempts limit", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "pending")
+		stagePending(t, dir, "v2026.12.29", maxPendingStartupAttempts)
+
+		u := newDesktopUpdater(desktopUpdaterOptions{Version: "v2026.12.23"})
+		u.pendingDirFn = func() (string, error) { return dir, nil }
+		u.platformCapFn = func() (bool, string) { return true, "" }
+		u.installDesktopFn = func(context.Context, string, string, bool) error {
+			t.Fatal("installer must not run once anti-loop budget is exhausted")
+			return nil
+		}
+
+		if u.applyPendingOnStartup() {
+			t.Fatal("expected applyPendingOnStartup to return false")
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("expected pending dir cleaned up, err=%v", err)
+		}
+	})
+
+	t.Run("startup recovery rejects tampered asset checksum", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "pending")
+		assetPath := stagePending(t, dir, "v2026.12.29", 0)
+		if err := os.WriteFile(assetPath, []byte("tampered"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		u := newDesktopUpdater(desktopUpdaterOptions{Version: "v2026.12.23"})
+		u.pendingDirFn = func() (string, error) { return dir, nil }
+		u.platformCapFn = func() (bool, string) { return true, "" }
+		u.installDesktopFn = func(context.Context, string, string, bool) error {
+			t.Fatal("installer must not run on tampered asset")
+			return nil
+		}
+
+		if u.applyPendingOnStartup() {
+			t.Fatal("expected applyPendingOnStartup to return false on checksum mismatch")
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Fatalf("expected tampered pending dir cleaned up, err=%v", err)
+		}
+	})
+}
+
+func TestDesktopUpdaterCancelDuringDownload(t *testing.T) {
+	const origin = "http://127.0.0.1:16370"
+	const assetName = "Myaaw-v2026.12.29-darwin-arm64.dmg"
+	pendingDir := filepath.Join(t.TempDir(), "pending-cancel")
+
+	downloadStarted := make(chan struct{})
+	u := newDesktopUpdater(desktopUpdaterOptions{
+		Version:       "v2026.12.23",
+		ReleaseAPIURL: "https://mock-release.test/releases/latest",
+	})
+	defer u.Close()
+	u.pendingDirFn = func() (string, error) { return pendingDir, nil }
+	u.platformCapFn = func() (bool, string) { return true, "" }
+	u.assetNameFn = func() string { return "Myaaw-darwin-arm64.dmg" }
+	u.httpTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/releases/latest":
+			rel := updaterGithubRelease{
+				TagName: "v2026.12.29",
+				Assets: []updaterReleaseAsset{
+					{Name: assetName, Size: 1024, BrowserDownloadURL: "https://mock-release.test/asset"},
+					{Name: "SHA256SUMS", BrowserDownloadURL: "https://mock-release.test/sums"},
+				},
+			}
+			body, _ := json.Marshal(rel)
+			return mockHTTPResponse(http.StatusOK, body, nil), nil
+		case "/sums":
+			return mockHTTPResponse(http.StatusOK, []byte(strings.Repeat("a", 64)+"  "+assetName+"\n"), nil), nil
+		case "/asset":
+			close(downloadStarted)
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		default:
+			return mockHTTPResponse(http.StatusNotFound, nil, nil), nil
+		}
+	})
+
+	h := withDesktopUpdater(http.NotFoundHandler(), origin, u)
+	req := httptest.NewRequest(http.MethodPost, desktopUpdateApplyPath, strings.NewReader(`{"updateDesktop":true}`))
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("got %d, want 202", rec.Code)
+	}
+
+	select {
+	case <-downloadStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for download start")
+	}
+
+	if !u.IsBusy() {
+		t.Fatal("expected IsBusy=true while download is active")
+	}
+
+	u.Cancel()
+
+	final := waitForUpdaterCondition(t, u, 5*time.Second, func(s desktopUpdateStatus) bool {
+		return !s.Running && s.Phase == "error"
+	})
+	if u.IsBusy() {
+		t.Fatalf("expected IsBusy=false after cancel, status=%+v", final)
+	}
+	if _, err := os.Stat(filepath.Join(pendingDir, pendingUpdateManifestFile)); !os.IsNotExist(err) {
+		t.Fatalf("cancelled download must not write pending manifest, err=%v", err)
 	}
 }

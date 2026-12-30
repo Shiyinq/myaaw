@@ -24,6 +24,7 @@ target="$2"
 staged="$3"
 backup="$4"
 dmg="$5"
+relaunch="$6"
 
 i=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -45,7 +46,9 @@ if ! mv "$staged" "$target"; then
 	exit 1
 fi
 rm -rf "$backup" "$dmg"
-open -n "$target"
+if [ "$relaunch" = "1" ]; then
+	open -n "$target"
+fi
 `
 
 func cleanupStaleUpdateFiles() {
@@ -168,7 +171,7 @@ func parseHdiutilMountPoint(plistXML []byte) (string, error) {
 	return "", errors.New("hdiutil plist output did not contain a mount-point")
 }
 
-func (u *desktopUpdater) installDesktopUpdate(ctx context.Context, dmgPath, _ string) error {
+func (u *desktopUpdater) installDesktopUpdate(ctx context.Context, dmgPath, _ string, relaunch bool) error {
 	targetApp, err := findRunningAppBundle()
 	if err != nil {
 		return errors.New("in-app updates require running from an installed .app bundle")
@@ -248,6 +251,11 @@ func (u *desktopUpdater) installDesktopUpdate(ctx context.Context, dmgPath, _ st
 	// Detach DMG before spawning the replacement helper so the DMG file can be removed cleanly.
 	detach()
 
+	relaunchArg := "0"
+	if relaunch {
+		relaunchArg = "1"
+	}
+
 	u.appendLog("Scheduling atomic swap and relaunch...")
 	helper := exec.Command(
 		"/bin/sh",
@@ -259,6 +267,7 @@ func (u *desktopUpdater) installDesktopUpdate(ctx context.Context, dmgPath, _ st
 		stagedApp,
 		backupApp,
 		dmgPath,
+		relaunchArg,
 	)
 	helper.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	helper.Stdin = nil

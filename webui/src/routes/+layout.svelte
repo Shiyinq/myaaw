@@ -29,6 +29,7 @@
 	import ReloadPrompt from '$lib/components/ReloadPrompt.svelte';
 	import OverlayScrollbar from '$lib/components/common/OverlayScrollbar.svelte';
 	import AboutDialog from '$lib/components/app/AboutDialog.svelte';
+	import { desktopUpdateStore } from '$lib/stores/desktopUpdate.svelte';
 	import { modeForTheme } from '$lib/theme';
 	import { isDesktopApp } from '$lib/constants/api';
 	import { documentDescription, documentTitle } from '$lib/utils/pageTitle';
@@ -204,6 +205,7 @@
 
 	$effect(() => {
 		if (!desktopApp) return;
+		const stopUpdateSync = desktopUpdateStore.init();
 		const onOpenAbout = () => {
 			desktopAboutAutoCheck = false;
 			desktopAboutOpen = true;
@@ -222,6 +224,7 @@
 		window.addEventListener('myaaw:open-about', onOpenAbout);
 		window.addEventListener('myaaw:open-updates', onOpenUpdates);
 		return () => {
+			stopUpdateSync();
 			window.removeEventListener('myaaw:open-about', onOpenAbout);
 			window.removeEventListener('myaaw:open-updates', onOpenUpdates);
 		};

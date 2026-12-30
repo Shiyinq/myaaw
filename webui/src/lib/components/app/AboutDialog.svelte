@@ -20,17 +20,11 @@
 		Globe,
 		Loader2,
 		RefreshCw,
+		RotateCw,
 		Terminal
 	} from 'lucide-svelte';
-	import {
-		desktopStore,
-		isUpdateActivePhase,
-		isVersionOlder,
-		type DesktopInfo,
-		type DesktopUpdateCheck,
-		type DesktopUpdatePhase,
-		type DesktopUpdateStatus
-	} from '$lib/stores/desktop.svelte';
+	import { desktopStore, isVersionOlder, type DesktopInfo } from '$lib/stores/desktop.svelte';
+	import { desktopUpdatePhaseLabel, desktopUpdateStore } from '$lib/stores/desktopUpdate.svelte';
 	import { DEFAULT_API_BASE, isDesktopApp, normalizeApiBase } from '$lib/constants/api';
 	import { apiBase } from '$lib/stores/apiBase.svelte';
 	import { isAuthenticated } from '$lib/stores/authStatus.svelte';
@@ -76,11 +70,10 @@
 
 	let checkingUpdates = $state(false);
 	let checkError = $state<string | null>(null);
-	let updateCheck = $state<DesktopUpdateCheck | null>(null);
+	let updateCheck = $derived(desktopUpdateStore.checkResult);
 
 	let includeLocalCli = $state(false);
-	let startingApply = $state(false);
-	let updateStatus = $state<DesktopUpdateStatus | null>(null);
+	let updateStatus = $derived(desktopUpdateStore.status);
 
 	let logsExpanded = $state(false);
 	let logsTouchedByUser = $state(false);
@@ -91,15 +84,13 @@
 
 	let loadAbort: AbortController | null = null;
 	let checkAbort: AbortController | null = null;
-	let stopEvents: (() => void) | null = null;
 	let wasOpen = false;
 	let prevAutoCheck = false;
-	let prevPhase: DesktopUpdatePhase | null = null;
+	let prevCliUpgradeRevision = desktopUpdateStore.cliUpgradeRevision;
 
-	let isApplying = $derived(
-		startingApply ||
-			Boolean(updateStatus && (updateStatus.running || isUpdateActivePhase(updateStatus.phase)))
-	);
+	let isApplying = $derived(desktopUpdateStore.isApplying);
+	let isReadyToRestart = $derived(desktopUpdateStore.isReadyToRestart);
+	let downloadPercent = $derived(desktopUpdateStore.downloadPercent);
 
 	let desktopVersionDisplay = $derived.by(() => {
 		const version = (desktopInfo?.version || updateCheck?.currentVersion || '').trim();
@@ -148,18 +139,6 @@
 		)
 	);
 
-	let downloadPercent = $derived.by(() => {
-		if (!updateStatus) return null;
-		if (updateStatus.bytesTotal > 0) {
-			const pct = Math.round((updateStatus.bytesDownloaded / updateStatus.bytesTotal) * 100);
-			return Math.max(0, Math.min(100, pct));
-		}
-		if (typeof updateStatus.progressPercent === 'number') {
-			return Math.max(0, Math.min(100, Math.round(updateStatus.progressPercent)));
-		}
-		return null;
-	});
-
 	let showProgressBar = $derived(
 		Boolean(
 			updateStatus &&
@@ -169,70 +148,10 @@
 	);
 
 	let primaryActionLabel = $derived.by(() => {
-		if (willUpdateDesktop && willUpgradeCli) return t('myaaw.about.update_all_and_restart');
-		if (willUpdateDesktop) return t('myaaw.about.update_and_restart');
+		if (willUpdateDesktop && willUpgradeCli) return t('myaaw.about.download_all_updates');
+		if (willUpdateDesktop) return t('myaaw.about.download_update');
 		return t('myaaw.about.upgrade_local_cli');
 	});
-
-	function phaseLabel(phase: DesktopUpdatePhase): string {
-		switch (phase) {
-			case 'checking':
-				return t('myaaw.about.phase_checking');
-			case 'upgrading_cli':
-				return t('myaaw.about.phase_upgrading_cli');
-			case 'downloading':
-				return t('myaaw.about.phase_downloading');
-			case 'verifying':
-				return t('myaaw.about.phase_verifying');
-			case 'installing':
-				return t('myaaw.about.phase_installing');
-			case 'restarting':
-				return t('myaaw.about.phase_restarting');
-			case 'done':
-				return t('myaaw.about.phase_done');
-			case 'error':
-				return t('myaaw.about.phase_error');
-			default:
-				return '';
-		}
-	}
-
-	function detachEvents() {
-		stopEvents?.();
-		stopEvents = null;
-	}
-
-	function applyIncomingStatus(next: DesktopUpdateStatus) {
-		const previous = prevPhase;
-		prevPhase = next.phase;
-		updateStatus = next;
-
-		if (!logsTouchedByUser && next.logs.length > 0) {
-			if (next.phase === 'upgrading_cli' || next.phase === 'error') {
-				logsExpanded = true;
-			}
-		}
-
-		const active = next.running || isUpdateActivePhase(next.phase);
-		if (!active) {
-			detachEvents();
-		}
-
-		// When a CLI-only upgrade finishes without restarting the desktop shell,
-		// refresh displayed versions and check status so the dialog stays accurate.
-		if (next.phase === 'done' && previous !== 'done' && !next.desktopUpdated) {
-			void refreshVersionsAfterCliUpgrade();
-		}
-	}
-
-	function attachEvents() {
-		if (stopEvents) return;
-		stopEvents = desktopStore.subscribeEvents({
-			onStatus: (status) => {
-				applyIncomingStatus(status);
-			}
-		});
-	}
 
 	async function fetchBinaryVersion() {
 		if (!isAuthenticated.value) {
@@ -270,24 +189,6 @@
 		}
 	}
 
-	async function syncUpdateStatus(signal: AbortSignal) {
-		try {
-			const status = await desktopStore.getStatus(signal);
-			if (signal.aborted) return;
-			if (status.phase !== 'idle' || status.running) {
-				applyIncomingStatus(status);
-				if (status.running || isUpdateActivePhase(status.phase)) {
-					attachEvents();
-				}
-			} else if (!isApplying) {
-				updateStatus = null;
-				prevPhase = null;
-			}
-		} catch {
-			// Ignore status probe errors if the updater endpoint is unavailable.
-		}
-	}
-
 	async function refreshVersionsAfterCliUpgrade() {
 		await fetchBinaryVersion();
 		if (!desktopApp || !open) return;
@@ -298,7 +199,7 @@
 		}
 		try {
 			const refreshed = await desktopStore.checkUpdate();
-			updateCheck = refreshed;
+			desktopUpdateStore.setCheckResult(refreshed);
 			const cliNeeds =
 				refreshed.localCli.installed &&
 				(refreshed.localCli.updateAvailable || refreshed.localCli.webuiUpdateAvailable);
@@ -317,15 +218,12 @@
 
 		checkingUpdates = true;
 		checkError = null;
-		if (updateStatus && !updateStatus.running && !isUpdateActivePhase(updateStatus.phase)) {
-			updateStatus = null;
-			prevPhase = null;
-		}
+		desktopUpdateStore.clearTerminalStatus();
 
 		try {
 			const result = await desktopStore.checkUpdate(signal);
 			if (checkAbort !== controller || signal.aborted) return;
-			updateCheck = result;
+			desktopUpdateStore.setCheckResult(result);
 			const cliNeeds =
 				result.localCli.installed &&
 				(result.localCli.updateAvailable || result.localCli.webuiUpdateAvailable);
@@ -344,37 +242,18 @@
 		if (!desktopApp || isApplying) return;
 		if (!willUpdateDesktop && !willUpgradeCli) return;
 
-		startingApply = true;
 		checkError = null;
 		logsTouchedByUser = false;
+		await desktopUpdateStore.startApply({
+			updateDesktop: willUpdateDesktop,
+			upgradeLocalCli: willUpgradeCli
+		});
+	}
 
-		try {
-			const status = await desktopStore.applyUpdate({
-				updateDesktop: willUpdateDesktop,
-				upgradeLocalCli: willUpgradeCli
-			});
-			applyIncomingStatus(status);
-			if (status.running || isUpdateActivePhase(status.phase)) {
-				attachEvents();
-			}
-		} catch (err) {
-			const message =
-				err instanceof Error && err.message ? err.message : t('myaaw.about.update_error_title');
-			updateStatus = {
-				running: false,
-				phase: 'error',
-				message: '',
-				error: message,
-				bytesDownloaded: 0,
-				bytesTotal: 0,
-				logs: [],
-				cliUpgraded: false,
-				desktopUpdated: false
-			};
-			prevPhase = 'error';
-		} finally {
-			startingApply = false;
-		}
+	async function handleRestartToUpdate() {
+		if (!desktopApp || isApplying || !isReadyToRestart) return;
+		checkError = null;
+		await desktopUpdateStore.restartToUpdate();
 	}
 
 	async function handleOpenExternal(event: MouseEvent, href: string | undefined) {
@@ -411,8 +290,17 @@
 
 			if (desktopApp) {
 				void (async () => {
-					await Promise.all([fetchDesktopMetadata(controller), syncUpdateStatus(signal)]);
-					if (loadAbort === controller && !signal.aborted && autoCheck && !isApplying) {
+					await Promise.all([
+						fetchDesktopMetadata(controller),
+						desktopUpdateStore.syncStatus(signal)
+					]);
+					if (
+						loadAbort === controller &&
+						!signal.aborted &&
+						autoCheck &&
+						!desktopUpdateStore.isApplying &&
+						!desktopUpdateStore.isReadyToRestart
+					) {
 						void handleCheckUpdates();
 					}
 				})();
@@ -425,7 +313,29 @@
 			checkAbort = null;
 			desktopInfoLoading = false;
 			checkingUpdates = false;
-			detachEvents();
+		}
+	});
+
+	// Auto-expand logs when entering CLI upgrade or error phase unless user toggled them.
+	$effect(() => {
+		if (
+			!logsTouchedByUser &&
+			updateStatus &&
+			updateStatus.logs.length > 0 &&
+			(updateStatus.phase === 'upgrading_cli' || updateStatus.phase === 'error')
+		) {
+			logsExpanded = true;
+		}
+	});
+
+	// Refresh displayed versions when a CLI-only upgrade finishes while dialog is open.
+	$effect(() => {
+		const rev = desktopUpdateStore.cliUpgradeRevision;
+		if (rev !== prevCliUpgradeRevision) {
+			prevCliUpgradeRevision = rev;
+			if (open) {
+				void refreshVersionsAfterCliUpgrade();
+			}
 		}
 	});
 
@@ -433,7 +343,7 @@
 	// (e.g. clicking "Check for Updates..." from the native menu while About is open),
 	// immediately trigger a fresh check.
 	$effect(() => {
-		if (open && desktopApp && autoCheck && !prevAutoCheck && !isApplying) {
+		if (open && desktopApp && autoCheck && !prevAutoCheck && !isApplying && !isReadyToRestart) {
 			void handleCheckUpdates();
 		}
 		prevAutoCheck = autoCheck;
@@ -450,22 +360,12 @@
 	onDestroy(() => {
 		loadAbort?.abort();
 		checkAbort?.abort();
-		detachEvents();
 		window.clearTimeout(copiedTimer);
 	});
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content
-		class={desktopApp ? 'sm:max-w-md max-h-[85vh] overflow-y-auto' : undefined}
-		showCloseButton={!isApplying}
-		onInteractOutside={(event) => {
-			if (isApplying) event.preventDefault();
-		}}
-		onEscapeKeydown={(event) => {
-			if (isApplying) event.preventDefault();
-		}}
-	>
+	<Dialog.Content class={desktopApp ? 'sm:max-w-md max-h-[85vh] overflow-y-auto' : undefined}>
 		<Dialog.Header>
 			<Dialog.Title>{t('myaaw.about.title')}</Dialog.Title>
 			<Dialog.Description>
@@ -585,6 +485,33 @@
 									{updateStatus.error || updateStatus.message}
 								</Alert.Description>
 							</Alert.Root>
+						{:else if updateStatus.phase === 'ready_to_restart'}
+							<div class="space-y-2.5">
+								<div class="flex items-start gap-2 text-emerald-700 dark:text-emerald-400">
+									<CheckCircle2 class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+									<div class="min-w-0 space-y-0.5">
+										<p class="text-xs font-medium">
+											{t('myaaw.about.phase_ready_to_restart')}
+											{#if desktopUpdateStore.targetVersion}
+												<span class="ml-1 font-mono text-[11px] opacity-90">
+													{desktopUpdateStore.targetVersion}
+												</span>
+											{/if}
+										</p>
+										<p class="text-xs text-muted-foreground">
+											{t('myaaw.about.ready_to_restart_desc')}
+										</p>
+									</div>
+								</div>
+								<Button
+									size="sm"
+									disabled={isApplying}
+									onclick={() => void handleRestartToUpdate()}
+								>
+									<RotateCw class="size-3.5" aria-hidden="true" />
+									{t('myaaw.about.restart_to_update')}
+								</Button>
+							</div>
 						{:else if updateStatus.phase === 'done'}
 							<div class="flex items-start gap-2 text-emerald-700 dark:text-emerald-400">
 								<CheckCircle2 class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -606,7 +533,7 @@
 								/>
 								<div class="min-w-0 flex-1 space-y-0.5">
 									<p class="text-xs font-medium text-foreground">
-										{phaseLabel(updateStatus.phase)}
+										{desktopUpdatePhaseLabel(updateStatus.phase)}
 									</p>
 									{#if updateStatus.phase === 'restarting'}
 										<p class="text-xs text-muted-foreground">
@@ -677,7 +604,7 @@
 							</div>
 						{/if}
 
-						{#if isApplying}
+						{#if isApplying && updateStatus.phase !== 'restarting'}
 							<p class="text-[11px] text-muted-foreground">
 								{t('myaaw.about.applying_close_hint')}
 							</p>
@@ -685,7 +612,7 @@
 					</div>
 				{/if}
 
-				{#if updateCheck && !isApplying}
+				{#if updateCheck && !isApplying && !isReadyToRestart}
 					{#if !anyUpdateAvailable}
 						<div
 							class="flex items-start justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5"

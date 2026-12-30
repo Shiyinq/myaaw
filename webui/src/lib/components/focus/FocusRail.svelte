@@ -4,6 +4,7 @@
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
 	import { agentSelection } from '$lib/stores';
 	import AccountMenu from '$lib/components/app/AccountMenu.svelte';
+	import DesktopUpdateRail from '$lib/components/app/DesktopUpdateRail.svelte';
 	import FocusMoreMenu from '$lib/components/focus/FocusMoreMenu.svelte';
 	import { useTranslation } from '$lib/i18n/useTranslation';
 
@@ -94,5 +95,6 @@
 	</nav>
 
 	<div class="flex-1"></div>
+	<DesktopUpdateRail size="md" />
 	<AccountMenu compact align="start" />
 </aside>

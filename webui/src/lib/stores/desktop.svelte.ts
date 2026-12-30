@@ -7,6 +7,7 @@ import {
 	getDesktopUpdateStatus,
 	isUpdateActivePhase,
 	isVersionOlder,
+	restartDesktopToUpdate,
 	subscribeDesktopUpdateEvents,
 	type DesktopInfo,
 	type DesktopLocalCliStatus,
@@ -38,6 +39,7 @@ export const desktopStore = {
 	checkUpdate: (signal?: AbortSignal) => checkDesktopUpdate(signal),
 	applyUpdate: (payload: DesktopUpdateApplyRequest, signal?: AbortSignal) =>
 		applyDesktopUpdate(payload, signal),
+	restartToUpdate: (signal?: AbortSignal) => restartDesktopToUpdate(signal),
 	getStatus: (signal?: AbortSignal) => getDesktopUpdateStatus(signal),
 	subscribeEvents: (options: DesktopUpdateSubscriptionOptions) =>
 		subscribeDesktopUpdateEvents(options)

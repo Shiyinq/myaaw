@@ -74,6 +74,7 @@
 	import MobileTabBar from '$lib/components/app/MobileTabBar.svelte';
 	import MobileMoreSheet from '$lib/components/app/MobileMoreSheet.svelte';
 	import SidebarAccount from '$lib/components/app/SidebarAccount.svelte';
+	import DesktopUpdateSidebarCard from '$lib/components/app/DesktopUpdateSidebarCard.svelte';
 	import SidebarToggleIcon from '$lib/components/app/SidebarToggleIcon.svelte';
 	import MiniRail from '$lib/components/app/MiniRail.svelte';
 	import Myaaw from '$lib/components/common/Myaaw.svelte';
@@ -1419,6 +1420,9 @@
 							groups={nav}
 							onClose={() => (drawerOpen = false)}
 						/>
+					{/if}
+					{#if !showAppNavRail}
+						<DesktopUpdateSidebarCard compact={compactSidebar} />
 					{/if}
 					<!-- Without the app rail (always the case in focus mode), Cockpit and
 				     Bots utility pages replace the account footer with their return button. -->

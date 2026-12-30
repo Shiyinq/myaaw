@@ -54,7 +54,7 @@ func platformSelfUpdateCapability() (bool, string) {
 	return true, ""
 }
 
-func (u *desktopUpdater) installDesktopUpdate(ctx context.Context, debPath, _ string) error {
+func (u *desktopUpdater) installDesktopUpdate(ctx context.Context, debPath, _ string, relaunch bool) error {
 	defer os.Remove(debPath)
 
 	pkexecPath, err := exec.LookPath("pkexec")
@@ -102,6 +102,10 @@ func (u *desktopUpdater) installDesktopUpdate(ctx context.Context, debPath, _ st
 
 	if waitErr != nil {
 		return fmt.Errorf("package installation failed: %w", waitErr)
+	}
+
+	if !relaunch {
+		return nil
 	}
 
 	u.appendLog("Scheduling application relaunch...")

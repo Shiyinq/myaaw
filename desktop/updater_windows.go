@@ -26,13 +26,14 @@ $pidToWait = [int]$env:MYAAW_UPD_PID
 $setup = $env:MYAAW_UPD_SETUP
 $installDir = $env:MYAAW_UPD_DIR
 $exe = $env:MYAAW_UPD_EXE
+$relaunch = $env:MYAAW_UPD_RELAUNCH
 try {
 	for ($i = 0; $i -lt 300; $i++) {
 		if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }
 		Start-Sleep -Milliseconds 100
 	}
 	$p = Start-Process -FilePath $setup -ArgumentList "/S /D=$installDir" -Wait -PassThru
-	if ($p -and $p.ExitCode -eq 0 -and (Test-Path -LiteralPath $exe)) {
+	if ($relaunch -eq "1" -and $p -and $p.ExitCode -eq 0 -and (Test-Path -LiteralPath $exe)) {
 		Start-Process -FilePath $exe
 	}
 } finally {
@@ -98,7 +99,7 @@ func platformSelfUpdateCapability() (bool, string) {
 	return true, ""
 }
 
-func (u *desktopUpdater) installDesktopUpdate(_ context.Context, downloadedPath, _ string) error {
+func (u *desktopUpdater) installDesktopUpdate(_ context.Context, downloadedPath, _ string, relaunch bool) error {
 	exePath, err := os.Executable()
 	if err != nil || exePath == "" {
 		return errors.New("unable to determine running executable path")
@@ -108,15 +109,20 @@ func (u *desktopUpdater) installDesktopUpdate(_ context.Context, downloadedPath,
 	}
 
 	if isWindowsNSISInstall(exePath) {
-		return u.installWindowsNSIS(downloadedPath, exePath)
+		return u.installWindowsNSIS(downloadedPath, exePath, relaunch)
 	}
-	return u.installWindowsPortable(downloadedPath, exePath)
+	return u.installWindowsPortable(downloadedPath, exePath, relaunch)
 }
 
-func (u *desktopUpdater) installWindowsNSIS(setupPath, exePath string) error {
+func (u *desktopUpdater) installWindowsNSIS(setupPath, exePath string, relaunch bool) error {
 	installDir := filepath.Dir(exePath)
 	if strings.ContainsAny(installDir, "\r\n\x00\"") {
 		return errors.New("install directory contains unsupported characters")
+	}
+
+	relaunchVal := "0"
+	if relaunch {
+		relaunchVal = "1"
 	}
 
 	u.appendLog("Scheduling silent NSIS installer update...")
@@ -133,6 +139,7 @@ func (u *desktopUpdater) installWindowsNSIS(setupPath, exePath string) error {
 		"MYAAW_UPD_SETUP="+setupPath,
 		"MYAAW_UPD_DIR="+installDir,
 		"MYAAW_UPD_EXE="+exePath,
+		"MYAAW_UPD_RELAUNCH="+relaunchVal,
 	)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
@@ -148,7 +155,7 @@ func (u *desktopUpdater) installWindowsNSIS(setupPath, exePath string) error {
 	return nil
 }
 
-func (u *desktopUpdater) installWindowsPortable(downloadedPath, exePath string) error {
+func (u *desktopUpdater) installWindowsPortable(downloadedPath, exePath string, relaunch bool) error {
 	stagePath := exePath + ".new"
 	oldPath := exePath + ".old"
 
@@ -167,6 +174,10 @@ func (u *desktopUpdater) installWindowsPortable(downloadedPath, exePath string) 
 		_ = os.Rename(oldPath, exePath)
 		_ = os.Remove(stagePath)
 		return fmt.Errorf("failed to move updated executable into place: %w", err)
+	}
+
+	if !relaunch {
+		return nil
 	}
 
 	u.appendLog("Scheduling relaunch...")

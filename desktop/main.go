@@ -99,6 +99,9 @@ func desktopAppIcon(goos, exePath string) []byte {
 
 func main() {
 	cleanupStaleUpdateFiles()
+	if applyPendingUpdateOnStartup(Version) {
+		return
+	}
 
 	ln, err := listenDesktopLoopback()
 	if err != nil {
@@ -120,6 +123,9 @@ func main() {
 	var trayToggleItem atomic.Pointer[application.MenuItem]
 	var trayMenuRef atomic.Pointer[application.Menu]
 	var quitting atomic.Bool
+	var forceQuit atomic.Bool
+	var quitPromptOpen atomic.Bool
+	var pendingAppliedOnQuit atomic.Bool
 
 	syncTrayToggleLabel := func(visible bool) {
 		item := trayToggleItem.Load()
@@ -160,12 +166,63 @@ func main() {
 		Version: Version,
 		Commit:  Commit,
 		QuitFunc: func() {
+			forceQuit.Store(true)
 			quitting.Store(true)
 			if app != nil {
 				app.Quit()
 			}
 		},
 	})
+
+	applyPendingOnce := func() {
+		if !forceQuit.Load() && updater.HasPendingRestart() && pendingAppliedOnQuit.CompareAndSwap(false, true) {
+			updater.ApplyPendingOnQuit()
+		}
+	}
+
+	showQuitDuringUpdateWarning := func() {
+		if app == nil || !quitPromptOpen.CompareAndSwap(false, true) {
+			return
+		}
+		msg := "A Myaaw update is still downloading in the background. Quitting now will cancel the update."
+		if phase := updater.ActivePhase(); phase == "installing" || phase == "upgrading_cli" {
+			msg = "Myaaw is currently installing an update. Quitting now may leave the update incomplete."
+		}
+
+		dlg := app.Dialog.Warning().
+			SetTitle("Update in Progress").
+			SetMessage(msg)
+
+		if w := mainWin.Load(); w != nil && w.IsVisible() {
+			dlg.AttachToWindow(w)
+		}
+
+		keepBtn := dlg.AddButton("Keep Updating").OnClick(func() {
+			quitPromptOpen.Store(false)
+		})
+		dlg.AddButton("Quit Anyway").OnClick(func() {
+			quitPromptOpen.Store(false)
+			updater.Cancel()
+			forceQuit.Store(true)
+			quitting.Store(true)
+			app.Quit()
+		})
+		dlg.SetDefaultButton(keepBtn)
+		dlg.SetCancelButton(keepBtn)
+		dlg.Show()
+	}
+
+	requestUserQuit := func() {
+		if !forceQuit.Load() && updater.IsBusy() {
+			showQuitDuringUpdateWarning()
+			return
+		}
+		applyPendingOnce()
+		quitting.Store(true)
+		if app != nil {
+			app.Quit()
+		}
+	}
 	macChrome := newMacChromeReader(func() unsafe.Pointer {
 		if w := mainWin.Load(); w != nil {
 			return w.NativeWindow()
@@ -216,10 +273,16 @@ func main() {
 			},
 		},
 		ShouldQuit: func() bool {
+			if !forceQuit.Load() && updater.IsBusy() {
+				showQuitDuringUpdateWarning()
+				return false
+			}
+			applyPendingOnce()
 			quitting.Store(true)
 			return true
 		},
 		OnShutdown: func() {
+			applyPendingOnce()
 			quitting.Store(true)
 		},
 		Mac: application.MacOptions{
@@ -257,8 +320,7 @@ func main() {
 		myaawMenu.Add("Quit Myaaw").
 			SetAccelerator("CmdOrCtrl+q").
 			OnClick(func(_ *application.Context) {
-				quitting.Store(true)
-				app.Quit()
+				requestUserQuit()
 			})
 	}
 	fileMenu := appMenu.AddSubmenu("File")
@@ -322,11 +384,16 @@ func main() {
 
 	// On macOS, clicking the red close button hides the window instead of
 	// destroying it so clicking the Dock icon reopens the live session.
-	// Cmd+Q / Tray Quit / system shutdown sets quitting=true so exit proceeds.
+	// On Windows/Linux, closing the window exits the app, so guard active updates.
 	mainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if runtime.GOOS == "darwin" && !quitting.Load() {
 			e.Cancel()
 			hideMainWindow()
+			return
+		}
+		if runtime.GOOS != "darwin" && !quitting.Load() && !forceQuit.Load() && updater.IsBusy() {
+			e.Cancel()
+			showQuitDuringUpdateWarning()
 		}
 	})
 	mainWindow.OnWindowEvent(events.Common.WindowShow, func(_ *application.WindowEvent) {
@@ -364,8 +431,7 @@ func main() {
 	})
 	trayMenu.AddSeparator()
 	trayMenu.Add("Quit").OnClick(func(_ *application.Context) {
-		quitting.Store(true)
-		app.Quit()
+		requestUserQuit()
 	})
 	tray.SetMenu(trayMenu)
 

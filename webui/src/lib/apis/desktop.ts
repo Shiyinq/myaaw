@@ -4,6 +4,7 @@ export type DesktopUpdatePhase =
 	| 'upgrading_cli'
 	| 'downloading'
 	| 'verifying'
+	| 'ready_to_restart'
 	| 'installing'
 	| 'restarting'
 	| 'done'
@@ -62,11 +63,13 @@ export interface DesktopUpdateStatus {
 	logs: string[];
 	cliUpgraded: boolean;
 	desktopUpdated: boolean;
+	pendingVersion?: string;
 }
 
 const DESKTOP_INFO_PATH = '/_desktop/info';
 const DESKTOP_UPDATE_CHECK_PATH = '/_desktop/update/check';
 const DESKTOP_UPDATE_APPLY_PATH = '/_desktop/update/apply';
+const DESKTOP_UPDATE_RESTART_PATH = '/_desktop/update/restart';
 const DESKTOP_UPDATE_STATUS_PATH = '/_desktop/update/status';
 const DESKTOP_UPDATE_EVENTS_PATH = '/_desktop/update/events';
 
@@ -115,7 +118,8 @@ function normalizeStatus(raw: Partial<DesktopUpdateStatus>): DesktopUpdateStatus
 				: null,
 		logs: Array.isArray(raw.logs) ? raw.logs.filter((line) => typeof line === 'string') : [],
 		cliUpgraded: Boolean(raw.cliUpgraded),
-		desktopUpdated: Boolean(raw.desktopUpdated)
+		desktopUpdated: Boolean(raw.desktopUpdated),
+		pendingVersion: typeof raw.pendingVersion === 'string' ? raw.pendingVersion : ''
 	};
 }
 
@@ -173,6 +177,39 @@ export async function applyDesktopUpdate(
 
 	if (!response.ok) {
 		throw new Error(await readErrorMessage(response, 'Failed to start update'));
+	}
+
+	const body = (await response.json()) as Partial<DesktopUpdateStatus>;
+	return normalizeStatus(body);
+}
+
+/**
+ * Triggers installation and relaunch for a verified desktop update waiting in
+ * the `ready_to_restart` state.
+ */
+export async function restartDesktopToUpdate(signal?: AbortSignal): Promise<DesktopUpdateStatus> {
+	const response = await fetch(DESKTOP_UPDATE_RESTART_PATH, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: '{}',
+		cache: 'no-store',
+		signal
+	});
+
+	if (response.status === 409) {
+		try {
+			const body: unknown = await response.json();
+			if (isStatusPayload(body)) {
+				return normalizeStatus(body);
+			}
+		} catch {
+			// Fall back to reading the current status endpoint.
+		}
+		return getDesktopUpdateStatus(signal);
+	}
+
+	if (!response.ok) {
+		throw new Error(await readErrorMessage(response, 'Failed to restart and apply update'));
 	}
 
 	const body = (await response.json()) as Partial<DesktopUpdateStatus>;

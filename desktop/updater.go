@@ -27,11 +27,15 @@ import (
 )
 
 const (
-	desktopInfoPath         = "/_desktop/info"
-	desktopUpdateCheckPath  = "/_desktop/update/check"
-	desktopUpdateApplyPath  = "/_desktop/update/apply"
-	desktopUpdateStatusPath = "/_desktop/update/status"
-	desktopUpdateEventsPath = "/_desktop/update/events"
+	desktopInfoPath          = "/_desktop/info"
+	desktopUpdateCheckPath   = "/_desktop/update/check"
+	desktopUpdateApplyPath   = "/_desktop/update/apply"
+	desktopUpdateRestartPath = "/_desktop/update/restart"
+	desktopUpdateStatusPath  = "/_desktop/update/status"
+	desktopUpdateEventsPath  = "/_desktop/update/events"
+
+	pendingUpdateManifestFile = "pending-update.json"
+	maxPendingStartupAttempts = 1
 
 	updaterUserAgent         = "myaaw-desktop-updater"
 	maxUpdateLogLines        = 500
@@ -121,6 +125,16 @@ type desktopUpdateStatus struct {
 	Logs            []string `json:"logs"`
 	CLIUpgraded     bool     `json:"cliUpgraded"`
 	DesktopUpdated  bool     `json:"desktopUpdated"`
+	PendingVersion  string   `json:"pendingVersion,omitempty"`
+}
+
+type pendingDesktopUpdate struct {
+	TargetVersion string `json:"targetVersion"`
+	FromVersion   string `json:"fromVersion"`
+	AssetName     string `json:"assetName"`
+	SHA256        string `json:"sha256"`
+	StagedAt      string `json:"stagedAt"`
+	Attempts      int    `json:"attempts"`
 }
 
 type updaterReleaseAsset struct {
@@ -149,13 +163,17 @@ type desktopUpdater struct {
 	defaultBinPathFn func() string
 	platformCapFn    func() (bool, string)
 	assetNameFn      func() string
-	installDesktopFn func(ctx context.Context, assetPath, assetName string) error
+	pendingDirFn     func() (string, error)
+	installDesktopFn func(ctx context.Context, assetPath, assetName string, relaunch bool) error
 	runCLICheckFn    func(ctx context.Context, cliPath string) (string, error)
 	runCLIUpgradeFn  func(ctx context.Context, cliPath string, logLine func(string)) error
 	restartDelay     time.Duration
+	deferApplyOnQuit bool
 
 	mu        sync.Mutex
 	status    desktopUpdateStatus
+	pending   *pendingDesktopUpdate
+	jobCancel context.CancelFunc
 	clients   map[chan desktopUpdateStatus]struct{}
 	closed    bool
 	lastEmit  time.Time
@@ -187,7 +205,9 @@ func newDesktopUpdater(opts desktopUpdaterOptions) *desktopUpdater {
 		defaultBinPathFn: webuiserver.DefaultBinaryPath,
 		platformCapFn:    platformSelfUpdateCapability,
 		assetNameFn:      platformDesktopAssetName,
+		pendingDirFn:     defaultPendingUpdateDir,
 		restartDelay:     defaultRestartFlushDelay,
+		deferApplyOnQuit: runtime.GOOS == "linux",
 		status: desktopUpdateStatus{
 			Phase: "idle",
 			Logs:  []string{},
@@ -198,6 +218,39 @@ func newDesktopUpdater(opts desktopUpdaterOptions) *desktopUpdater {
 	return u
 }
 
+// IsBusy reports whether an update job is actively downloading, upgrading, or
+// installing (excluding the terminal restarting handoff).
+func (u *desktopUpdater) IsBusy() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.status.Running && u.status.Phase != "restarting"
+}
+
+// ActivePhase returns the updater's current phase string.
+func (u *desktopUpdater) ActivePhase() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.status.Phase
+}
+
+// HasPendingRestart reports whether a verified desktop update is staged and
+// waiting for the user to restart or quit the application.
+func (u *desktopUpdater) HasPendingRestart() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return !u.status.Running && u.status.Phase == "ready_to_restart" && u.pending != nil
+}
+
+// Cancel aborts any active update download or job so the app can quit cleanly.
+func (u *desktopUpdater) Cancel() {
+	u.mu.Lock()
+	cancel := u.jobCancel
+	u.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 // Close terminates all active SSE status streams.
 func (u *desktopUpdater) Close() {
 	u.mu.Lock()
@@ -206,6 +259,10 @@ func (u *desktopUpdater) Close() {
 		return
 	}
 	u.closed = true
+	if u.jobCancel != nil {
+		u.jobCancel()
+		u.jobCancel = nil
+	}
 	for ch := range u.clients {
 		close(ch)
 		delete(u.clients, ch)
@@ -398,6 +455,13 @@ func withDesktopUpdater(next http.Handler, localOrigin string, u *desktopUpdater
 				return
 			}
 			u.handleApply(w, r, localOrigin)
+		case desktopUpdateRestartPath:
+			w.Header().Set("Cache-Control", "no-store")
+			if u == nil {
+				http.Error(w, "updater unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			u.handleRestart(w, r, localOrigin)
 		case desktopUpdateStatusPath:
 			w.Header().Set("Cache-Control", "no-store")
 			if u == nil {
@@ -550,13 +614,18 @@ func (u *desktopUpdater) handleApply(w http.ResponseWriter, r *http.Request, loc
 		return
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+
 	u.mu.Lock()
 	if u.status.Running {
 		current := cloneStatus(u.status)
 		u.mu.Unlock()
+		cancel()
 		writeUpdaterJSON(w, http.StatusConflict, current)
 		return
 	}
+	u.pending = nil
+	u.jobCancel = cancel
 	u.status = desktopUpdateStatus{
 		Running: true,
 		Phase:   "checking",
@@ -569,7 +638,67 @@ func (u *desktopUpdater) handleApply(w http.ResponseWriter, r *http.Request, loc
 	initial := cloneStatus(u.status)
 	u.mu.Unlock()
 
-	go u.runApplyJob(req)
+	go u.runApplyJob(ctx, cancel, req)
+
+	writeUpdaterJSON(w, http.StatusAccepted, initial)
+}
+
+func (u *desktopUpdater) handleRestart(w http.ResponseWriter, r *http.Request, localOrigin string) {
+	if code, msg := validateUpdaterRequest(r, localOrigin, true); code != 0 {
+		http.Error(w, msg, code)
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	u.mu.Lock()
+	if u.status.Running {
+		current := cloneStatus(u.status)
+		u.mu.Unlock()
+		cancel()
+		writeUpdaterJSON(w, http.StatusConflict, current)
+		return
+	}
+
+	var pending *pendingDesktopUpdate
+	if u.pending != nil {
+		cp := *u.pending
+		pending = &cp
+	}
+	u.mu.Unlock()
+
+	if pending == nil {
+		if dir, err := u.pendingDir(); err == nil {
+			if loaded, err := loadPendingUpdate(dir); err == nil {
+				pending = loaded
+			}
+		}
+	}
+	if pending == nil {
+		cancel()
+		writeUpdaterJSONError(w, http.StatusBadRequest, "no pending update ready to install")
+		return
+	}
+
+	u.mu.Lock()
+	if u.status.Running {
+		current := cloneStatus(u.status)
+		u.mu.Unlock()
+		cancel()
+		writeUpdaterJSON(w, http.StatusConflict, current)
+		return
+	}
+	u.jobCancel = cancel
+	u.status.Running = true
+	u.status.Phase = "installing"
+	u.status.Message = fmt.Sprintf("Installing %s...", pending.AssetName)
+	u.status.Error = ""
+	u.status.PendingVersion = pending.TargetVersion
+	u.broadcastLocked()
+	initial := cloneStatus(u.status)
+	u.mu.Unlock()
+
+	go u.runRestartInstallJob(ctx, cancel, *pending)
 
 	writeUpdaterJSON(w, http.StatusAccepted, initial)
 }
@@ -637,8 +766,187 @@ func writeStatusSSE(w http.ResponseWriter, flusher http.Flusher, snap desktopUpd
 	return true
 }
 
-func (u *desktopUpdater) runApplyJob(req desktopUpdateApplyRequest) {
-	ctx := context.Background()
+func (u *desktopUpdater) clearJobCancel(cancel context.CancelFunc) {
+	cancel()
+	u.mu.Lock()
+	u.jobCancel = nil
+	u.mu.Unlock()
+}
+
+func (u *desktopUpdater) pendingDir() (string, error) {
+	if u.pendingDirFn != nil {
+		return u.pendingDirFn()
+	}
+	return defaultPendingUpdateDir()
+}
+
+func defaultPendingUpdateDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil || strings.TrimSpace(base) == "" {
+		base = os.TempDir()
+	}
+	return filepath.Join(base, "myaaw-desktop", "pending-update"), nil
+}
+
+func isSafePendingAssetName(name string) bool {
+	if name == "" || name == "." || name == ".." || name == pendingUpdateManifestFile {
+		return false
+	}
+	if strings.ContainsAny(name, `/\`) || filepath.Base(name) != name {
+		return false
+	}
+	return strings.HasPrefix(name, "Myaaw-")
+}
+
+func isValidSHA256Hex(digest string) bool {
+	if len(digest) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(digest)
+	return err == nil
+}
+
+func computeFileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func savePendingUpdate(dir string, p pendingDesktopUpdate) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".pending-manifest-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	manifestPath := filepath.Join(dir, pendingUpdateManifestFile)
+	if err := os.Rename(tmpPath, manifestPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+func loadPendingUpdate(dir string) (*pendingDesktopUpdate, error) {
+	manifestPath := filepath.Join(dir, pendingUpdateManifestFile)
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		return nil, err
+	}
+	var p pendingDesktopUpdate
+	if err := json.Unmarshal(data, &p); err != nil {
+		return nil, err
+	}
+	if !isSafePendingAssetName(p.AssetName) || !isValidSHA256Hex(strings.ToLower(strings.TrimSpace(p.SHA256))) {
+		return nil, errors.New("invalid pending update manifest")
+	}
+	p.SHA256 = strings.ToLower(strings.TrimSpace(p.SHA256))
+	return &p, nil
+}
+
+func clearPendingUpdate(dir string) {
+	if dir == "" {
+		return
+	}
+	_ = os.RemoveAll(dir)
+}
+
+func removePendingManifest(dir string) {
+	if dir == "" {
+		return
+	}
+	_ = os.Remove(filepath.Join(dir, pendingUpdateManifestFile))
+}
+
+func moveFileIntoPendingDir(dir, srcPath, assetName string) (string, error) {
+	if !isSafePendingAssetName(assetName) {
+		return "", fmt.Errorf("invalid desktop update asset name %q", assetName)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("failed to create pending update directory: %w", err)
+	}
+	// Remove any older staged assets or manifests before placing the new asset.
+	if entries, err := os.ReadDir(dir); err == nil {
+		srcBase := filepath.Base(srcPath)
+		for _, entry := range entries {
+			if entry.Name() == srcBase {
+				continue
+			}
+			_ = os.RemoveAll(filepath.Join(dir, entry.Name()))
+		}
+	}
+	dstPath := filepath.Join(dir, assetName)
+	if err := os.Rename(srcPath, dstPath); err == nil {
+		return dstPath, nil
+	}
+	// Fallback for cross-device moves.
+	in, err := os.Open(srcPath)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dstPath)
+		return "", err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dstPath)
+		return "", err
+	}
+	_ = os.Remove(srcPath)
+	return dstPath, nil
+}
+
+func (u *desktopUpdater) verifyPendingAsset(dir string, pending pendingDesktopUpdate) (string, error) {
+	if !isSafePendingAssetName(pending.AssetName) {
+		return "", fmt.Errorf("invalid pending asset name %q", pending.AssetName)
+	}
+	expectedSHA := strings.ToLower(strings.TrimSpace(pending.SHA256))
+	if !isValidSHA256Hex(expectedSHA) {
+		return "", errors.New("invalid pending update SHA-256 digest")
+	}
+	assetPath := filepath.Join(dir, pending.AssetName)
+	actualSHA, err := computeFileSHA256(assetPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to read staged update asset: %w", err)
+	}
+	if subtle.ConstantTimeCompare([]byte(actualSHA), []byte(expectedSHA)) != 1 {
+		return "", fmt.Errorf("SHA-256 checksum mismatch for %s", pending.AssetName)
+	}
+	return assetPath, nil
+}
+
+func (u *desktopUpdater) runApplyJob(ctx context.Context, cancel context.CancelFunc, req desktopUpdateApplyRequest) {
+	defer u.clearJobCancel(cancel)
 
 	// Validate desktop self-update capability upfront before touching anything if
 	// a desktop update was requested.
@@ -683,7 +991,9 @@ func (u *desktopUpdater) runApplyJob(req desktopUpdateApplyRequest) {
 		return
 	}
 
-	// Step 2: Fetch latest release, verify SHA256SUMS, download & verify asset.
+	// Step 2: Fetch latest release, verify SHA256SUMS, download & verify asset,
+	// then stage it in the persistent pending-update cache for manual restart
+	// (or automatic application on quit / next launch).
 	u.updateStatus(func(s *desktopUpdateStatus) {
 		s.Phase = "checking"
 		s.Message = "Fetching latest release metadata..."
@@ -714,6 +1024,10 @@ func (u *desktopUpdater) runApplyJob(req desktopUpdateApplyRequest) {
 		return
 	}
 	assetName := desktopAsset.Name
+	if !isSafePendingAssetName(assetName) {
+		u.failJob(fmt.Errorf("unexpected desktop release asset name %q", assetName))
+		return
+	}
 	if sumsAsset == nil {
 		u.failJob(fmt.Errorf("release %s is missing required SHA256SUMS file", rel.TagName))
 		return
@@ -761,16 +1075,85 @@ func (u *desktopUpdater) runApplyJob(req desktopUpdateApplyRequest) {
 	}
 	u.appendLog(fmt.Sprintf("Verified SHA-256 checksum for %s.", assetName))
 
-	u.updateStatus(func(s *desktopUpdateStatus) {
-		s.Phase = "installing"
-		s.Message = fmt.Sprintf("Installing %s...", assetName)
-	})
-
-	if err := u.installDesktopFn(ctx, downloadedPath, assetName); err != nil {
+	pendingDir, err := u.pendingDir()
+	if err != nil {
 		_ = os.Remove(downloadedPath)
+		u.failJob(fmt.Errorf("failed to resolve pending update directory: %w", err))
+		return
+	}
+
+	stagedPath, err := moveFileIntoPendingDir(pendingDir, downloadedPath, assetName)
+	if err != nil {
+		_ = os.Remove(downloadedPath)
+		u.failJob(fmt.Errorf("failed to stage downloaded update: %w", err))
+		return
+	}
+
+	pending := pendingDesktopUpdate{
+		TargetVersion: rel.TagName,
+		FromVersion:   u.version,
+		AssetName:     assetName,
+		SHA256:        expectedSHA,
+		StagedAt:      time.Now().UTC().Format(time.RFC3339),
+		Attempts:      0,
+	}
+	if err := savePendingUpdate(pendingDir, pending); err != nil {
+		_ = os.Remove(stagedPath)
+		u.failJob(fmt.Errorf("failed to record pending update manifest: %w", err))
+		return
+	}
+
+	u.appendLog(fmt.Sprintf("Myaaw %s downloaded and verified. Click Restart to Update when ready.", rel.TagName))
+	u.mu.Lock()
+	pendingCopy := pending
+	u.pending = &pendingCopy
+	u.status.Running = false
+	u.status.Phase = "ready_to_restart"
+	u.status.PendingVersion = rel.TagName
+	u.status.Message = fmt.Sprintf("Myaaw %s is ready to install.", rel.TagName)
+	u.status.Error = ""
+	u.broadcastLocked()
+	u.mu.Unlock()
+}
+
+func (u *desktopUpdater) runRestartInstallJob(ctx context.Context, cancel context.CancelFunc, pending pendingDesktopUpdate) {
+	defer u.clearJobCancel(cancel)
+
+	if canUpdate, reason := u.platformCapFn(); !canUpdate {
+		if reason == "" {
+			reason = "In-app desktop update is not supported in this installation."
+		}
+		u.failJob(errors.New(reason))
+		return
+	}
+
+	pendingDir, err := u.pendingDir()
+	if err != nil {
+		u.failJob(fmt.Errorf("failed to resolve pending update directory: %w", err))
+		return
+	}
+
+	assetPath, err := u.verifyPendingAsset(pendingDir, pending)
+	if err != nil {
+		clearPendingUpdate(pendingDir)
+		u.mu.Lock()
+		u.pending = nil
+		u.mu.Unlock()
 		u.failJob(err)
 		return
 	}
+
+	if err := u.installDesktopFn(ctx, assetPath, pending.AssetName, true); err != nil {
+		u.failJob(err)
+		return
+	}
+
+	// Remove the manifest now that the swap/relaunch helper is scheduled so the
+	// newly launched version does not re-trigger startup recovery.
+	removePendingManifest(pendingDir)
+	u.mu.Lock()
+	u.pending = nil
+	u.mu.Unlock()
 
 	u.updateStatus(func(s *desktopUpdateStatus) {
 		s.DesktopUpdated = true
@@ -784,6 +1167,113 @@ func (u *desktopUpdater) runApplyJob(req desktopUpdateApplyRequest) {
 	if u.quitFunc != nil {
 		u.quitFunc()
 	}
+}
+
+// ApplyPendingOnQuit installs a verified pending update without relaunching
+// when the user quits the app normally while in ready_to_restart state.
+// On Linux (where pkexec prompts interactively), it returns false and leaves
+// pending-update.json on disk so the next startup applies it cleanly.
+func (u *desktopUpdater) ApplyPendingOnQuit() bool {
+	u.mu.Lock()
+	if u.status.Running || u.status.Phase != "ready_to_restart" || u.pending == nil {
+		u.mu.Unlock()
+		return false
+	}
+	pending := *u.pending
+	deferOnQuit := u.deferApplyOnQuit
+	u.mu.Unlock()
+
+	if deferOnQuit {
+		return false
+	}
+
+	if canUpdate, _ := u.platformCapFn(); !canUpdate {
+		return false
+	}
+
+	pendingDir, err := u.pendingDir()
+	if err != nil {
+		return false
+	}
+	assetPath, err := u.verifyPendingAsset(pendingDir, pending)
+	if err != nil {
+		clearPendingUpdate(pendingDir)
+		u.mu.Lock()
+		u.pending = nil
+		u.mu.Unlock()
+		return false
+	}
+
+	if err := u.installDesktopFn(context.Background(), assetPath, pending.AssetName, false); err != nil {
+		// Leave pending-update.json intact so next startup can still apply it.
+		return false
+	}
+
+	removePendingManifest(pendingDir)
+	u.mu.Lock()
+	u.pending = nil
+	u.mu.Unlock()
+	return true
+}
+
+// applyPendingUpdateOnStartup checks for a verified update left on disk from
+// a previous session (e.g. after a force-quit or Linux deferred quit), installs
+// it with relaunch=true, and returns true when the caller should exit immediately
+// so the newly installed version can take over.
+func applyPendingUpdateOnStartup(currentVersion string) bool {
+	u := newDesktopUpdater(desktopUpdaterOptions{Version: currentVersion})
+	return u.applyPendingOnStartup()
+}
+
+func (u *desktopUpdater) applyPendingOnStartup() bool {
+	pendingDir, err := u.pendingDir()
+	if err != nil {
+		return false
+	}
+
+	manifestPath := filepath.Join(pendingDir, pendingUpdateManifestFile)
+	if _, err := os.Stat(manifestPath); err != nil {
+		return false
+	}
+
+	pending, err := loadPendingUpdate(pendingDir)
+	if err != nil {
+		clearPendingUpdate(pendingDir)
+		return false
+	}
+
+	// Already updated (or dev build) or exceeded anti-loop retry budget.
+	if !isNewerVersion(u.version, pending.TargetVersion) || pending.Attempts >= maxPendingStartupAttempts {
+		clearPendingUpdate(pendingDir)
+		return false
+	}
+
+	assetPath, err := u.verifyPendingAsset(pendingDir, *pending)
+	if err != nil {
+		clearPendingUpdate(pendingDir)
+		return false
+	}
+
+	if canUpdate, _ := u.platformCapFn(); !canUpdate {
+		clearPendingUpdate(pendingDir)
+		return false
+	}
+
+	// Persist attempt increment before running the installer to guarantee we
+	// never get stuck in a startup update loop if installation fails or crashes.
+	pending.Attempts++
+	if err := savePendingUpdate(pendingDir, *pending); err != nil {
+		clearPendingUpdate(pendingDir)
+		return false
+	}
+
+	if err := u.installDesktopFn(context.Background(), assetPath, pending.AssetName, true); err != nil {
+		clearPendingUpdate(pendingDir)
+		return false
+	}
+
+	removePendingManifest(pendingDir)
+	return true
 }
 
 func (u *desktopUpdater) detectLocalCLI() (string, bool) {
