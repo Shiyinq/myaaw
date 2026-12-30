@@ -30,18 +30,21 @@
 
 	const desktopApp = $derived(Boolean(page.data.desktop) || isDesktopApp());
 	const status = $derived(desktopUpdateStore.status);
+	const checkResult = $derived(desktopUpdateStore.checkResult);
 	const isApplying = $derived(desktopUpdateStore.isApplying);
 	const isReadyToRestart = $derived(desktopUpdateStore.isReadyToRestart);
+	const isAvailable = $derived(desktopUpdateStore.isAvailableUpdateVisible);
 	const downloadPercent = $derived(desktopUpdateStore.downloadPercent);
 	const targetVersion = $derived(desktopUpdateStore.targetVersion);
 	const visible = $derived(desktopApp && desktopUpdateStore.isVisibleInShell);
 
-	const isError = $derived(status?.phase === 'error');
-	const isDone = $derived(status?.phase === 'done');
+	const isError = $derived(!isAvailable && status?.phase === 'error');
+	const isDone = $derived(!isAvailable && status?.phase === 'done');
 	const isIndeterminate = $derived(isApplying && downloadPercent === null);
 
 	const showProgressBar = $derived(
 		Boolean(
+			!isAvailable &&
 			status &&
 			(status.phase === 'downloading' ||
 				(isApplying && (status.bytesTotal > 0 || downloadPercent !== null)))
@@ -55,7 +58,7 @@
 	});
 
 	const ringDashOffset = $derived.by(() => {
-		if (isError || isReadyToRestart || isDone) return 0;
+		if (isError || isReadyToRestart || isDone || isAvailable) return 0;
 		if (downloadPercent === null) return RING_CIRC * 0.7;
 		const frac = Math.max(0.03, Math.min(1, downloadPercent / 100));
 		return RING_CIRC * (1 - frac);
@@ -63,6 +66,11 @@
 
 	const triggerAriaLabel = $derived.by(() => {
 		const title = t('myaaw.about.indicator_title');
+		if (isAvailable) {
+			return targetVersion
+				? `${title}: ${t('myaaw.about.update_available')} (${targetVersion})`
+				: `${title}: ${t('myaaw.about.update_available')}`;
+		}
 		if (!status) return title;
 		const phase = desktopUpdatePhaseLabel(status.phase);
 		if (downloadPercent !== null && isApplying) {
@@ -179,9 +187,13 @@
 	async function handleRestart() {
 		await desktopUpdateStore.restartToUpdate();
 	}
+
+	async function handleDownload() {
+		await desktopUpdateStore.startAvailableUpdate();
+	}
 </script>
 
-{#if visible && status}
+{#if visible && (status || isAvailable)}
 	<div class="flex flex-col items-center">
 		<button
 			bind:this={triggerEl}
@@ -252,7 +264,7 @@
 							class="{size === 'md' ? 'size-4' : 'size-3.5'} text-emerald-600 dark:text-emerald-400"
 							aria-hidden="true"
 						/>
-					{:else if downloadPercent !== null || status.phase === 'downloading'}
+					{:else if isAvailable || downloadPercent !== null || status?.phase === 'downloading'}
 						<Download
 							class="{size === 'md' ? 'size-4' : 'size-3.5'} text-primary"
 							aria-hidden="true"
@@ -269,6 +281,11 @@
 				<span
 					aria-hidden="true"
 					class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-card"
+				></span>
+			{:else if isAvailable}
+				<span
+					aria-hidden="true"
+					class="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-primary ring-2 ring-card"
 				></span>
 			{/if}
 		</button>
@@ -301,6 +318,8 @@
 							class="size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
 							aria-hidden="true"
 						/>
+					{:else if isAvailable}
+						<Download class="size-4 shrink-0 text-primary" aria-hidden="true" />
 					{:else}
 						<Loader2 class="size-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
 					{/if}
@@ -315,7 +334,7 @@
 						{/if}
 					</div>
 				</div>
-				{#if isDone || isError}
+				{#if isDone || isError || isAvailable}
 					<button
 						type="button"
 						onclick={handleDismiss}
@@ -329,7 +348,22 @@
 			</div>
 
 			<div class="space-y-2.5">
-				{#if isError}
+				{#if isAvailable}
+					<p class="text-xs leading-relaxed text-muted-foreground">
+						{checkResult?.desktopUpdateAvailable
+							? t('myaaw.about.auto_check_available_desc')
+							: t('myaaw.about.cli_update_available')}
+					</p>
+					<Button
+						size="sm"
+						class="w-full"
+						disabled={isApplying}
+						onclick={() => void handleDownload()}
+					>
+						<Download class="size-3.5" aria-hidden="true" />
+						{t('myaaw.about.download_action')}
+					</Button>
+				{:else if isError && status}
 					<p class="text-xs leading-relaxed break-words text-destructive">
 						{status.error || status.message || t('myaaw.about.update_error_title')}
 					</p>
@@ -346,14 +380,14 @@
 						<RotateCw class="size-3.5" aria-hidden="true" />
 						{t('myaaw.about.restart_to_update')}
 					</Button>
-				{:else if isDone}
+				{:else if isDone && status}
 					<p class="text-xs leading-relaxed text-muted-foreground">
 						{status.message ||
 							(status.cliUpgraded && !status.desktopUpdated
 								? t('myaaw.about.update_done_cli')
 								: t('myaaw.about.update_done'))}
 					</p>
-				{:else}
+				{:else if status}
 					<div class="space-y-0.5">
 						<p class="text-xs font-medium text-foreground">
 							{desktopUpdatePhaseLabel(status.phase)}
@@ -399,9 +433,7 @@
 					{/if}
 				{/if}
 
-				<div
-					class="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px]"
-				>
+				<div class="border-t border-border/60 pt-2 text-[11px]">
 					<button
 						type="button"
 						onclick={handleOpenDetails}
@@ -409,15 +441,6 @@
 					>
 						{t('myaaw.about.view_details')}
 					</button>
-					{#if isDone || isError}
-						<button
-							type="button"
-							onclick={handleDismiss}
-							class="text-muted-foreground transition-colors hover:text-foreground"
-						>
-							{t('myaaw.about.dismiss')}
-						</button>
-					{/if}
 				</div>
 			</div>
 		</div>

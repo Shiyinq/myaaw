@@ -1,5 +1,8 @@
+import { untrack } from 'svelte';
 import { browser } from '$app/environment';
+import { isLoopbackApiBase } from '$lib/constants/api';
 import { t } from '$lib/i18n';
+import { apiBase } from '$lib/stores/apiBase.svelte';
 import {
 	desktopStore,
 	isUpdateActivePhase,
@@ -10,20 +13,155 @@ import {
 } from '$lib/stores/desktop.svelte';
 import { toastStore } from '$lib/stores/toast.svelte';
 
+const AUTO_CHECK_STORAGE_KEY = 'myaaw_desktop_auto_check_updates';
+const NOTIFIED_VERSION_STORAGE_KEY = 'myaaw_desktop_notified_update_version';
+const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const STARTUP_CHECK_DELAY_MS = 4000;
+
+function loadAutoCheckEnabled(): boolean {
+	if (!browser) return false;
+	try {
+		return localStorage.getItem(AUTO_CHECK_STORAGE_KEY) === 'true';
+	} catch {
+		return false;
+	}
+}
+
+function readNotifiedVersion(): string {
+	if (!browser) return '';
+	try {
+		return localStorage.getItem(NOTIFIED_VERSION_STORAGE_KEY) ?? '';
+	} catch {
+		return '';
+	}
+}
+
+function writeNotifiedVersion(version: string) {
+	if (!browser || !version) return;
+	try {
+		localStorage.setItem(NOTIFIED_VERSION_STORAGE_KEY, version);
+	} catch {
+		// Ignore storage quota errors.
+	}
+}
+
+function checkHasAnyUpdate(result: DesktopUpdateCheck | null): boolean {
+	if (!result) return false;
+	const cliNeeds =
+		result.localCli.installed &&
+		(result.localCli.updateAvailable || result.localCli.webuiUpdateAvailable);
+	return Boolean(result.desktopUpdateAvailable || cliNeeds);
+}
+
 let status = $state<DesktopUpdateStatus | null>(null);
 let checkResult = $state<DesktopUpdateCheck | null>(null);
 let startingApply = $state(false);
 let restarting = $state(false);
+let autoChecking = $state(false);
+let autoCheckEnabled = $state<boolean>(loadAutoCheckEnabled());
 let dismissedTerminal = $state(false);
+let dismissedAvailableKey = $state('');
 let cliUpgradeRevision = $state(0);
 
 let stopEvents: (() => void) | null = null;
 let prevPhase: DesktopUpdatePhase | null = null;
 let hydrated = false;
+let startupTimer: number | undefined;
+let intervalTimer: number | undefined;
+let autoCheckAbort: AbortController | null = null;
 
 function detachEvents() {
 	stopEvents?.();
 	stopEvents = null;
+}
+
+function stopAutoCheckTimers() {
+	if (startupTimer !== undefined) {
+		window.clearTimeout(startupTimer);
+		startupTimer = undefined;
+	}
+	if (intervalTimer !== undefined) {
+		window.clearInterval(intervalTimer);
+		intervalTimer = undefined;
+	}
+	autoCheckAbort?.abort();
+	autoCheckAbort = null;
+}
+
+function startAutoCheckTimers(runStartupCheck: boolean) {
+	if (!browser || !hydrated || !autoCheckEnabled) return;
+	stopAutoCheckTimers();
+	if (runStartupCheck) {
+		startupTimer = window.setTimeout(() => {
+			startupTimer = undefined;
+			void runAutoCheck();
+		}, STARTUP_CHECK_DELAY_MS);
+	}
+	intervalTimer = window.setInterval(() => {
+		void runAutoCheck();
+	}, AUTO_CHECK_INTERVAL_MS);
+}
+
+async function runAutoCheck(): Promise<void> {
+	if (!browser || !autoCheckEnabled || autoChecking) return;
+	if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+	if (startingApply || restarting) return;
+	if (
+		status &&
+		(status.running || isUpdateActivePhase(status.phase) || status.phase === 'ready_to_restart')
+	) {
+		return;
+	}
+
+	autoCheckAbort?.abort();
+	const controller = new AbortController();
+	autoCheckAbort = controller;
+	autoChecking = true;
+
+	try {
+		const result = await desktopStore.checkUpdate(controller.signal);
+		if (autoCheckAbort !== controller || controller.signal.aborted) return;
+		checkResult = result;
+
+		if (checkHasAnyUpdate(result)) {
+			const versionKey = result.latestVersion?.trim() || result.checkedAt;
+			if (versionKey && readNotifiedVersion() !== versionKey) {
+				writeNotifiedVersion(versionKey);
+				toastStore.info(
+					result.latestVersion
+						? t('myaaw.about.auto_check_toast', { version: result.latestVersion })
+						: t('myaaw.about.auto_check_toast_generic')
+				);
+			}
+		}
+	} catch {
+		// Background auto-checks fail silently (offline, rate-limited, etc.).
+	} finally {
+		if (autoCheckAbort === controller) {
+			autoCheckAbort = null;
+			autoChecking = false;
+		}
+	}
+}
+
+function setAutoCheckEnabled(enabled: boolean) {
+	const next = Boolean(enabled);
+	autoCheckEnabled = next;
+	if (browser) {
+		try {
+			localStorage.setItem(AUTO_CHECK_STORAGE_KEY, String(next));
+		} catch {
+			// Ignore storage quota errors.
+		}
+	}
+	if (next) {
+		if (hydrated) {
+			startAutoCheckTimers(false);
+			void runAutoCheck();
+		}
+	} else {
+		stopAutoCheckTimers();
+	}
 }
 
 function applyIncomingStatus(next: DesktopUpdateStatus, fromSync = false) {
@@ -99,12 +237,19 @@ async function syncStatus(signal?: AbortSignal): Promise<void> {
 
 function init(): () => void {
 	if (!browser) return () => {};
-	if (!hydrated) {
-		hydrated = true;
-		void syncStatus();
-	}
+	untrack(() => {
+		if (!hydrated) {
+			hydrated = true;
+			autoCheckEnabled = loadAutoCheckEnabled();
+			void syncStatus();
+			if (autoCheckEnabled) {
+				startAutoCheckTimers(true);
+			}
+		}
+	});
 	return () => {
 		detachEvents();
+		stopAutoCheckTimers();
 		hydrated = false;
 	};
 }
@@ -142,6 +287,29 @@ async function startApply(payload: DesktopUpdateApplyRequest): Promise<void> {
 	} finally {
 		startingApply = false;
 	}
+}
+
+async function startAvailableUpdate(): Promise<void> {
+	if (!checkResult) {
+		openAbout(true);
+		return;
+	}
+	const updateDesktop = Boolean(checkResult.desktopUpdateAvailable && checkResult.canSelfUpdate);
+	const cliNeeds = Boolean(
+		checkResult.localCli.installed &&
+		(checkResult.localCli.updateAvailable || checkResult.localCli.webuiUpdateAvailable)
+	);
+	const isRemote = !isLoopbackApiBase(apiBase.value);
+	const upgradeLocalCli = cliNeeds && (!isRemote || !updateDesktop);
+
+	if (!updateDesktop && !upgradeLocalCli) {
+		// Installation cannot self-update (e.g. read-only DMG or missing pkexec):
+		// open About Myaaw so the user sees the reason and GitHub release link.
+		openAbout(false);
+		return;
+	}
+
+	await startApply({ updateDesktop, upgradeLocalCli });
 }
 
 async function restartToUpdate(): Promise<void> {
@@ -190,14 +358,20 @@ function clearTerminalStatus() {
 }
 
 function dismiss() {
-	if (!status) return;
-	if (status.phase === 'done' || status.phase === 'error') {
+	if (status && (status.phase === 'done' || status.phase === 'error')) {
 		dismissedTerminal = true;
+		return;
+	}
+	if (checkHasAnyUpdate(checkResult)) {
+		dismissedAvailableKey = checkResult?.latestVersion?.trim() || checkResult?.checkedAt || 'avail';
 	}
 }
 
 function setCheckResult(result: DesktopUpdateCheck | null) {
 	checkResult = result;
+	if (result && checkHasAnyUpdate(result)) {
+		dismissedAvailableKey = '';
+	}
 }
 
 function openAbout(autoCheck = false) {
@@ -243,6 +417,12 @@ export const desktopUpdateStore = {
 	get restarting() {
 		return restarting;
 	},
+	get autoChecking() {
+		return autoChecking;
+	},
+	get autoCheckEnabled() {
+		return autoCheckEnabled;
+	},
 	get cliUpgradeRevision() {
 		return cliUpgradeRevision;
 	},
@@ -260,6 +440,17 @@ export const desktopUpdateStore = {
 			Boolean(status && !status.running && status.phase === 'ready_to_restart')
 		);
 	},
+	get hasAvailableUpdate() {
+		return !this.isApplying && !this.isReadyToRestart && checkHasAnyUpdate(checkResult);
+	},
+	get isAvailableUpdateVisible() {
+		if (!this.hasAvailableUpdate) return false;
+		if (status && (status.phase === 'done' || status.phase === 'error') && !dismissedTerminal) {
+			return false;
+		}
+		const key = checkResult?.latestVersion?.trim() || checkResult?.checkedAt || 'avail';
+		return dismissedAvailableKey !== key;
+	},
 	get downloadPercent(): number | null {
 		if (!status) return null;
 		if (status.bytesTotal > 0) {
@@ -276,16 +467,18 @@ export const desktopUpdateStore = {
 	},
 	get isVisibleInShell(): boolean {
 		if (this.isApplying || this.isReadyToRestart) return true;
-		if (!status) return false;
-		if ((status.phase === 'done' || status.phase === 'error') && !dismissedTerminal) {
+		if (status && (status.phase === 'done' || status.phase === 'error') && !dismissedTerminal) {
 			return true;
 		}
-		return false;
+		return this.isAvailableUpdateVisible;
 	},
 	init,
 	syncStatus,
 	setCheckResult,
+	setAutoCheckEnabled,
+	runAutoCheck,
 	startApply,
+	startAvailableUpdate,
 	restartToUpdate,
 	clearTerminalStatus,
 	dismiss,

@@ -289,6 +289,12 @@
 			void fetchBinaryVersion();
 
 			if (desktopApp) {
+				if (updateCheck) {
+					const cliNeeds =
+						updateCheck.localCli.installed &&
+						(updateCheck.localCli.updateAvailable || updateCheck.localCli.webuiUpdateAvailable);
+					includeLocalCli = cliNeeds && !remoteServer.isRemote;
+				}
 				void (async () => {
 					await Promise.all([
 						fetchDesktopMetadata(controller),
@@ -465,6 +471,25 @@
 						{checkingUpdates ? t('myaaw.about.checking_updates') : t('myaaw.about.check_updates')}
 					</Button>
 				</div>
+
+				<label
+					data-about-auto-check
+					class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 select-none transition-colors hover:bg-muted/35"
+				>
+					<Checkbox
+						checked={desktopUpdateStore.autoCheckEnabled}
+						onCheckedChange={(value) => desktopUpdateStore.setAutoCheckEnabled(Boolean(value))}
+						class="mt-0.5"
+					/>
+					<span class="min-w-0 space-y-0.5">
+						<span class="block text-xs font-medium leading-snug text-foreground">
+							{t('myaaw.about.auto_check_label')}
+						</span>
+						<span class="block text-[11px] leading-relaxed text-muted-foreground">
+							{t('myaaw.about.auto_check_desc')}
+						</span>
+					</span>
+				</label>
 
 				{#if checkError && !checkingUpdates}
 					<Alert.Root variant="destructive">

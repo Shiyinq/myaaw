@@ -20,12 +20,15 @@
 		Check,
 		ChevronRight,
 		Cpu,
+		Download,
 		MessageSquare,
 		Palette,
+		RefreshCw,
 		Server,
 		Volume2
 	} from 'lucide-svelte';
 	import { onMount, tick } from 'svelte';
+	import { page } from '$app/state';
 	import { theme, userPrefersMode } from 'mode-watcher';
 	import {
 		applyAppearance,
@@ -35,7 +38,8 @@
 		type AppearanceOption
 	} from '$lib/theme';
 	import { browser } from '$app/environment';
-	import { isMacDesktopApp } from '$lib/constants/api';
+	import { isDesktopApp, isMacDesktopApp } from '$lib/constants/api';
+	import { desktopUpdateStore } from '$lib/stores/desktopUpdate.svelte';
 	import { macWindowControlsStyle, preferences } from '$lib/stores/preferences.svelte';
 	import type {
 		AudioLanguage,
@@ -67,7 +71,8 @@
 		| 'voice'
 		| 'notifications'
 		| 'accessibility'
-		| 'connection';
+		| 'connection'
+		| 'updates';
 
 	const VALID_GROUPS: readonly SettingsGroupId[] = [
 		'appearance',
@@ -76,13 +81,15 @@
 		'voice',
 		'notifications',
 		'accessibility',
-		'connection'
+		'connection',
+		'updates'
 	];
 
 	let activeGroup = $state<SettingsGroupId>('appearance');
 	let mobileDetailOpen = $state(false);
 	let scroller = $state<HTMLElement | null>(null);
 	let detail = $state<HTMLElement | null>(null);
+	const desktopApp = $derived(Boolean(page.data.desktop) || isDesktopApp());
 	const isMacDesktop = $derived(
 		isMacDesktopApp() || (browser && document.documentElement.dataset.desktopMacos === '1')
 	);
@@ -153,12 +160,23 @@
 			label: t('myaaw.settings.connection'),
 			description: t('myaaw.settings.connection_desc'),
 			icon: Server
-		}
+		},
+		...(desktopApp
+			? [
+					{
+						id: 'updates' as const,
+						label: t('myaaw.settings.updates'),
+						description: t('myaaw.settings.updates_desc'),
+						icon: Download
+					}
+				]
+			: [])
 	]);
 
 	const currentGroupMeta = $derived(groups.find((g) => g.id === activeGroup) ?? groups[0]);
 
 	function isGroupId(value: string): value is SettingsGroupId {
+		if (value === 'updates' && !desktopApp) return false;
 		return (VALID_GROUPS as readonly string[]).includes(value);
 	}
 
@@ -1278,6 +1296,54 @@
 								preferences.value.showHostBadge,
 								(next) => preferences.update({ showHostBadge: next })
 							)}
+						</div>
+					</CardContent>
+				</Card>
+			{:else if activeGroup === 'updates' && desktopApp}
+				<Card data-setting-desktop-updates>
+					<CardHeader>
+						<CardTitle class="flex items-center gap-2">
+							<Download class="h-4 w-4" />
+							{t('myaaw.settings.updates')}
+						</CardTitle>
+						<CardDescription>{t('myaaw.settings.updates_desc')}</CardDescription>
+					</CardHeader>
+					<CardContent class="space-y-4">
+						<div class="grid gap-2">
+							{@render toggle(
+								t('myaaw.settings.auto_check_updates'),
+								t('myaaw.settings.auto_check_updates_desc'),
+								desktopUpdateStore.autoCheckEnabled,
+								(next) => desktopUpdateStore.setAutoCheckEnabled(next)
+							)}
+						</div>
+
+						<div class="flex flex-wrap items-center gap-3 border-t pt-4">
+							<Button
+								variant="outline"
+								size="sm"
+								onclick={() =>
+									desktopUpdateStore.openAbout(
+										!desktopUpdateStore.isApplying && !desktopUpdateStore.isReadyToRestart
+									)}
+							>
+								<RefreshCw class="size-3.5" aria-hidden="true" />
+								{desktopUpdateStore.isApplying || desktopUpdateStore.isReadyToRestart
+									? t('myaaw.about.view_details')
+									: t('myaaw.about.check_updates')}
+							</Button>
+							{#if desktopUpdateStore.isReadyToRestart}
+								<span class="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+									{t('myaaw.about.phase_ready_to_restart')}
+									{#if desktopUpdateStore.targetVersion}
+										({desktopUpdateStore.targetVersion})
+									{/if}
+								</span>
+							{:else if desktopUpdateStore.hasAvailableUpdate && desktopUpdateStore.targetVersion}
+								<span class="text-xs font-medium text-primary">
+									{t('myaaw.about.update_available')} ({desktopUpdateStore.targetVersion})
+								</span>
+							{/if}
 						</div>
 					</CardContent>
 				</Card>
